@@ -23,8 +23,20 @@ itself, and does not click or open pages in the browser.
 ## Prerequisites
 
 - A YouTube account that has a channel. The server identifies the account by its channel ID.
-- Chrome or Chromium.
+- Chrome or Chromium, for a local setup. The server setup runs its own in a container.
 - [Nix](https://nixos.org/download/) with flakes, or Node.js 24.2 or newer with npm and git.
+
+## Choose a setup
+
+| | Local | Server |
+| --- | --- | --- |
+| Runs on | your own computer | a machine that is always on |
+| Browser | a window on your desktop | Chromium in a container |
+| Started by | your MCP client, when it needs it | systemd |
+| Your client needs | a command (stdio) | a URL and a token (HTTP) |
+| Good for | one computer, or trying it out | several computers or clients |
+
+Both work with any MCP client that supports the transport.
 
 ## Local setup
 
@@ -87,6 +99,15 @@ Then use the full path of `src/index.ts`:
 
 To update, run `git pull` and `npm ci` there.
 
+## Server setup
+
+[Run on a server with Neko](docs/deployment.md) goes through the whole setup. At the end, your
+client needs two values:
+
+- URL: `http://127.0.0.1:8765/mcp` through an SSH tunnel, or `https://<your host>/mcp` behind a
+  TLS proxy
+- Header: `Authorization: Bearer <token>`
+
 ## Try it
 
 Ask the assistant, for example:
@@ -100,7 +121,7 @@ Ask the assistant, for example:
 
 | Error | What to do |
 | --- | --- |
-| `BROWSER_UNAVAILABLE` | Start the browser as in step 1, and keep a page open. |
+| `BROWSER_UNAVAILABLE` | Start the browser of your setup, and keep a page open. |
 | `AUTH_REQUIRED` | Sign in to YouTube in that browser. |
 
 [Errors](docs/errors.md) lists the other codes.
@@ -116,11 +137,13 @@ The server only reads by default. `YOUTUBE_WRITES` turns on groups of write tool
 `rating`, `subscription`, `notification`, or `all`. Turn on only what you need, because some of
 the tools delete things. [Write tools](docs/write-tools.md) describes each one.
 
-Set it in the client, next to `command`:
+In a local setup, set it in the client, next to `command`:
 
 ```json
 "env": { "YOUTUBE_WRITES": "playlist" }
 ```
+
+In a server setup, set it in the systemd service.
 
 ## Documentation
 
@@ -130,6 +153,7 @@ To use the server:
 - [Write tools](docs/write-tools.md): groups, inputs, how a write is confirmed
 - [Errors](docs/errors.md): each code and what to do
 - [Configuration](docs/configuration.md): environment variables, stdio and HTTP
+- [Run on a server with Neko](docs/deployment.md): a complete example
 - [Operations](docs/operations.md): HTTP request checks, the browser session, logs
 
 To work on it:

@@ -32,4 +32,5 @@ answers stateless Streamable HTTP at `/mcp`. The token must be at least 32 visib
 characters without spaces. One trailing newline in the file is ignored.
 
 The server speaks plain HTTP, so keep it on loopback and put TLS in front.
-[Operations](operations.md) covers the request checks and what concurrent clients share.
+[Run on a server with Neko](deployment.md) is a complete example. [Operations](operations.md)
+covers the request checks and what concurrent clients share.
