@@ -56,6 +56,11 @@ application.
 - The session lists `maxExpandedQueryDuration` `P52W1D` for calendars, and
   `pim_search_events` keeps to those 365 days. Stalwart 0.15.5 itself does not
   enforce the limit, see the table below.
+- This server relies on the defaults of `jmap.protocol.get.max-objects` and
+  `jmap.protocol.set.max-objects`, 500 each (source only,
+  `crates/common/src/config/jmap/settings.rs`). Below 100, Stalwart refuses some
+  calls with `INVALID_REQUEST`. A list without IDs, such as the one of calendars
+  or address books, stops at the first limit without saying so.
 
 ## Where Stalwart 0.15 departs from the specifications
 
