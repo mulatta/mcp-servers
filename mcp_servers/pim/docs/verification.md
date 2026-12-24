@@ -67,18 +67,3 @@ longer signs in to mail.
 The same check passes on x86_64-linux with Kanidm 1.12.4 and nixpkgs' own
 `stalwart_0_15` and web admin bundle, without the packaging workarounds the
 test carried before.
-
-## 2026-11-12: live read check
-
-With the owner's approval, the owner's account on the production server was
-signed in by OAuth device login, which this server used then, and every read
-tool was called with no write group
-enabled; only outcomes and counts were recorded. All 14 read tools answer.
-`pim_get_vacation` failed with `UPSTREAM_CHANGED` on this account, which had
-never set a vacation reply (see [upstream.md](upstream.md)); fixed and
-re-checked.
-
-## Live server writes
-
-Not run yet. They need the dedicated test accounts described in
-[development.md](development.md#live-checks) and the owner's approval.

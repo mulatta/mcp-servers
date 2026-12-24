@@ -345,5 +345,4 @@ addresses, IDs, subjects and bodies have no field and are never logged.
 ## Verification status
 
 [docs/verification.md](docs/verification.md) records each run. Every tool has been checked
-against a real Stalwart 0.15.5 in the NixOS VM test; on the production server,
-only the read tools have been checked, without `pim_validate_sieve_script`.
+against a real Stalwart 0.15.5 in the NixOS VM test.

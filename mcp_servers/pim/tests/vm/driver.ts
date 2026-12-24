@@ -1,5 +1,5 @@
 // Drives a running pim-mcp over HTTP against a real Stalwart: in the NixOS
-// VM test, and on the live server's test account (tests/live/run.ts).
+// VM test, and on a test account of a live server (tests/live/run.ts).
 // It exercises every tool, read and write, removes what it made, and
 // prints step names and codes only.
 import { setTimeout as sleep } from "node:timers/promises";

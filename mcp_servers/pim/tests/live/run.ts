@@ -1,4 +1,4 @@
-// Live checks against the real Stalwart with a dedicated test account and a
+// Live checks against a deployed Stalwart with a dedicated test account and a
 // password issued for this run. Confirms the signed-in account is the test
 // account and not the personal one, serves pim-mcp over loopback HTTP with
 // every tool, and runs the end-to-end driver against it.

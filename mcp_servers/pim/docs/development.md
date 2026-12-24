@@ -31,10 +31,10 @@ them is synthetic.
 ## VM test
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` boots a NixOS VM with a real
-Stalwart 0.15 set up like the production host (PostgreSQL storage, accounts in
-a Kanidm 1.12 LDAP directory with the entry UUID as account secret), binding
-through a Kanidm application `mail` so that only application passwords sign
-in, and the flakelet artifact with every tool allowed by name. It:
+Stalwart 0.15 (PostgreSQL storage, accounts in a Kanidm 1.12 LDAP directory with
+the entry UUID as account secret), binding through a Kanidm application `mail` so
+that only application passwords sign in, and the flakelet artifact with every tool
+allowed by name. It:
 
 1. provisions two Kanidm people in the mail group, sets their passwords through
    Kanidm's credential update API, creates the application and Stalwart's LDAP
@@ -76,8 +76,8 @@ It takes about a minute once Stalwart is built.
 
 ## Live checks
 
-The VM test covers what the production directory changes. Live checks remain
-for the deployment itself (proxy, public URL, data written by other clients);
+The VM test covers the server and its directory. Live checks remain for what a
+deployment adds (a proxy, a public URL, data written by other clients);
 they change a real account and need the account owner's approval each time.
 They use a dedicated test account, never your own, and a second test account
 that receives the run's mail; both must be allowed to use mail on the server.
@@ -96,5 +96,5 @@ that receives the run's mail; both must be allowed to use mail on the server.
 
 The driver turns the vacation reply on and off, activates and deletes a Sieve
 script of its own, and deactivates Sieve filtering on the way, so run it only on
-an account whose filters and auto-reply do not matter. Record results in
-[verification.md](verification.md).
+an account whose filters and auto-reply do not matter. This repository is
+public, so record nothing of the server or its accounts in it.

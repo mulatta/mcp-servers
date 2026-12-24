@@ -270,8 +270,8 @@ belief about the server, so knowledge of Stalwart has one direction:
 1. The fake server in the protocol tests answers with shapes that the VM test
    has seen, never with shapes taken from a specification.
 
-Names of event properties are one list, copied from the parser that the deployed
-version uses. Requests and answers both use that list.
+Names of event properties are one list, copied from the parser that Stalwart
+0.15.5 uses. Requests and answers both use that list.
 
 A type is worth its lines when it makes a known fault impossible to write. The
 vacation reply is one: a reply that is on always has its text. Separate types
