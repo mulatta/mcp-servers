@@ -5,10 +5,6 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    treefmt-nix = {
-      url = "github:numtide/treefmt-nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     flakelet = {
       url = "github:Mic92/flakelet";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -17,7 +13,6 @@
       # Fork accepts bun.lock version 2: https://github.com/nix-community/bun2nix/pull/110
       url = "github:Mic92/bun2nix/llm-agents";
       inputs.nixpkgs.follows = "nixpkgs";
-      inputs.treefmt-nix.follows = "treefmt-nix";
     };
   };
 
@@ -25,7 +20,6 @@
     {
       self,
       nixpkgs,
-      treefmt-nix,
       bun2nix,
       flakelet,
       ...
@@ -43,7 +37,7 @@
 
       pkgsFor = eachSystem (system: import nixpkgs { inherit system; });
 
-      treefmtEval = eachSystem (system: treefmt-nix.lib.evalModule pkgsFor.${system} ./nix/treefmt.nix);
+      formatter = eachSystem (system: pkgsFor.${system}.treefmt.withConfig ./nix/treefmt.nix);
 
       packages = eachSystem (
         system:
@@ -69,7 +63,7 @@
     in
 
     {
-      inherit devShells packages;
+      inherit devShells formatter packages;
 
       # Run on a host with flakelet (https://github.com/Mic92/flakelet): the
       # server updates from this flake independently of the host system.
@@ -79,7 +73,7 @@
       checks = eachSystem (
         system:
         {
-          formatting = treefmtEval.${system}.config.build.check self;
+          formatting = formatter.${system}.check self;
         }
         // lib.mapAttrs' (name: package: lib.nameValuePair "package-${name}" package) packages.${system}
         // lib.mapAttrs' (name: shell: lib.nameValuePair "devshell-${name}" shell) devShells.${system}
@@ -143,7 +137,5 @@
           }
         )
       );
-
-      formatter = eachSystem (system: treefmtEval.${system}.config.build.wrapper);
     };
 }

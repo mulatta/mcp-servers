@@ -23,9 +23,7 @@
           "nixpkgs"
         ],
         "systems": "systems",
-        "treefmt-nix": [
-          "treefmt-nix"
-        ]
+        "treefmt-nix": "treefmt-nix"
       },
       "locked": {
         "lastModified": 1795172407,
@@ -104,8 +102,7 @@
       "inputs": {
         "bun2nix": "bun2nix",
         "flakelet": "flakelet",
-        "nixpkgs": "nixpkgs",
-        "treefmt-nix": "treefmt-nix"
+        "nixpkgs": "nixpkgs"
       }
     },
     "systems": {
@@ -126,6 +123,7 @@
     "treefmt-nix": {
       "inputs": {
         "nixpkgs": [
+          "bun2nix",
           "nixpkgs"
         ]
       },
