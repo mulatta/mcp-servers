@@ -39,8 +39,7 @@ Every tool works on the account's own data.
 ## Permission
 
 Stalwart does not narrow what the password can do, so the list of allowed tools
-is the only limit on the agent. All of this section is **not built yet**, except
-that saving a Sieve script leaves the active one as it is.
+is the only limit on the agent.
 
 - **The unit is the tool.** `PIM_TOOLS` names the allowed tools, one by one. A
   tool that is not named is neither listed nor callable. Without the setting,
@@ -51,7 +50,8 @@ that saving a Sieve script leaves the active one as it is.
   new tool that only reads.
 - **A tool has one effect, whatever its input.** The operator can then decide by
   the name alone. A tool whose input could give it a second effect refuses that
-  input, or is split.
+  input, or is split. **Not built yet** for saving or deleting a Sieve script
+  that the active script includes.
 
 | Effect | Means | Examples |
 | --- | --- | --- |

@@ -91,7 +91,7 @@ const roles: Record<string, string> = {};
 
 await step("tools listed", async () => {
   const { tools } = await rpc("tools/list", {});
-  check(tools.length === 39, "every group enabled");
+  check(tools.length === 39, "every tool allowed");
 });
 
 await step("mailboxes and identities", async () => {
@@ -289,12 +289,18 @@ await step("trash and destroy", async () => {
 
 await step("sieve", async () => {
   const script = `require ["fileinto"];\nif header :contains "subject" "${marker}-filter" { fileinto "Junk"; }\n`;
+  const before = await call("pim_list_sieve_scripts");
   const verdict = await call("pim_validate_sieve_script", { content: script });
   check(verdict.valid, `valid script: ${verdict.error}`);
   const invalid = await call("pim_validate_sieve_script", {
     content: "this is not sieve",
   });
   check(!invalid.valid && invalid.error, "invalid script explained");
+  check(
+    JSON.stringify(await call("pim_list_sieve_scripts")) ===
+      JSON.stringify(before),
+    "checking a script stores none",
+  );
   await refused("INVALID_REQUEST", "pim_save_sieve_script", {
     name: "broken",
     content: "this is not sieve",

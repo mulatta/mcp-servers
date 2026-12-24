@@ -23,8 +23,8 @@ the updated `package-lock.json`, which the Nix build reads too. Packaging lives 
 (`tests/fixtures/stalwart.ts`) that implements Basic authentication, the JMAP
 session and the JMAP API with Stalwart 0.15's answer shapes. They cover
 configuration, the JMAP client's error rules (including that a refused
-password is not sent again), every tool's requests and answers, the write
-groups, and the stdio and HTTP processes with their diagnostics. Every value in
+password is not sent again), every tool's requests and answers, the allowed
+tools, and the stdio and HTTP processes with their diagnostics. Every value in
 them is synthetic.
 
 ## VM test
@@ -33,7 +33,7 @@ them is synthetic.
 Stalwart 0.15 set up like the production host (PostgreSQL storage, accounts in
 a Kanidm 1.12 LDAP directory with the entry UUID as account secret), binding
 through a Kanidm application `mail` so that only application passwords sign
-in, and the flakelet artifact with every write group. It:
+in, and the flakelet artifact with every tool allowed by name. It:
 
 1. provisions two Kanidm people in the mail group, sets their passwords through
    Kanidm's credential update API, creates the application and Stalwart's LDAP
@@ -71,10 +71,10 @@ that receives the run's mail; both must be allowed to use mail on the server.
    account's login name, address and password file, the second account's
    address, and your own login name, which every run refuses.
 1. `npm run live:test` confirms the password belongs to the test account, serves
-   pim-mcp on a loopback port with a throwaway token and every write group, and
-   runs the same driver as the VM test. The run leaves the second account with
-   two received messages; everything else it creates it deletes. Delete the
-   run's password afterwards.
+   pim-mcp on a loopback port with a throwaway token and every tool, and runs
+   the same driver as the VM test. The run leaves the second account with two
+   received messages; everything else it creates it deletes. Delete the run's
+   password afterwards.
 
 The driver turns the vacation reply on and off, activates and deletes a Sieve
 script of its own, and deactivates Sieve filtering on the way, so run it only on

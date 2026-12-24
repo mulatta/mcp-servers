@@ -65,7 +65,7 @@ const nameNote =
 
 export const createContact = tool({
   name: "pim_create_contact",
-  group: "contact",
+  effect: "change",
   description: `Create a contact card in an address book with a name (display name and/or given_name and surname) and optional emails, phones, organization and note. ${nameNote} Not idempotent: on WRITE_OUTCOME_UNKNOWN, search contacts before retrying.`,
   input: {
     address_book_id: id,
@@ -108,7 +108,7 @@ export const createContact = tool({
 
 export const updateContact = tool({
   name: "pim_update_contact",
-  group: "contact",
+  effect: "change",
   description: `Replace fields of a contact: each given field replaces the whole field (emails replaces all addresses; an empty list or null clears it), and any of name, given_name or surname replaces the whole name. Other fields of the card stay as they are. ${nameNote}`,
   input: {
     contact_id: id,
@@ -146,10 +146,9 @@ export const updateContact = tool({
 
 export const deleteContact = tool({
   name: "pim_delete_contact",
-  group: "contact",
+  effect: "destroy",
   description: "Delete a contact card permanently.",
   input: { contact_id: id },
-  destructive: true,
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
     const [result] = await jmap.call(

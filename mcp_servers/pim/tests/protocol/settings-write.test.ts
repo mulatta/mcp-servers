@@ -22,7 +22,7 @@ const stored = (state: { isActive: boolean }) => ({
 
 describe("sieve", () => {
   test("validation uploads the text, then asks the server's parser", async () => {
-    env = await connected({ writes: ["sieve"] });
+    env = await connected({ tools: ["pim_validate_sieve_script"] });
     env.stalwart.jmap = answer({
       "Blob/upload": upload,
       "SieveScript/validate": { error: null },
@@ -65,7 +65,7 @@ describe("sieve", () => {
   });
 
   test("saving creates a script and replaces an inactive one", async () => {
-    env = await connected({ writes: ["sieve"] });
+    env = await connected({ tools: ["pim_save_sieve_script"] });
     env.stalwart.jmap = answer({
       "Blob/upload": upload,
       "SieveScript/set": { created: { new: { id: "s9" } } },
@@ -104,7 +104,7 @@ describe("sieve", () => {
   });
 
   test("the active script is not overwritten", async () => {
-    env = await connected({ writes: ["sieve"] });
+    env = await connected({ tools: ["pim_save_sieve_script"] });
     env.stalwart.jmap = answer({
       "SieveScript/get": stored({ isActive: true }),
       "Blob/upload": upload,
@@ -121,7 +121,7 @@ describe("sieve", () => {
   });
 
   test("replacing a script that does not exist sends no write", async () => {
-    env = await connected({ writes: ["sieve"] });
+    env = await connected({ tools: ["pim_save_sieve_script"] });
     env.stalwart.jmap = answer({
       "SieveScript/get": { list: [], notFound: ["s9"] },
     });
@@ -138,7 +138,7 @@ describe("sieve", () => {
   });
 
   test("saving takes no input that activates the script", async () => {
-    env = await connected({ writes: ["sieve"] });
+    env = await connected({ tools: ["pim_save_sieve_script"] });
     const result = await env.client.callTool({
       name: "pim_save_sieve_script",
       arguments: { name: "filters", content: script, activate: true },
@@ -148,7 +148,7 @@ describe("sieve", () => {
   });
 
   test("an invalid script is refused without changing anything", async () => {
-    env = await connected({ writes: ["sieve"] });
+    env = await connected({ tools: ["pim_save_sieve_script"] });
     env.stalwart.jmap = answer({
       "Blob/upload": upload,
       "SieveScript/set": {
@@ -166,7 +166,7 @@ describe("sieve", () => {
   });
 
   test("activation is confirmed by reading the scripts back", async () => {
-    env = await connected({ writes: ["sieve"] });
+    env = await connected({ tools: ["pim_activate_sieve_script"] });
     env.stalwart.jmap = answer({
       "SieveScript/set": {},
       "SieveScript/get": {
@@ -203,7 +203,7 @@ describe("sieve", () => {
   });
 
   test("deleting the active script is refused by the server", async () => {
-    env = await connected({ writes: ["sieve"] });
+    env = await connected({ tools: ["pim_delete_sieve_script"] });
     env.stalwart.jmap = answer({
       "SieveScript/set": { notDestroyed: { s1: { type: "scriptIsActive" } } },
     });
@@ -216,7 +216,7 @@ describe("sieve", () => {
 
 describe("vacation", () => {
   test("sets the auto-reply and reads it back", async () => {
-    env = await connected({ writes: ["vacation"] });
+    env = await connected({ tools: ["pim_set_vacation"] });
     env.stalwart.jmap = answer({
       "VacationResponse/set": { updated: { singleton: null } },
       "VacationResponse/get": {

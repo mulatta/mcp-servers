@@ -14,6 +14,7 @@ const addressBook = z.object({
 
 export const listAddressBooks = tool({
   name: "pim_list_address_books",
+  effect: "read",
   description:
     "List the account's address books with their IDs and which one is the default.",
   input: {},
@@ -115,6 +116,7 @@ function summarizeCard(value: unknown) {
 
 export const searchContacts = tool({
   name: "pim_search_contacts",
+  effect: "read",
   description:
     "Search contacts. text matches whole words in names, nicknames, organizations, emails, phones, addresses and notes; email and name narrow further. Returns names, emails, phones and organizations; read a whole card with pim_get_contact.",
   input: {
@@ -178,6 +180,7 @@ export const searchContacts = tool({
 
 export const getContact = tool({
   name: "pim_get_contact",
+  effect: "read",
   description:
     "Read one contact by ID: the summary fields, notes, and the whole JSContact card (RFC 9553) as `card`.",
   input: { contact_id: id },

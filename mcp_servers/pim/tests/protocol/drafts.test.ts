@@ -67,7 +67,7 @@ function server(
 
 describe("draft", () => {
   test("creates a draft in Drafts from the identity, as a reply", async () => {
-    env = await connected({ writes: ["draft"] });
+    env = await connected({ tools: ["pim_create_draft"] });
     env.stalwart.jmap = server({
       "Email/set": () => [{ created: { draft: { id: "d9", threadId: "t9" } } }],
     });
@@ -96,7 +96,7 @@ describe("draft", () => {
   });
 
   test("a new draft needs a subject and an unknown identity is refused", async () => {
-    env = await connected({ writes: ["draft"] });
+    env = await connected({ tools: ["pim_create_draft"] });
     env.stalwart.jmap = server({});
     expect(
       (
@@ -117,7 +117,7 @@ describe("draft", () => {
   });
 
   test("updating replaces the draft in one request", async () => {
-    env = await connected({ writes: ["draft"] });
+    env = await connected({ tools: ["pim_update_draft"] });
     env.stalwart.jmap = server({
       "Email/set": () => [
         { created: { draft: { id: "d2" } }, destroyed: ["d1"] },
@@ -135,7 +135,7 @@ describe("draft", () => {
   });
 
   test("only drafts in Drafts may be changed or deleted", async () => {
-    env = await connected({ writes: ["draft"] });
+    env = await connected({ tools: ["pim_delete_draft", "pim_update_draft"] });
     env.stalwart.jmap = server({ "Email/set": () => [{ destroyed: ["d1"] }] });
     expect(
       (await env.call("pim_delete_draft", { email_id: "o1" })).error?.code,
@@ -155,24 +155,11 @@ describe("draft", () => {
       (await env.call("pim_delete_draft", { email_id: "d1" })).structured,
     ).toEqual({ deleted: "d1" });
   });
-
-  test("the draft group alone never offers sending", async () => {
-    env = await connected({ writes: ["draft"] });
-    const names = (await env.client.listTools()).tools.map((tool) => tool.name);
-    expect(names).toEqual(
-      expect.arrayContaining([
-        "pim_create_draft",
-        "pim_update_draft",
-        "pim_delete_draft",
-      ]),
-    );
-    expect(names.filter((name) => name.includes("send"))).toEqual([]);
-  });
 });
 
 describe("send", () => {
   test("sends a draft and moves it to Sent", async () => {
-    env = await connected({ writes: ["send"] });
+    env = await connected({ tools: ["pim_send_draft"] });
     env.stalwart.jmap = server({
       "EmailSubmission/set": () => [
         { created: { send: { id: "s1" } } },
@@ -199,7 +186,7 @@ describe("send", () => {
   });
 
   test("composes and sends in one request", async () => {
-    env = await connected({ writes: ["send"] });
+    env = await connected({ tools: ["pim_send_email"] });
     env.stalwart.jmap = server({
       "Email/set": () => [{ created: { draft: { id: "d7" } } }],
       "EmailSubmission/set": () => [
@@ -224,7 +211,7 @@ describe("send", () => {
   });
 
   test("a refused submission is an error and a lost answer is unknown", async () => {
-    env = await connected({ writes: ["send"] });
+    env = await connected({ tools: ["pim_send_draft"] });
     env.stalwart.jmap = server({
       "EmailSubmission/set": () => [
         { notCreated: { send: { type: "forbiddenToSend" } } },
@@ -240,7 +227,7 @@ describe("send", () => {
   });
 
   test("only drafts are sent", async () => {
-    env = await connected({ writes: ["send"] });
+    env = await connected({ tools: ["pim_send_draft"] });
     env.stalwart.jmap = server({});
     expect(
       (await env.call("pim_send_draft", { email_id: "o1" })).error?.code,

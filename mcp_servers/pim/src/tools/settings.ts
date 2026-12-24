@@ -25,6 +25,7 @@ export function vacationResult(value: unknown) {
 
 export const getVacation = tool({
   name: "pim_get_vacation",
+  effect: "read",
   description:
     "Read the vacation (out-of-office) auto-reply: whether it is on, its date range, subject and text.",
   input: {},
@@ -60,6 +61,7 @@ const script = z.object({
 
 export const listSieveScripts = tool({
   name: "pim_list_sieve_scripts",
+  effect: "read",
   description:
     "List the account's Sieve filter scripts and which one is active (at most one is).",
   input: {},
@@ -85,6 +87,7 @@ const blob = z.object({ id: z.string(), "data:asText": z.string().nullable() });
 
 export const getSieveScript = tool({
   name: "pim_get_sieve_script",
+  effect: "read",
   description: "Read one Sieve filter script by ID, including its source text.",
   input: { script_id: id },
   async run(input, { jmap, signal }) {
@@ -157,11 +160,10 @@ const validation = z.object({
 
 export const validateSieveScript = tool({
   name: "pim_validate_sieve_script",
-  group: "sieve",
+  effect: "read",
   description:
     "Check Sieve source with the server's own parser without saving it. Returns valid and the server's error message.",
   input: { content: scriptContent },
-  idempotent: true,
   async run(input, { jmap, signal }) {
     // Uploading a blob changes no visible state, so this is not a tracked
     // write. Stalwart 0.15 resolves blob creation IDs in SieveScript/set but
@@ -186,9 +188,9 @@ export const validateSieveScript = tool({
 
 export const saveSieveScript = tool({
   name: "pim_save_sieve_script",
-  group: "sieve",
+  effect: "change",
   description:
-    "Create a Sieve filter script, or replace the name and source of script_id. The server refuses invalid source with INVALID_REQUEST (check first with pim_validate_sieve_script). Saving never activates a script: incoming mail is filtered as before until pim_activate_sieve_script is called, unless the active script includes the saved one. The active script is not overwritten (SCRIPT_ACTIVE): save under another name without script_id, then activate that script.",
+    "Create a Sieve filter script, or replace the name and source of script_id. The server refuses invalid source with INVALID_REQUEST (check first with pim_validate_sieve_script). Saving never activates a script: incoming mail is filtered as before until pim_activate_sieve_script is called, unless the active script includes one of that name, which then takes effect at once and can forward mail. The active script is not overwritten (SCRIPT_ACTIVE): save under another name without script_id, then activate that script.",
   input: {
     script_id: id.optional(),
     name: z.string().min(1).max(255),
@@ -229,7 +231,7 @@ export const saveSieveScript = tool({
 
 export const activateSieveScript = tool({
   name: "pim_activate_sieve_script",
-  group: "sieve",
+  effect: "send",
   description:
     "Make script_id the one active Sieve script, or pass null to deactivate filtering. Takes effect for the next incoming mail.",
   input: { script_id: id.nullable() },
@@ -269,11 +271,10 @@ export const activateSieveScript = tool({
 
 export const deleteSieveScript = tool({
   name: "pim_delete_sieve_script",
-  group: "sieve",
+  effect: "destroy",
   description:
     "Delete a Sieve script. The active script cannot be deleted (WRITE_REJECTED); deactivate it first with pim_activate_sieve_script.",
   input: { script_id: id },
-  destructive: true,
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
     const [result] = await jmap.call(
@@ -291,7 +292,7 @@ export const deleteSieveScript = tool({
 
 export const setVacation = tool({
   name: "pim_set_vacation",
-  group: "vacation",
+  effect: "send",
   description:
     "Turn the vacation auto-reply on or off and change its dates (ISO 8601, null for open-ended), subject and text. Only the given fields change. While on, senders get the reply automatically.",
   input: {

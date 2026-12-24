@@ -39,7 +39,7 @@ const scheduling =
 
 export const createEvent = tool({
   name: "pim_create_event",
-  group: "calendar",
+  effect: "change",
   description: `Create a calendar event without participants. start is local time (YYYY-MM-DDTHH:MM:SS) in time_zone (IANA, required unless all_day); duration is ISO 8601 (PT1H, P1D). all_day events start at T00:00:00 and last whole days. Not idempotent: on WRITE_OUTCOME_UNKNOWN, search the time range before retrying. ${scheduling}`,
   input: {
     calendar_id: id,
@@ -119,7 +119,7 @@ async function requireUnscheduled(
 
 export const updateEvent = tool({
   name: "pim_update_event",
-  group: "calendar",
+  effect: "change",
   description: `Change fields of a calendar event; only the given fields change, and null clears description or location. calendar_id moves it to another calendar. ${scheduling}`,
   input: {
     event_id: id,
@@ -175,10 +175,9 @@ export const updateEvent = tool({
 
 export const deleteEvent = tool({
   name: "pim_delete_event",
-  group: "calendar",
+  effect: "destroy",
   description: `Delete a calendar event, including every occurrence if it recurs. ${scheduling}`,
   input: { event_id: id },
-  destructive: true,
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
     await requireUnscheduled(jmap, signal, input.event_id);

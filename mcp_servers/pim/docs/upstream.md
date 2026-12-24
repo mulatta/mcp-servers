@@ -83,3 +83,7 @@ Read in the source of 0.15.5, except where the VM test is named.
 - An active script can include another personal script. Stalwart looks it up by
   name for each mail (`crates/email/src/sieve/ingest.rs`), so new source for the
   included script takes effect without an activation.
+- `Blob/upload` keeps an unused blob for `jmap.protocol.upload.ttl`, one hour by
+  default, and counts it toward the account's quota for temporary uploads, 1000
+  files or 50 MB by default (`crates/common/src/config/jmap/settings.rs`).
+  `pim_validate_sieve_script` uploads one blob per call.

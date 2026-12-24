@@ -1,11 +1,10 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { WriteGroup } from "./config.ts";
 import { withDeadline } from "./deadline.ts";
 import { errorResult, safeError, SafeError } from "./errors.ts";
 import type { Attempt, Jmap } from "./jmap/client.ts";
 import type { Logger } from "./observability/logger.ts";
-import { tools } from "./tools/index.ts";
+import type { Tool } from "./tools/define.ts";
 
 // Hermes forwards only tool descriptions and error messages to its model, so
 // every caveat a caller needs is in the descriptions; instructions repeat the
@@ -18,19 +17,18 @@ export const instructions = [
 ].join(" ");
 
 export interface ServerOptions {
-  writes?: ReadonlySet<WriteGroup> | undefined;
+  tools: readonly Tool[];
   timeoutMs?: number | undefined;
   logger?: Logger | undefined;
 }
 
-export function createServer(jmap: Jmap, options: ServerOptions = {}) {
+export function createServer(jmap: Jmap, options: ServerOptions) {
   const server = new McpServer(
     { name: "pim-mcp", version: "0.0.0" },
     { instructions },
   );
-  for (const definition of tools) {
-    if (definition.group && !options.writes?.has(definition.group)) continue;
-    const write = definition.group !== undefined;
+  for (const definition of options.tools) {
+    const write = definition.effect !== "read";
     const schema = z.strictObject(definition.input);
     server.registerTool(
       definition.name,
@@ -41,7 +39,7 @@ export function createServer(jmap: Jmap, options: ServerOptions = {}) {
           : schema,
         annotations: {
           readOnlyHint: !write,
-          destructiveHint: write && definition.destructive === true,
+          destructiveHint: definition.effect === "destroy",
           idempotentHint: !write || definition.idempotent === true,
           openWorldHint: true,
         },

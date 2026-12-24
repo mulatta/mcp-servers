@@ -77,7 +77,7 @@ export async function startHttp(jmap: Jmap, options: HttpOptions) {
     const mcp = createServer(jmap, {
       logger: options.logger,
       timeoutMs: options.timeoutMs,
-      writes: options.writes,
+      tools: options.tools,
     });
     await mcp.connect(transport);
     // The transport ignores request.signal; closing the server aborts its handlers.

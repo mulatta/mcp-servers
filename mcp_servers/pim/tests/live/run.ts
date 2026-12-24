@@ -1,16 +1,17 @@
 // Live checks against the real Stalwart with a dedicated test account and a
 // password issued for this run. Confirms the signed-in account is the test
 // account and not the personal one, serves pim-mcp over loopback HTTP with
-// every write group, and runs the end-to-end driver against it.
+// every tool, and runs the end-to-end driver against it.
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { Password } from "../../src/auth/password.ts";
-import { readServer, writeGroups } from "../../src/config.ts";
+import { readServer } from "../../src/config.ts";
 import { startHttp } from "../../src/http.ts";
 import { Jmap } from "../../src/jmap/client.ts";
+import { tools } from "../../src/tools/index.ts";
 
 function required(name: string) {
   const value = process.env[name];
@@ -50,7 +51,7 @@ const http = await startHttp(jmap, {
   port: 0,
   token,
   allowedHosts: ["127.0.0.1"],
-  writes: new Set(writeGroups),
+  tools,
   timeoutMs: 60_000,
 });
 try {

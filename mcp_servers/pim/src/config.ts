@@ -1,3 +1,6 @@
+import type { Tool } from "./tools/define.ts";
+import { tools } from "./tools/index.ts";
+
 export type LogLevel = "error" | "warn" | "info" | "debug";
 type Env = Record<string, string | undefined>;
 
@@ -18,7 +21,7 @@ export type ConfigCode =
   | "INVALID_ACCOUNT"
   | "INVALID_TRANSPORT"
   | "INVALID_HTTP_CONFIG"
-  | "INVALID_WRITES";
+  | "INVALID_TOOLS";
 
 export class ConfigError extends Error {
   readonly code: ConfigCode;
@@ -99,31 +102,11 @@ export function readTransport(env: Env = process.env): TransportConfig {
   };
 }
 
-export const writeGroups = [
-  "flag",
-  "organize",
-  "delete",
-  "draft",
-  "send",
-  "sieve",
-  "vacation",
-  "calendar",
-  "contact",
-] as const;
-export type WriteGroup = (typeof writeGroups)[number];
-
-// Unset or empty keeps the server read-only. Any unknown token refuses to start,
-// so a typo can neither enable nor silently drop a group.
-export function readWrites(env: Env = process.env): ReadonlySet<WriteGroup> {
-  const raw = env.PIM_WRITES ?? "";
-  if (raw === "") return new Set();
-  const tokens = raw.split(",").map((token) => token.trim());
-  if (tokens.length === 1 && tokens[0] === "all") return new Set(writeGroups);
-  const groups = new Set<WriteGroup>();
-  for (const token of tokens) {
-    if (!(writeGroups as readonly string[]).includes(token))
-      throw new ConfigError("INVALID_WRITES");
-    groups.add(token as WriteGroup);
-  }
-  return groups;
+export function readTools(env: Env = process.env): readonly Tool[] {
+  const raw = env.PIM_TOOLS ?? "";
+  if (raw === "") return tools.filter((tool) => tool.effect === "read");
+  const names = raw.split(",").map((name) => name.trim());
+  const allowed = tools.filter((tool) => names.includes(tool.name));
+  if (allowed.length !== names.length) throw new ConfigError("INVALID_TOOLS");
+  return allowed;
 }

@@ -5,16 +5,16 @@ import {
   ConfigError,
   readLogLevel,
   readServer,
+  readTools,
   readTransport,
-  readWrites,
   type ServerConfig,
   type TransportConfig,
-  type WriteGroup,
 } from "./config.ts";
 import { startHttp, validToken } from "./http.ts";
 import { Jmap } from "./jmap/client.ts";
 import { Logger } from "./observability/logger.ts";
 import { createServer } from "./server.ts";
+import type { Tool } from "./tools/define.ts";
 
 async function readToken(path: string) {
   let token;
@@ -73,11 +73,11 @@ export async function start(options: { timeoutMs?: number } = {}) {
     let transport: TransportConfig;
     let token = "";
     let password: string;
-    let writes: ReadonlySet<WriteGroup>;
+    let tools: readonly Tool[];
     try {
       server = readServer();
       password = await readPassword(server.passwordFile);
-      writes = readWrites();
+      tools = readTools();
       transport = readTransport();
       if (transport.kind === "http")
         token = await readToken(transport.tokenFile);
@@ -88,8 +88,10 @@ export async function start(options: { timeoutMs?: number } = {}) {
       logger: diagnostics,
     });
     const jmap = new Jmap(server, credentials, { logger: diagnostics });
-    // Logged so an operator can see from the journal whether writes are on.
-    const started = writes.size ? { writes: [...writes] } : {};
+    const started = {
+      event: "server.start",
+      tools: tools.map((tool) => tool.name),
+    } as const;
     let closing = false;
     let close = async () => {};
     const stop = async (reason: "SIGINT" | "SIGTERM" | "transport_closed") => {
@@ -114,13 +116,13 @@ export async function start(options: { timeoutMs?: number } = {}) {
         token,
         logger: diagnostics,
         timeoutMs: options.timeoutMs,
-        writes,
+        tools,
       }).catch(refuse);
       close = () => http.stop();
-      diagnostics.emit({ event: "server.start", ...started });
+      diagnostics.emit(started);
       return;
     }
-    const mcp = createServer(jmap, { ...options, logger: diagnostics, writes });
+    const mcp = createServer(jmap, { ...options, logger: diagnostics, tools });
     close = () => mcp.close();
     mcp.server.onclose = () => {
       void stop("transport_closed");
@@ -130,7 +132,7 @@ export async function start(options: { timeoutMs?: number } = {}) {
       void stop("transport_closed");
     });
     await mcp.connect(new StdioServerTransport());
-    diagnostics.emit({ event: "server.start", ...started });
+    diagnostics.emit(started);
   } catch {
     fatal();
   }

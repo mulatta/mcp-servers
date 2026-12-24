@@ -2,14 +2,15 @@
 
 MCP server for one Stalwart account, written in TypeScript for Node.js. It reads
 the account's mail, calendars, contacts, vacation reply and Sieve filters over
-JMAP and, when enabled per group, changes them. It signs in with a password
-issued for it alone, which the account's owner can revoke without touching
-any other client. The server speaks MCP over stdio or authenticated HTTP.
+JMAP, and changes them with the tools that the operator allows. It signs in with
+a password issued for it alone, which the account's owner can revoke without
+touching any other client. The server speaks MCP over stdio or authenticated
+HTTP.
 
-- Reads are always available. Writes are off unless `PIM_WRITES` names their
-  group; drafting and sending are separate groups.
-- The password can do whatever the account can, so the write groups are the
-  only restriction this server adds.
+- Without configuration, the server offers only the tools that read.
+  `PIM_TOOLS` replaces that default with the tools it names, one by one.
+- The password can do whatever the account can, so the list of allowed tools is
+  the only restriction this server adds.
 - [DESIGN.md](DESIGN.md) describes the target: scope, the rules of the tools and
   what is left out. It marks what is not built yet.
 - [docs/upstream.md](docs/upstream.md) records the Stalwart behaviour the server depends
@@ -24,7 +25,7 @@ any other client. The server speaks MCP over stdio or authenticated HTTP.
 | `PIM_SERVER_URL` | required | Origin of the Stalwart HTTP listener, such as `https://mail.example.org` |
 | `PIM_USERNAME` | required | Login name of the account |
 | `PIM_PASSWORD_FILE` | required | File holding the server's password on one line |
-| `PIM_WRITES` | unset (read-only) | Write groups to expose, see [Writes](#writes) |
+| `PIM_TOOLS` | unset (every read tool) | Names of the allowed tools, see [Allowed tools](#allowed-tools) |
 | `PIM_LOG_LEVEL` | `info` | `error`, `warn`, `info` or `debug` |
 | `PIM_TRANSPORT` | `stdio` | `stdio` or `http` |
 | `PIM_HTTP_PORT` | required for HTTP | TCP port, 1–65535 |
@@ -37,10 +38,10 @@ any other client. The server speaks MCP over stdio or authenticated HTTP.
 or control characters.
 
 Any invalid value logs `config.invalid` with a fixed code (`INVALID_LOG_LEVEL`,
-`INVALID_SERVER`, `INVALID_ACCOUNT`, `INVALID_TRANSPORT`, `INVALID_HTTP_CONFIG`, `INVALID_WRITES`)
+`INVALID_SERVER`, `INVALID_ACCOUNT`, `INVALID_TRANSPORT`, `INVALID_HTTP_CONFIG`, `INVALID_TOOLS`)
 and exits 1 before serving. The flakelet module exposes the same settings as
 `serverUrl`, `username`, `passwordFile`, `listenAddress`, `port`,
-`allowedHosts`, `tokenFile`, `logLevel` and `writes`; it loads both files with
+`allowedHosts`, `tokenFile`, `logLevel` and `tools`; it loads both files with
 systemd's `LoadCredential=`.
 
 ## Signing in
@@ -115,6 +116,7 @@ in front.
 | `pim_get_vacation` | Vacation reply state, dates, subject and text | None |
 | `pim_list_sieve_scripts` | Sieve scripts and which one is active | None |
 | `pim_get_sieve_script` | One script with its source | `script_id` |
+| `pim_validate_sieve_script` | Whether Stalwart accepts a Sieve source, and its error | `content` |
 
 IDs are opaque JMAP IDs from earlier results. Search tools take `limit` and
 `cursor`; keep the other inputs unchanged when passing `next_cursor`. A cursor
@@ -135,29 +137,60 @@ is the next position bound to the inputs, not a snapshot.
 - Contact search matches whole words; name search covers given names and
   surnames, not display names.
 
-## Writes
+## Allowed tools
 
-`PIM_WRITES` is a comma-separated subset of the groups below, or `all` on its
-own. Unset or empty keeps the server read-only; anything else refuses to start
-with `INVALID_WRITES`. A tool whose group is off is neither listed nor callable.
+`PIM_TOOLS` is a comma-separated list of tool names. Set, it allows exactly
+those tools, so name the read tools you need as well. A tool that is not allowed
+is neither listed nor callable. An unknown, empty or repeated name refuses to
+start with `INVALID_TOOLS`.
 
-| Group | Tools | Destructive |
-| ---------- | ------------------------------------------------------------------------------- | ----------- |
-| `flag` | `pim_set_email_flags` (seen, flagged, add or remove tags) | No |
-| `organize` | `pim_move_emails`, `pim_add_emails_to_mailbox`, `pim_remove_emails_from_mailbox`, `pim_create_mailbox`, `pim_update_mailbox` | No |
-| `organize` | `pim_delete_mailbox` (empty mailboxes only) | Yes |
-| `delete` | `pim_trash_emails` | No |
-| `delete` | `pim_destroy_emails` (only mail solely in Trash or Junk) | Yes |
-| `draft` | `pim_create_draft`, `pim_update_draft` | No |
-| `draft` | `pim_delete_draft` | Yes |
-| `send` | `pim_send_draft`, `pim_send_email` | No |
-| `sieve` | `pim_validate_sieve_script`, `pim_save_sieve_script`, `pim_activate_sieve_script` | No |
-| `sieve` | `pim_delete_sieve_script` | Yes |
-| `vacation` | `pim_set_vacation` | No |
-| `calendar` | `pim_create_event`, `pim_update_event` | No |
-| `calendar` | `pim_delete_event` | Yes |
-| `contact` | `pim_create_contact`, `pim_update_contact` | No |
-| `contact` | `pim_delete_contact` | Yes |
+Unset or empty, it allows every tool with the effect `read`, including those
+that a later version adds. With the setting, an update adds no tool.
+
+Each tool has one effect, whatever its input. `pim_save_sieve_script` is the
+exception, described below the tables:
+
+| Effect | Means |
+| --------- | --------------------------------------------------------------- |
+| `read` | Changes nothing |
+| `change` | Changes the account, deletes nothing for good and sends nothing |
+| `destroy` | Deletes something for good |
+| `send` | Mail can reach other people, now or later |
+
+MCP clients see `read` as `readOnlyHint` and `destroy` as `destructiveHint`. The
+tools under [Read tools](#read-tools) have the effect `read`. The others are:
+
+| Write tool | Effect | Notes |
+| ---------- | ------ | ----- |
+| `pim_set_email_flags` | `change` | Seen, flagged, add or remove tags |
+| `pim_move_emails` | `change` | |
+| `pim_add_emails_to_mailbox` | `change` | |
+| `pim_remove_emails_from_mailbox` | `change` | |
+| `pim_create_mailbox` | `change` | |
+| `pim_update_mailbox` | `change` | |
+| `pim_delete_mailbox` | `destroy` | Empty mailboxes only |
+| `pim_trash_emails` | `change` | |
+| `pim_destroy_emails` | `destroy` | Only mail solely in Trash or Junk |
+| `pim_create_draft` | `change` | |
+| `pim_update_draft` | `change` | Replaces the draft. Attachments and HTML of the old one are lost for good |
+| `pim_delete_draft` | `destroy` | |
+| `pim_send_draft` | `send` | |
+| `pim_send_email` | `send` | |
+| `pim_save_sieve_script` | `change` | Activates nothing and refuses to overwrite the active script. If the active script includes others, saving can forward mail at once |
+| `pim_activate_sieve_script` | `send` | A script can forward mail |
+| `pim_delete_sieve_script` | `destroy` | Never the active script |
+| `pim_set_vacation` | `send` | |
+| `pim_create_event` | `change` | |
+| `pim_update_event` | `change` | |
+| `pim_delete_event` | `destroy` | |
+| `pim_create_contact` | `change` | |
+| `pim_update_contact` | `change` | |
+| `pim_delete_contact` | `destroy` | |
+
+An active Sieve script can include other scripts by name. Saving a script under
+an included name, new or existing, changes how mail is filtered at once and can
+forward mail. If your active script includes others, allow
+`pim_save_sieve_script` only where you would allow `pim_activate_sieve_script`.
 
 ### How a write behaves
 
@@ -173,9 +206,9 @@ pass only descriptions and error messages to the model.
   `WRITE_OUTCOME_UNKNOWN`: read the target before trying again. Batch tools
   return the confirmed IDs and `failed` entries with codes; a batch where
   nothing was confirmed is an error.
-- **Drafts are not mail.** The `draft` group creates, replaces and deletes only
+- **Drafts are not mail.** The draft tools create, replace and delete only
   messages with `$draft` in the Drafts mailbox (`NOT_A_DRAFT` otherwise) and
-  never reaches `EmailSubmission`. Emails are immutable in JMAP, so replacing a
+  never reach `EmailSubmission`. Emails are immutable in JMAP, so replacing a
   draft stores a new one and deletes the old in one request; use the returned
   ID. A reply (`reply_to_email_id`) threads under the original.
 - **Sending** submits the message and, once Stalwart accepts it, files it in
@@ -228,7 +261,7 @@ addresses, IDs, subjects and bodies have no field and are never logged.
 
 | Event | Level | Content |
 | -------------------- | ---------- | ------------------------------------------------------------ |
-| `server.start` | info | enabled write groups, if any |
+| `server.start` | info | names of the allowed tools |
 | `server.stop` | info | `SIGINT`, `SIGTERM` or `transport_closed` |
 | `server.fatal` | error | fixed code `PROCESS_FAILURE` |
 | `config.invalid` | error | configuration code |
@@ -242,4 +275,4 @@ addresses, IDs, subjects and bodies have no field and are never logged.
 
 [docs/verification.md](docs/verification.md) records each run. Every tool has been checked
 against a real Stalwart 0.15.5 in the NixOS VM test; on the production server,
-only the read tools have been checked.
+only the read tools have been checked, without `pim_validate_sieve_script`.

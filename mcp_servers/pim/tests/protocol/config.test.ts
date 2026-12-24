@@ -2,9 +2,8 @@ import { describe, expect, test } from "vitest";
 import {
   ConfigError,
   readServer,
+  readTools,
   readTransport,
-  readWrites,
-  writeGroups,
 } from "../../src/config.ts";
 
 const code = (run: () => unknown) => {
@@ -68,28 +67,34 @@ describe("server configuration", () => {
   });
 });
 
-describe("write groups", () => {
-  test("unset or empty is read-only", () => {
-    expect(readWrites({}).size).toBe(0);
-    expect(readWrites({ PIM_WRITES: "" }).size).toBe(0);
-  });
+describe("allowed tools", () => {
+  const names = (value: string) =>
+    readTools({ PIM_TOOLS: value }).map((tool) => tool.name);
 
-  test("all enables every group", () => {
-    expect([...readWrites({ PIM_WRITES: "all" })]).toEqual([...writeGroups]);
-  });
-
-  test("named groups are enabled exactly", () => {
-    expect([...readWrites({ PIM_WRITES: "flag, send" })]).toEqual([
-      "flag",
-      "send",
+  test("named tools are allowed exactly, reads included", () => {
+    expect(names("pim_send_draft")).toEqual(["pim_send_draft"]);
+    expect(names("pim_get_email, pim_move_emails")).toEqual([
+      "pim_get_email",
+      "pim_move_emails",
     ]);
   });
 
-  test("unknown or mixed tokens refuse to start", () => {
-    for (const value of ["flags", "all,flag", "flag,,send"])
-      expect(code(() => readWrites({ PIM_WRITES: value }))).toBe(
-        "INVALID_WRITES",
-      );
+  test("an empty setting is the same as none", () => {
+    expect(readTools({ PIM_TOOLS: "" })).toEqual(readTools({}));
+  });
+
+  test("unknown, empty or repeated names refuse to start", () => {
+    for (const value of [
+      "pim_send_mail",
+      "all",
+      "pim_get_*",
+      "sieve",
+      " ",
+      "pim_get_email,",
+      "pim_get_email,,pim_get_thread",
+      "pim_get_email,pim_get_email",
+    ])
+      expect(code(() => names(value))).toBe("INVALID_TOOLS");
   });
 });
 
