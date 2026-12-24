@@ -72,6 +72,7 @@ test("a client sees one flat closed object per read tool", async () => {
         {
           ...paging,
           channel_id: { type: "string", pattern: "^UC[A-Za-z0-9_-]{22}$" },
+          sort: { type: "string", enum: ["latest", "popular", "oldest"] },
           query: text,
         },
         ["channel_id"],
@@ -143,6 +144,17 @@ test("a refused argument is named and its text is not repeated", async () => {
       /at max_duration_seconds/,
     ],
     ["youtube_get_channel_videos", { channel_id, query: "  " }, /at query/],
+    [
+      "youtube_get_channel_videos",
+      { channel_id, sort: "latest", query: "private words" },
+      /Give sort or query, not both/,
+    ],
+    [
+      "youtube_get_channel_videos",
+      { channel_id, sort: "views" },
+      /"latest"\|"popular"\|"oldest"/,
+    ],
+    ["youtube_get_playlist", { playlist_id: "WL", sort: "oldest" }, /"sort"/],
     [
       "youtube_get_channel_videos",
       { channel_id, query: "private words ".repeat(20) },
@@ -263,6 +275,7 @@ const samples: {
     changed: {
       limit: 2,
       channel_id: "UCfixture000000000000002",
+      sort: "popular",
       query: "a",
     },
   },
@@ -302,4 +315,12 @@ test("two spellings of one filter share a cursor key", () => {
   expect(key({ max_duration_seconds: 9, title_contains: "a", limit: 50 })).toBe(
     key({ title_contains: " a ", max_duration_seconds: 9 }),
   );
+});
+
+test("latest is the order of a channel read without a sort", () => {
+  const key = (args: object) =>
+    cursorKey(
+      readTools.youtube_get_channel_videos.parse({ channel_id, ...args }),
+    );
+  expect(key({ sort: "latest" })).toBe(key({}));
 });

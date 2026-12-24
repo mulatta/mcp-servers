@@ -15,12 +15,15 @@ export type ChannelId = z.output<typeof channelId>;
 export const queryText = z.string().trim().min(1).max(200).brand<"QueryText">();
 export type QueryText = z.output<typeof queryText>;
 
+export const channelSort = z.enum(["latest", "popular", "oldest"]);
+export type ChannelSort = z.output<typeof channelSort>;
+
 export type Source =
   | { kind: "playlists" }
   | { kind: "videos"; playlist_id: PlaylistId }
   | { kind: "history"; query: QueryText | null }
   | { kind: "channels" }
-  | { kind: "channel_videos"; channel_id: ChannelId }
+  | { kind: "channel_videos"; channel_id: ChannelId; sort: ChannelSort }
   | { kind: "channel_search"; channel_id: ChannelId; query: QueryText }
   | { kind: "subscription_feed" };
 export type Kind = Source["kind"];

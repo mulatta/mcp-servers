@@ -4,6 +4,8 @@ import { SafeError } from "../errors.ts";
 import {
   normalize,
   playlistDetails,
+  sortToken,
+  sortedChannelVideos,
   type ContinuationToken,
   type Page,
 } from "./normalize.ts";
@@ -147,17 +149,27 @@ export class YoutubeClient {
     continuation?: ContinuationToken,
   ): Promise<Page> {
     return this.use(signal, async (client) => {
-      const response = await stage("upstream.request", () =>
-        client.actions.execute(
-          "/browse",
-          continuation
-            ? { continuation, parse: false }
-            : { ...browseBody(source), parse: false },
-        ),
-      );
-      return stage("normalize", () =>
-        normalize(response.data, source.kind, { continuation: !!continuation }),
-      );
+      const execute = async (body: Record<string, unknown>) =>
+        (
+          await stage("upstream.request", () =>
+            client.actions.execute("/browse", { ...body, parse: false }),
+          )
+        ).data as unknown;
+      if (continuation) {
+        const raw = await execute({ continuation });
+        return stage("normalize", () =>
+          normalize(raw, source.kind, { continuation: true }),
+        );
+      }
+      const raw = await execute(browseBody(source));
+      const first = await stage("normalize", () => normalize(raw, source.kind));
+      if (source.kind !== "channel_videos" || source.sort === "latest")
+        return first;
+      if (!first.items.length && !first.continuation) return first;
+      const chosen = sortToken(raw, source.sort);
+      if (!chosen) throw new SafeError("SORT_UNAVAILABLE");
+      const sorted = await execute({ continuation: chosen });
+      return stage("normalize", () => sortedChannelVideos(sorted));
     });
   }
 
