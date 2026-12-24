@@ -301,16 +301,28 @@ await step("sieve", async () => {
   });
   const { script_id } = await call("pim_save_sieve_script", {
     name: marker,
-    content: script,
-    activate: true,
+    content: "keep;\n",
   });
-  const listed = (await call("pim_list_sieve_scripts")).items.find(
-    (entry: Result) => entry.script_id === script_id,
-  );
-  check(listed?.active, "active after save");
+  const active = async () =>
+    (await call("pim_list_sieve_scripts")).items
+      .filter((entry: Result) => entry.active)
+      .map((entry: Result) => entry.script_id);
+  check((await active()).length === 0, "saving activates nothing");
+  await call("pim_save_sieve_script", {
+    script_id,
+    name: marker,
+    content: script,
+  });
+  await call("pim_activate_sieve_script", { script_id });
+  check((await active()).join() === script_id, "active");
+  await refused("SCRIPT_ACTIVE", "pim_save_sieve_script", {
+    script_id,
+    name: marker,
+    content: "discard;\n",
+  });
   check(
     (await call("pim_get_sieve_script", { script_id })).content === script,
-    "content read back",
+    "the active script is unchanged",
   );
   await refused("WRITE_REJECTED", "pim_delete_sieve_script", { script_id });
   check(
@@ -318,8 +330,6 @@ await step("sieve", async () => {
       .active_script_id === null,
     "deactivated",
   );
-  await call("pim_activate_sieve_script", { script_id });
-  await call("pim_activate_sieve_script", { script_id: null });
   await call("pim_delete_sieve_script", { script_id });
 });
 

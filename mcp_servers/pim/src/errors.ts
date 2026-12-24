@@ -13,6 +13,8 @@ const messages = {
     "Only emails that are solely in Trash or Junk can be destroyed. Trash them first. Nothing was changed.",
   MAILBOX_NOT_EMPTY:
     "The mailbox still holds emails or child mailboxes. Nothing was changed.",
+  SCRIPT_ACTIVE:
+    "The script is active, so it is not overwritten. Save the source as a new script under another name, then make that one active with pim_activate_sieve_script. Nothing was changed.",
   WRITE_REJECTED: "The mail server refused the change. Nothing was changed.",
   RATE_LIMITED: "The mail server rate limited this request. Try again later.",
   UPSTREAM_CHANGED: "The mail server returned an unsupported response.",

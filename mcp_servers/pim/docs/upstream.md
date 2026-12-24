@@ -69,3 +69,17 @@ Each was found by the VM test or the live read check and is covered by a protoco
   and the event has participants. This server always sends `false` and refuses
   events with participants regardless, since other clients (CalDAV) may still
   schedule.
+
+## Sieve scripts
+
+Read in the source of 0.15.5, except where the VM test is named.
+
+- `SieveScript/set` accepts new source for the active script, and it filters the
+  next mail. The VM test showed the write succeeding before this server refused
+  it.
+- Activating a script writes only the account's active script ID
+  (`crates/jmap/src/sieve/set.rs`). The state of `SieveScript` stays the same,
+  so `ifInState` does not notice an activation.
+- An active script can include another personal script. Stalwart looks it up by
+  name for each mail (`crates/email/src/sieve/ingest.rs`), so new source for the
+  included script takes effect without an activation.

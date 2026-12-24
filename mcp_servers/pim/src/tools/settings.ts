@@ -188,28 +188,33 @@ export const saveSieveScript = tool({
   name: "pim_save_sieve_script",
   group: "sieve",
   description:
-    "Create a Sieve filter script, or replace the name and source of script_id. The server refuses invalid source with INVALID_REQUEST (check first with pim_validate_sieve_script). activate: true also makes it the one active script, which immediately changes how incoming mail is filed.",
+    "Create a Sieve filter script, or replace the name and source of script_id. The server refuses invalid source with INVALID_REQUEST (check first with pim_validate_sieve_script). Saving never activates a script: incoming mail is filtered as before until pim_activate_sieve_script is called, unless the active script includes the saved one. The active script is not overwritten (SCRIPT_ACTIVE): save under another name without script_id, then activate that script.",
   input: {
     script_id: id.optional(),
     name: z.string().min(1).max(255),
     content: scriptContent,
-    activate: z.boolean().default(false),
   },
   async run(input, { jmap, signal, attempt }) {
+    if (input.script_id) {
+      const [current] = await jmap.call(
+        ["sieve"],
+        [["SieveScript/get", { ids: [input.script_id] }]],
+        signal,
+      );
+      const found = entry(expect(getList, current).list, input.script_id);
+      if (!found) throw new SafeError("NOT_FOUND");
+      if (expect(script, found).isActive) throw new SafeError("SCRIPT_ACTIVE");
+    }
     const fields = { name: input.name, blobId: "#script" };
-    const target = input.script_id ?? "#new";
     const [, result] = await jmap.call(
       ["sieve", "blob"],
       [
         uploadScript(input.content),
         [
           "SieveScript/set",
-          {
-            ...(input.script_id
-              ? { update: { [input.script_id]: fields } }
-              : { create: { new: fields } }),
-            ...(input.activate ? { onSuccessActivateScript: target } : {}),
-          },
+          input.script_id
+            ? { update: { [input.script_id]: fields } }
+            : { create: { new: fields } },
         ],
       ],
       signal,
@@ -218,7 +223,7 @@ export const saveSieveScript = tool({
     let scriptId = input.script_id;
     if (scriptId) single(result, "updated", scriptId);
     else scriptId = created(result, "new");
-    return { script_id: scriptId, name: input.name, activated: input.activate };
+    return { script_id: scriptId, name: input.name };
   },
 });
 

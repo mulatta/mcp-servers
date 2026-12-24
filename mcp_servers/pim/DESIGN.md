@@ -39,7 +39,8 @@ Every tool works on the account's own data.
 ## Permission
 
 Stalwart does not narrow what the password can do, so the list of allowed tools
-is the only limit on the agent. All of this section is **not built yet**.
+is the only limit on the agent. All of this section is **not built yet**, except
+that saving a Sieve script leaves the active one as it is.
 
 - **The unit is the tool.** `PIM_TOOLS` names the allowed tools, one by one. A
   tool that is not named is neither listed nor callable. Without the setting,
@@ -63,6 +64,10 @@ Activating a Sieve script has the effect `send`, because a script can forward
 mail. Saving one has the effect `change`: it takes no input that activates the
 script, and it refuses to overwrite the active one. An agent can therefore
 propose a filter that a person activates.
+
+One case escapes that refusal. Another client can activate the script between
+the check and the save, and `ifInState` does not help, because activating a
+script leaves the state as it was.
 
 Checking a Sieve script has the effect `read`. Stalwart checks only source that
 was uploaded, so the tool uploads it as a temporary blob. No script refers to

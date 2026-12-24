@@ -188,6 +188,8 @@ pass only descriptions and error messages to the model.
 - **Checked before sending.** `pim_destroy_emails` reads every email first and
   refuses the whole batch with `NOT_IN_TRASH` unless each is solely in Trash or
   Junk. `pim_delete_mailbox` never deletes the mail in it.
+- **The active Sieve script stays.** `pim_save_sieve_script` reads the script it
+  is to replace first and refuses with `SCRIPT_ACTIVE` when that one is active.
 - **Read-back.** Sieve activation and the vacation reply are confirmed by
   reading them in the same request. Text searches read Stalwart's search index,
   which a new email, event or contact reaches a moment after it is written.
@@ -209,6 +211,7 @@ sent).
 | `NOT_A_DRAFT` | The email is not a draft in Drafts. Nothing was changed. |
 | `NOT_IN_TRASH` | An email to destroy is not solely in Trash or Junk. Nothing was changed. |
 | `MAILBOX_NOT_EMPTY` | The mailbox holds mail or child mailboxes. Nothing was changed. |
+| `SCRIPT_ACTIVE` | The Sieve script to replace is active. Save a new one and activate it. Nothing was changed. |
 | `WRITE_REJECTED` | Stalwart refused the change. Nothing was changed. |
 | `RATE_LIMITED` | Stalwart rate limited the request. Wait. |
 | `UPSTREAM_CHANGED` | Stalwart answered in a shape this server does not support. |
