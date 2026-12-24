@@ -305,6 +305,7 @@ steps are `store_draft`, `submit`, `file_in_sent`, `check_recipients`,
 | `LOCATION_REFUSED` | The event has several locations, or one with more than a name, which a new one would drop. Nothing was changed. |
 | `EXCEPTIONS_REFUSED` | Single dates of the series were cancelled, changed or added, and would not move with it. Leave `start`, `time_zone` and `all_day` out. Nothing was changed. |
 | `NOT_A_DRAFT` | The email is not a draft in Drafts. Nothing was changed. |
+| `IDENTITY_REQUIRED` | No identity has the From address of the draft. Pass `identity_id`, whose address the mail servers then see and to which bounces go. Nothing was changed. |
 | `DRAFT_CONTENT_REFUSED` | The draft has an attachment, an HTML part, a named group of recipients, several To, Cc or Bcc headers, or a header that the tool would lose. Nothing was changed. |
 | `NOT_IN_TRASH` | An email to destroy is not solely in Trash or Junk. Nothing was changed. |
 | `TRASH_REFUSED` | Mail is not filed in Trash or Junk while it stays elsewhere, because Stalwart later deletes it everywhere. Nothing was changed. |

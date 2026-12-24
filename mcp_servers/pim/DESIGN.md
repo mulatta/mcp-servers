@@ -169,6 +169,10 @@ accepted submission is not a sent mail.
 - When every recipient is refused, the call is an error and the message is back
   in Drafts.
 - When some are refused, the call succeeds and names them.
+- A stored draft is sent under the identity that has its From address, whatever the
+  case of the letters. When there is none, the call is refused and asks for
+  `identity_id`. Another identity would show its address to the mail servers and get
+  the bounces, and nobody would have chosen that.
 - Stalwart files the message in Sent as part of the submission. Filing it
   afterwards would leave a sent message in Drafts if the server stopped in
   between, and the agent could then send it twice.

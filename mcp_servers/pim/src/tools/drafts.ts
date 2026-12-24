@@ -14,6 +14,7 @@ import {
   deliveriesOf,
   nobodyAccepted,
   recipientsOf,
+  reported,
   type Deliveries,
   type Recipient,
 } from "./recipients.ts";
@@ -174,23 +175,19 @@ async function prepare(
 }
 type Prepared = Awaited<ReturnType<typeof prepare>>;
 
-function identityFor(
-  prepared: Prepared,
-  wanted: string | undefined,
-  fromEmail?: string | null,
-) {
-  if (wanted) {
-    const found = prepared.identities.find(
-      (identity) => identity.id === wanted,
-    );
-    if (!found) throw new SafeError("NOT_FOUND");
-    return found;
-  }
-  const found =
-    prepared.identities.find(
-      (identity) => fromEmail && identity.email === fromEmail,
-    ) ?? prepared.identities[0];
-  if (!found) throw new SafeError("UPSTREAM_CHANGED");
+function identityFor({ identities }: Prepared, wanted: string | undefined) {
+  const found = wanted
+    ? identities.find((identity) => identity.id === wanted)
+    : identities[0];
+  if (!found) throw new SafeError(wanted ? "NOT_FOUND" : "UPSTREAM_CHANGED");
+  return found;
+}
+
+/** The identity that a stored draft names in From. The server sends under the address of an identity, whatever From says. */
+function identityOf({ identities }: Prepared, { from }: Stored) {
+  const sender = reported(from?.[0]?.email ?? "");
+  const found = identities.find(({ email }) => reported(email) === sender);
+  if (!found) throw new SafeError("IDENTITY_REQUIRED");
   return found;
 }
 
@@ -532,7 +529,7 @@ const sendNote =
 export const sendDraft = tool({
   name: "pim_send_draft",
   effect: "send",
-  description: `Send an existing draft from the Drafts mailbox and move it to Sent. A draft with several To, Cc or Bcc headers is refused (DRAFT_CONTENT_REFUSED), because the server reads only the last of each and can show a hidden recipient to the others. The identity defaults to the one matching the draft's From. ${sendNote}`,
+  description: `Send an existing draft from the Drafts mailbox and move it to Sent. A draft with several To, Cc or Bcc headers is refused (DRAFT_CONTENT_REFUSED), because the server reads only the last of each and can show a hidden recipient to the others. The identity defaults to the one with the address in the draft's From. When there is none, the call is refused with IDENTITY_REQUIRED, and identity_id then names the identity whose address the mail servers see and to which bounces go, while From stays as it is. ${sendNote}`,
   input: { email_id: id, identity_id: id.optional() },
   async run(input, context) {
     const { jmap, signal } = context;
@@ -545,11 +542,9 @@ export const sendDraft = tool({
       .filter((name) => ["to", "cc", "bcc"].includes(name));
     if (new Set(people).size < people.length)
       throw new SafeError("DRAFT_CONTENT_REFUSED");
-    const identity = identityFor(
-      prepared,
-      input.identity_id,
-      draft.from?.[0]?.email,
-    );
+    const identity = input.identity_id
+      ? identityFor(prepared, input.identity_id)
+      : identityOf(prepared, draft);
     return submit(context, prepared, {
       identityId: identity.id,
       addresses: addressesOf(draft),

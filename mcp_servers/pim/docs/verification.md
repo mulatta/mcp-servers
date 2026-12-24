@@ -17,6 +17,8 @@ each change of this series, with the checks that the change added:
 - a series with a cancelled date is not moved, because Stalwart would bring the
   date back;
 - recipients that Stalwart refuses, one alone and one among others;
+- a draft whose From differs from an identity in the case of its letters is sent, and
+  one whose From is no identity is refused;
 - drafts of other clients keep what the call does not change, or are refused, and
   Stalwart refuses an old state for mail.
 

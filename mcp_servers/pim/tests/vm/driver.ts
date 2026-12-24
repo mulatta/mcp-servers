@@ -332,6 +332,15 @@ await step("drafts of other clients", async () => {
     last.cc.length === 0 && last.bcc[0]?.email === hidden.email,
     "an empty cc removes it",
   );
+  await refused("IDENTITY_REQUIRED", "pim_send_draft", {
+    email_id: cleared.email_id,
+  });
+  const loud = await store({
+    from: [{ name: "Tester", email: self.toUpperCase() }],
+    subject: `${marker} capitals`,
+  });
+  const sent = await call("pim_send_draft", { email_id: loud.email_id });
+  check(sent.recipients[0].status === "queued", "sent without identity_id");
 
   const file = await upload("application/pdf", "%PDF-1.4 synthetic");
   const raw = await upload(

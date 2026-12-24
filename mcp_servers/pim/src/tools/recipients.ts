@@ -29,7 +29,7 @@ export const nobodyAccepted = (deliveries: Deliveries) =>
   Object.values(deliveries).every(({ delivered }) => delivered === "no");
 
 // Stalwart reports addresses in lower case and without spaces.
-const reported = (email: string) =>
+export const reported = (email: string) =>
   Array.from(email.replace(/\p{White_Space}/gu, ""), (letter) =>
     letter.toLowerCase(),
   ).join("");
