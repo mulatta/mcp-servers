@@ -27,7 +27,7 @@ import {
   id,
   trueKeys,
 } from "./schema.ts";
-import { created, single } from "./set.ts";
+import { created, inReadState, single } from "./set.ts";
 
 const part = z.string().min(1).max(500);
 const line = z.string().min(1).max(1000);
@@ -217,6 +217,59 @@ export const updateContact = tool({
     );
     single(result, "updated", stored.id);
     return { contact_id: stored.id };
+  },
+});
+
+export const moveContact = tool({
+  name: "pim_move_contact",
+  effect: "change",
+  description:
+    "Move a contact from one address book to another. A contact can be in several address books, and it stays in every other one. Refused when it is not in from_address_book_id (NOT_IN_ADDRESS_BOOK), or when the target already holds a copy with the same UID (CONTACT_UID_TAKEN). Its contact_id and its groups stay. On a card with born_at, a move loses the offset like any change with pim_update_contact.",
+  input: {
+    contact_id: id,
+    from_address_book_id: id,
+    to_address_book_id: id,
+  },
+  check: (input) =>
+    input.from_address_book_id === input.to_address_book_id
+      ? "from_address_book_id and to_address_book_id must differ"
+      : undefined,
+  idempotent: true,
+  inTurn: true,
+  async run(input, { jmap, signal, attempt }) {
+    const { from_address_book_id: from, to_address_book_id: to } = input;
+    requireShortId(from, to);
+    const stored = await loadCard(jmap, signal, input.contact_id);
+    const books = trueKeys(stored.addressBookIds);
+    if (!books.includes(from)) throw new SafeError("NOT_IN_ADDRESS_BOOK");
+    const [target] = await jmap.call(
+      ["contacts"],
+      [["AddressBook/get", { ids: [to], properties: ["id"] }]],
+      signal,
+    );
+    if (!entry(expect(getList, target).list, to))
+      throw new SafeError("NOT_FOUND");
+    // Stalwart answers inAddressBook from its store, but uid from the search index, which lags.
+    const there = await inReadState(attempt, () =>
+      cardsWhere(jmap, signal, { inAddressBook: to }),
+    );
+    if (
+      there.some(({ id, uid }) => id !== stored.id && uid && uid === stored.uid)
+    )
+      throw new SafeError("CONTACT_UID_TAKEN");
+    const after = [...new Set([...books, to])].filter((book) => book !== from);
+    const patch = {
+      addressBookIds: Object.fromEntries(after.map((book) => [book, true])),
+      ...cardPatch(stored),
+    };
+    const [result] = await jmap.call(
+      ["contacts"],
+      [["ContactCard/set", { update: { [stored.id]: patch } }]],
+      signal,
+      { attempt },
+    );
+    single(result, "updated", stored.id);
+    return { contact_id: stored.id, address_book_ids: after };
   },
 });
 

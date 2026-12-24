@@ -165,7 +165,7 @@ const roles: Record<string, string> = {};
 
 await step("tools listed", async () => {
   const { tools } = await rpc("tools/list", {});
-  check(tools.length === 44, "every tool allowed");
+  check(tools.length === 45, "every tool allowed");
 });
 
 await step("mailboxes and identities", async () => {
@@ -2253,6 +2253,40 @@ await step("contact groups", async () => {
     await call("pim_delete_contact", { contact_id });
 });
 
+await step("moving a contact", async () => {
+  const [book] = (await call("pim_list_address_books")).items;
+  const { created } = await jmap("AddressBook/set", {
+    create: { new: { name: `${marker} second` } },
+  });
+  const from_address_book_id = book.address_book_id;
+  const to_address_book_id = created.new.id;
+  const contact_id = await person("Ada", from_address_book_id);
+  const move = { contact_id, from_address_book_id, to_address_book_id };
+  await refused("NOT_FOUND", "pim_move_contact", {
+    ...move,
+    to_address_book_id: "zzz",
+  });
+  const { card: before } = await call("pim_get_contact", { contact_id });
+  check(
+    (await call("pim_move_contact", move)).address_book_ids.join() ===
+      to_address_book_id,
+    "moved",
+  );
+  const { card: moved } = await call("pim_get_contact", { contact_id });
+  check(
+    Object.keys(moved.addressBookIds).join() === to_address_book_id,
+    "in the other address book only",
+  );
+  sameFields(moved, before, ["uid", "name", "kind"]);
+  await refused("NOT_IN_ADDRESS_BOOK", "pim_move_contact", move);
+
+  await call("pim_delete_contact", { contact_id });
+  const { destroyed } = await jmap("AddressBook/set", {
+    destroy: [to_address_book_id],
+  });
+  check(destroyed?.length === 1, "the second address book is empty and gone");
+});
+
 await step("one contact in two address books", async () => {
   const [{ address_book_id: first }] = (await call("pim_list_address_books"))
     .items;
@@ -2279,6 +2313,12 @@ await step("one contact in two address books", async () => {
   };
   const originals = await store(first, "Home");
   const copies = await store(second, "Work");
+  for (const index of [0, count - 1])
+    await refused("CONTACT_UID_TAKEN", "pim_move_contact", {
+      contact_id: originals[index],
+      from_address_book_id: first,
+      to_address_book_id: second,
+    });
 
   const { group_id } = await call("pim_create_contact_group", {
     address_book_id: first,
@@ -2322,7 +2362,10 @@ await step("the ID of an occurrence elsewhere", async () => {
     return (await jmap(`${type}/set`, { create })).created.new.id as string;
   };
   const calendar_id = await add("Calendar");
-  const [{ address_book_id }] = (await call("pim_list_address_books")).items;
+  const other = await add("AddressBook");
+  const [{ address_book_id }] = (
+    await call("pim_list_address_books")
+  ).items.filter((item: Result) => item.address_book_id !== other);
   const event = {
     title: `${marker} occurrence`,
     start: "2030-08-01T09:00:00",
@@ -2392,6 +2435,22 @@ await step("the ID of an occurrence elsewhere", async () => {
     ["pim_get_contact", { contact_id: contact }],
     ["pim_update_contact", { contact_id: contact, notes: [{ value: name }] }],
     [
+      "pim_move_contact",
+      {
+        to_address_book_id: occurrence(other),
+        from_address_book_id: address_book_id,
+        contact_id,
+      },
+    ],
+    [
+      "pim_move_contact",
+      {
+        contact_id: contact,
+        from_address_book_id: address_book_id,
+        to_address_book_id: other,
+      },
+    ],
+    [
       "pim_add_contacts_to_group",
       { group_id: occurrence(group_id), contact_ids: [contact_id] },
     ],
@@ -2439,6 +2498,7 @@ await step("the ID of an occurrence elsewhere", async () => {
   for (const one of [group_id, contact_id])
     await call("pim_delete_contact", { contact_id: one });
   await jmap("Calendar/set", { destroy: [calendar_id] });
+  await jmap("AddressBook/set", { destroy: [other] });
 });
 
 await step("states that Stalwart ignores", async () => {

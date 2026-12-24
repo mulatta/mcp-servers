@@ -5,6 +5,7 @@ import {
   createContact,
   createContactGroup,
   deleteContact,
+  moveContact,
   removeContactsFromGroup,
   updateContact,
 } from "./contact-write.ts";
@@ -84,6 +85,7 @@ export const tools: Tool[] = [
   deleteEvent,
   createContact,
   updateContact,
+  moveContact,
   deleteContact,
   createContactGroup,
   addContactsToGroup,

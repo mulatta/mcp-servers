@@ -28,7 +28,9 @@ Stalwart 0.15.5, with every tool allowed by name:
 - an email address that moves from a note to the emails in one call is not found
   by `email`, and in two calls it is;
 - a group gets, lists and loses members, also one whose contact was deleted;
-- 110 contacts were stored in two address books each. A group of 100 of them lists
+- a contact moves to a second address book and is refused where a copy exists;
+- 110 contacts were stored in two address books each. Moving one right after that
+  is refused, for the first and the last of them. A group of 100 of them lists
   both cards of every member.
 
 Not shown: how an iPhone displays a card after such a change, a server that

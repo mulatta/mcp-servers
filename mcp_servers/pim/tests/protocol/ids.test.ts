@@ -62,6 +62,22 @@ test.each<[string, Record<string, unknown>]>([
   ["pim_get_contact", { contact_id: occurrence }],
   ["pim_update_contact", { contact_id: occurrence, notes: [{ value: "x" }] }],
   ["pim_delete_contact", { contact_id: occurrence }],
+  [
+    "pim_move_contact",
+    {
+      contact_id: occurrence,
+      from_address_book_id: "b1",
+      to_address_book_id: "b2",
+    },
+  ],
+  [
+    "pim_move_contact",
+    {
+      contact_id: "c1",
+      from_address_book_id: "b1",
+      to_address_book_id: occurrence,
+    },
+  ],
   ["pim_create_contact_group", { address_book_id: occurrence, name: "x" }],
   [
     "pim_create_contact_group",

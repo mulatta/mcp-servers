@@ -189,8 +189,8 @@ is the next position bound to the inputs, not a snapshot.
   no members.
 - `birthday` is a date. When a card holds a moment of birth, `birthday` is null
   and `born_at` is that moment in UTC. The local day can be the one before or
-  after. Any change of such a contact makes Stalwart store the moment in UTC, so
-  a phone that wrote an offset can then show the other day.
+  after. Any change of such a contact, also a move, makes Stalwart store the
+  moment in UTC, so a phone that wrote an offset can then show the other day.
 - A birthday in another calendar, such as the lunar one, is in
   `birthday_other_calendar` with `calendar` and `date`, and `birthday` is null.
 
@@ -243,6 +243,7 @@ tools under [Read tools](#read-tools) have the effect `read`. The others are:
 | `pim_delete_event` | `destroy` | |
 | `pim_create_contact` | `change` | |
 | `pim_update_contact` | `change` | Changes single entries of a field and keeps the others |
+| `pim_move_contact` | `change` | From one address book to another |
 | `pim_delete_contact` | `destroy` | |
 | `pim_create_contact_group` | `change` | |
 | `pim_add_contacts_to_group` | `change` | |
@@ -380,6 +381,8 @@ steps are `store_draft`, `submit`, `file_in_sent`, `check_recipients`,
 | `CONTACT_NAME_REFUSED` | The display name is not just the parts of the name, or nothing would be left of it. Pass `name` too. Nothing was changed. |
 | `CONTACT_VALUE_REPEATED` | The card also holds the value as a translation or as a second display name, or a postal label on a line of its own (`LABEL`) can belong to the address. The old value would stay there. Change it in another client. Nothing was changed. |
 | `BIRTHDAY_REFUSED` | The card has several birthdays, one in words, one stored as a moment, one in another calendar, or one with a birthplace that would be lost. Nothing was changed. |
+| `NOT_IN_ADDRESS_BOOK` | The contact is not in the address book it is to leave. Nothing was changed. |
+| `CONTACT_UID_TAKEN` | The target address book holds a copy of the contact with the same UID. Nothing was changed. |
 | `CONTACT_UID_MISSING` | A contact without a UID cannot be a member of a group. Nothing was changed. |
 | `NOT_A_GROUP` | The contact is not a group card. Nothing was changed. |
 | `NOT_A_DRAFT` | The email is not a draft in Drafts. Nothing was changed. |

@@ -97,8 +97,8 @@ the blob, no client lists it, and it expires after
 | Mail, **not built yet** | Attachment contents | HTML bodies, attachments, reply to all, forwarding |
 | Calendar | Calendars, events in a time range, one event | Create, change and delete events without participants |
 | Calendar, **not built yet** | Reminders | Recurring events, reminders, creating and renaming a calendar |
-| Contacts | Address books, search, one card, the members of a group | Create, change and delete a card, create a group, add and remove members |
-| Contacts, **not built yet** | | Moving a card, creating and renaming an address book |
+| Contacts | Address books, search, one card, the members of a group | Create, change, move and delete a card, create a group, add and remove members |
+| Contacts, **not built yet** | | Creating and renaming an address book |
 | Tasks, **not built yet** | List by due date and progress, one task | Create, change, complete and delete a task |
 | Filters | Sieve scripts, checking a script, the vacation reply | Save, activate and delete scripts, set the vacation reply |
 
@@ -293,6 +293,11 @@ A card holds more than the tools take, and other clients write most of it.
 - **Custom labels survive every write.** Stalwart gives the labels that Apple
   clients store to the wrong entries when it writes a card. Each write therefore
   sends them back in the form in which the phone stored them.
+- **A move names both address books.** A card can be in several, and it stays in
+  the others. A book that already holds a card with the same UID is refused,
+  because CardDAV clients take the two for one contact. The server reads every
+  card of that book for this check, because the search index misses a card that
+  was just stored.
 - **A group names its members by UID.** The server adds a contact by its ID and
   finds the UID. It removes a member by its UID, so a member whose contact is
   gone can be removed too. Cards in different address books can have the same UID

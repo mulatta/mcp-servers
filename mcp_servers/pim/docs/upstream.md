@@ -378,8 +378,8 @@ calcard 0.3.2, `src/jscontact/import` and `src/jscontact/export`.
   of another field, writes the UTC moment into the vCard.
   `BDAY:1990-05-06T00:30:00+09:00` becomes `BDAY:1990-05-05T15:30:00Z`, the day
   before. `ContactCard/get` does not show the offset, so this server cannot tell
-  when a change loses one. It allows the change, and the description
-  of `pim_update_contact` says so.
+  when a change loses one. It allows the change, and the descriptions of
+  `pim_update_contact` and `pim_move_contact` say so.
 - A `BDAY` with `CALSCALE=CHINESE` gets the property `calendarScale` beside
   `date`, and so does an `ANNIVERSARY` (calcard run alone). When Stalwart writes
   the vCard, it reads that property only inside `date`, so any change of the
@@ -397,10 +397,14 @@ calcard 0.3.2, `src/jscontact/import` and `src/jscontact/export`.
   so.
 - Stalwart indexes the kind of a card in upper case and compares the `kind`
   filter with it as it is, so only `GROUP` finds groups.
-- `ContactCard/query` finds a `uid` in the search index, which gets a new card a
-  moment later. Without a sort, PostgreSQL promises no order, so this server reads
-  pages sorted by `created` and starts again when `queryState` changes between
-  them.
+- `ContactCard/set` checks that a UID is unique in an address book when it
+  creates a card, but not when it moves one (source only,
+  `crates/jmap/src/contact/set.rs`).
+- `ContactCard/query` answers `inAddressBook` from the store and `uid` from the
+  search index, which gets a new card a moment later. The check before a move
+  therefore reads the UIDs of the whole address book. Without a sort, PostgreSQL
+  promises no order, so this server reads pages sorted by `created` and starts
+  again when `queryState` changes between them.
 - `ContactCard/query` lowers `limit` to `jmap.protocol.query.max-results`, 5000 by
   default (source only, `crates/jmap/src/api/query.rs`). This server follows
   `total`.

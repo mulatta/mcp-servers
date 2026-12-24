@@ -27,6 +27,10 @@ const messages = {
     "The card holds this value a second time, as a translation or as another display name, or it has a postal label on a line of its own that can belong to this address. The old value would stay there. Change the contact in another client. Nothing was changed.",
   BIRTHDAY_REFUSED:
     "The contact has several birthdays, one that is a moment or words instead of a date, one in a calendar other than the Gregorian one, or one with a birthplace that would be lost. Leave birthday out. Nothing was changed.",
+  NOT_IN_ADDRESS_BOOK:
+    "The contact is not in from_address_book_id. Read its address_book_ids. Nothing was changed.",
+  CONTACT_UID_TAKEN:
+    "The address book already holds another card with the same UID, which is a copy of this contact. Nothing was changed.",
   CONTACT_UID_MISSING:
     "A group names its members by UID, and one of these contacts has none. Nothing was changed.",
   NOT_A_GROUP:

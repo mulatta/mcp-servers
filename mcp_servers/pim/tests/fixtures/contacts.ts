@@ -11,24 +11,29 @@ function shown(card: Card, properties: unknown) {
   );
 }
 
+const books = ["b1", "b2", "b3"];
+
 type Filter = {
   operator?: string;
   conditions?: Filter[];
   uid?: string;
+  inAddressBook?: string;
 };
 interface Holding {
   cards: Card[];
   maxResults?: number;
+  unindexed?: string[];
   state?: (query: number) => string;
 }
 
-/** A JMAP handler that holds these cards and accepts writes. */
+/** A JMAP handler that holds these cards in three books and accepts writes. */
 export const contactCards = (...cards: Card[]): JmapHandler =>
   contactStore({ cards });
 
 export const contactStore = ({
   cards,
   maxResults = 5000,
+  unindexed = [],
   state = () => "s1",
 }: Holding): JmapHandler => {
   let queries = 0;
@@ -37,7 +42,9 @@ export const contactStore = ({
       ? filter.conditions[filter.operator === "OR" ? "some" : "every"]((one) =>
           matches(card, one),
         )
-      : card.uid === filter.uid;
+      : filter.uid === undefined
+        ? Object.hasOwn(card.addressBookIds ?? {}, filter.inAddressBook ?? "")
+        : card.uid === filter.uid && !unindexed.includes(card.id);
   const query = (args: Record<string, unknown>) => {
     const found = cards.filter((card) => matches(card, args.filter as Filter));
     const position = (args.position as number | undefined) ?? 0;
@@ -53,6 +60,13 @@ export const contactStore = ({
   return (calls) => {
     const answers: MethodCall[] = [];
     for (const [name, args, id] of calls) {
+      if (name === "AddressBook/get") {
+        const list = (args.ids as string[]).filter((one) =>
+          books.includes(one),
+        );
+        answers.push([name, { list: list.map((id) => ({ id })) }, id]);
+        continue;
+      }
       const reference = args["#ids"] as { resultOf: string } | undefined;
       const wanted = (args.ids ??
         answers.find(([, , call]) => call === reference?.resultOf)?.[1]

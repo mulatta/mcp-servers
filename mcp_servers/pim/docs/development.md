@@ -63,14 +63,14 @@ allowed by name. It:
    contacts have a postal label, phone URIs, a moment of birth, a lunar birthday
    and translations. It moves an email address from the notes to the emails of a
    contact and searches for it. It stores 110 contacts in two address books
-   each, and lists them as the members of a group. It gives the ID of an
-   occurrence to each tool that takes the ID of a calendar, an address book, a
-   contact or a script, and checks that nothing changes. It also checks that
-   Stalwart 0.15 does not find a PDF by `hasAttachment`, ignores `ifInState` for
-   events and contacts, looks for a word in one language only, wraps a large
-   `minSize` around, and sorts no contacts without a filter. When an upgrade
-   makes one of these checks fail, the server can use the feature or drop its
-   workaround;
+   each, and tries to move one before Stalwart has indexed them. It gives the ID
+   of an occurrence to each tool that takes the ID of a calendar, an address
+   book, a contact or a script, and checks that nothing changes. It also checks
+   that Stalwart 0.15 does not find a PDF by `hasAttachment`, ignores
+   `ifInState` for events and contacts, looks for a word in one language only,
+   wraps a large `minSize` around, and sorts no contacts without a filter. When
+   an upgrade makes one of these checks fail, the server can use the feature or
+   drop its workaround;
 1. checks that the second account received the mail;
 1. purges the second account and checks that Stalwart deletes mail that is in
    Trash or Junk, also when it is in the Inbox too;

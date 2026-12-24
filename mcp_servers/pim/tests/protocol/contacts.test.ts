@@ -603,6 +603,63 @@ describe("pim_update_contact", () => {
   });
 });
 
+describe("pim_move_contact", () => {
+  const move = (args: Record<string, unknown> = {}) =>
+    env.call("pim_move_contact", {
+      contact_id: "c1",
+      from_address_book_id: "b1",
+      to_address_book_id: "b3",
+      ...args,
+    });
+
+  test("leaves the other address books of the card alone", async () => {
+    env.stalwart.jmap = contactCards(plain);
+    expect((await move()).structured).toEqual({
+      contact_id: "c1",
+      address_book_ids: ["b2", "b3"],
+    });
+    expect(patch()).toEqual({ addressBookIds: { b2: true, b3: true } });
+  });
+
+  test("two moves at once both count", async () => {
+    let card = plain;
+    env.stalwart.jmap = (calls, using) => {
+      const answers = contactCards(card)(calls, using);
+      for (const [, { update }] of calls)
+        card = { ...card, ...(update as { c1: typeof plain } | undefined)?.c1 };
+      return answers;
+    };
+    await Promise.all([move(), move({ from_address_book_id: "b2" })]);
+    expect(card.addressBookIds).toEqual({ b3: true });
+  });
+
+  test("refuses a card or a book that is not where the call says", async () => {
+    env.stalwart.jmap = contactCards(plain);
+    expect((await move({ to_address_book_id: "b8" })).error?.code).toBe(
+      "NOT_FOUND",
+    );
+    expect((await move({ from_address_book_id: "b9" })).error?.code).toBe(
+      "NOT_IN_ADDRESS_BOOK",
+    );
+    expect(writes()).toHaveLength(0);
+  });
+
+  test("refuses a book with a copy that the search index does not hold yet", async () => {
+    const others = Array.from({ length: 120 }, (_, index) => ({
+      id: `o${index}`,
+      uid: `other-${index}`,
+      addressBookIds: { b3: true },
+    }));
+    const copy = { ...plain, id: "c2", addressBookIds: { b3: true } };
+    env.stalwart.jmap = contactStore({
+      cards: [plain, ...others, copy],
+      unindexed: ["c2"],
+    });
+    expect((await move()).error?.code).toBe("CONTACT_UID_TAKEN");
+    expect(writes()).toHaveLength(0);
+  });
+});
+
 describe("contact groups", () => {
   const team = {
     id: "g1",
