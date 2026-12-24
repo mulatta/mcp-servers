@@ -14,10 +14,10 @@ const entities: Record<string, string> = {
  */
 export function htmlToText(html: string): string {
   return html
-    .replace(/<(script|style|head)\b[^>]*>[\s\S]*?(<\/\1\s*>|$)/gi, "")
+    .replace(/<(script|style|head)\b[^<>]*>[\s\S]*?(<\/\1\s*>|$)/gi, "")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|li|tr|h[1-6]|blockquote|table)\s*>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
+    .replace(/<[^<>]*>/g, "")
     .replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, name: string) => {
       if (name[0] === "#") {
         const code =
@@ -30,7 +30,7 @@ export function htmlToText(html: string): string {
       }
       return entities[name.toLowerCase()] ?? match;
     })
-    .replace(/[ \t]+\n/g, "\n")
+    .replace(/(?<![ \t])[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }

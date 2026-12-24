@@ -536,6 +536,40 @@ describe("pim_get_email", () => {
     });
   });
 
+  test.each(["<", "<head", " "])(
+    "HTML of many %j does not hold up the server",
+    async (piece) => {
+      env.stalwart.jmap = answer({
+        "Email/query": { ids: ["e1"] },
+        "Email/get": {
+          notFound: [],
+          list: [
+            email("e1", {
+              sentAt: null,
+              messageId: null,
+              inReplyTo: null,
+              references: null,
+              textBody: [{ partId: "1", type: "text/html" }],
+              bodyValues: {
+                "1": {
+                  value: `${piece.repeat(60_000)}end`,
+                  isTruncated: false,
+                },
+              },
+              attachments: [],
+            }),
+          ],
+        },
+      });
+      const started = performance.now();
+      const { structured } = await env.call("pim_get_email", {
+        email_id: "e1",
+      });
+      expect(structured!.body.text).toMatch(/end$/);
+      expect(performance.now() - started).toBeLessThan(1000);
+    },
+  );
+
   test("an unknown email is NOT_FOUND", async () => {
     env.stalwart.jmap = answer({
       "Email/query": { ids: [] },
