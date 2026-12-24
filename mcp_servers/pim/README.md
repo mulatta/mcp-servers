@@ -366,6 +366,9 @@ reply for a refused recipient. Requests running past 30 seconds return `TIMEOUT`
 tool is refused before anything is sent, with a plain text that names the rule
 instead of the JSON.
 
+`WRITE_REJECTED` has the `size` of the request in `details` when Stalwart refused it as
+too large.
+
 The sending tools and `pim_update_draft` add `details` when they know how far
 the call came: `applied` lists the steps that applied, `stopped_at` names the
 step that failed or whose outcome is unknown, `reason` is the code of a known
@@ -409,7 +412,7 @@ steps are `store_draft`, `submit`, `file_in_sent`, `check_recipients`,
 | `STATE_CHANGED` | The data that the tool checks changed twice during the call, through another client or new mail. Nothing was changed. Call again. |
 | `RECIPIENTS_REFUSED` | Stalwart refused every recipient. Nobody gets the message, which is in Drafts. |
 | `PARTLY_APPLIED` | Some steps applied before a later one failed. Read `details` and do not repeat the call. |
-| `WRITE_REJECTED` | Stalwart refused the change. Nothing was changed. |
+| `WRITE_REJECTED` | Stalwart refused the change. With `details.size`, the request had more bytes than Stalwart takes in one, 10 MB by default. Nothing was changed. |
 | `RATE_LIMITED` | Stalwart rate limited the request. Wait. |
 | `UPSTREAM_CHANGED` | Stalwart answered in a shape this server does not support. |
 | `UPSTREAM_UNAVAILABLE` | Stalwart or the network failed, or the request was cancelled before sending. |

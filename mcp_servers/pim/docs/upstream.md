@@ -59,6 +59,10 @@ application.
   with the limit `maxConcurrentRequests`, before it runs any method
   (`crates/common/src/auth/rate_limit.rs`). The VM showed this answer. The server
   waits 200 ms and sends the request again.
+- A request of more than `jmap.protocol.request.max-size` bytes, 10,000,000 by
+  default, gets the same problem with the limit `maxSizeRequest`, also before any
+  method runs (`crates/jmap-proto/src/request/parser.rs`). The VM showed this answer.
+  The server reports it as `WRITE_REJECTED` with the size.
 - The session lists `maxExpandedQueryDuration` `P52W1D` for calendars, and
   `pim_search_events` keeps to those 365 days. Stalwart 0.15.5 itself does not
   enforce the limit, see the table below.

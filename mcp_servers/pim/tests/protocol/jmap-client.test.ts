@@ -241,6 +241,30 @@ describe("too many requests at once", () => {
   });
 });
 
+test("a write that is too large for one request did not run", async () => {
+  env.stalwart.jmap = () =>
+    Response.json(
+      {
+        type: "urn:ietf:params:jmap:error:limit",
+        status: 400,
+        detail: "The request is larger than the server is willing to process.",
+        limit: "maxSizeRequest",
+      },
+      { status: 400 },
+    );
+  const attempt = fresh();
+  const text = "가".repeat(1000);
+  const error = await env.jmap
+    .call(["mail"], [["Email/set", { text }]], signal(), { attempt })
+    .catch((error: unknown) => error);
+  expect(error).toMatchObject({ code: "WRITE_REJECTED" });
+  const { size } = (error as SafeError).details as { size: number };
+  expect(size).toBeGreaterThan(3000);
+  expect(size).toBeLessThan(3300);
+  expect(attempt.dispatched).toBe(false);
+  expect(env.stalwart.jmapRequests).toHaveLength(1);
+});
+
 test("a write records its methods and whether it was answered, nothing else", async () => {
   const { logger, records, flush } = captureLogs();
   env.stop();
