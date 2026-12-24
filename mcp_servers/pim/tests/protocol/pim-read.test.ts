@@ -290,6 +290,7 @@ describe("account settings", () => {
   test("pim_get_vacation", async () => {
     env.stalwart.jmap = answer({
       "VacationResponse/get": {
+        state: "s1",
         list: [
           {
             id: "singleton",
@@ -298,9 +299,10 @@ describe("account settings", () => {
             toDate: "2026-11-20T00:00:00Z",
             subject: "Away",
             textBody: "Back soon",
-            htmlBody: null,
+            htmlBody: "<p>Back soon</p>",
           },
         ],
+        notFound: [],
       },
     });
     expect((await env.call("pim_get_vacation")).structured).toEqual({
@@ -309,13 +311,18 @@ describe("account settings", () => {
       to_date: "2026-11-20T00:00:00Z",
       subject: "Away",
       text_body: "Back soon",
+      html_body: "<p>Back soon</p>",
     });
   });
 
   test("pim_get_vacation on an account that never set one", async () => {
     // Stalwart answers notFound until the first VacationResponse/set.
     env.stalwart.jmap = answer({
-      "VacationResponse/get": { list: [], notFound: ["singleton"] },
+      "VacationResponse/get": {
+        state: "n",
+        list: [],
+        notFound: ["singleton"],
+      },
     });
     expect((await env.call("pim_get_vacation")).structured).toEqual({
       enabled: false,
@@ -323,13 +330,18 @@ describe("account settings", () => {
       to_date: null,
       subject: null,
       text_body: null,
+      html_body: null,
     });
   });
 
   test("pim_list_sieve_scripts and pim_get_sieve_script", async () => {
     env.stalwart.jmap = answer({
       "SieveScript/get": {
-        list: [{ id: "s1", name: "filters", isActive: true, blobId: "bs1" }],
+        state: "s1",
+        list: [
+          { id: "s1", name: "filters", isActive: true, blobId: "bs1" },
+          { id: "s2", name: "vacation", isActive: false, blobId: "bs2" },
+        ],
         notFound: [],
       },
       "Blob/get": {
@@ -338,7 +350,20 @@ describe("account settings", () => {
       },
     });
     expect((await env.call("pim_list_sieve_scripts")).structured).toEqual({
-      items: [{ script_id: "s1", name: "filters", active: true }],
+      items: [
+        {
+          script_id: "s1",
+          name: "filters",
+          active: true,
+          vacation_reply: false,
+        },
+        {
+          script_id: "s2",
+          name: "vacation",
+          active: false,
+          vacation_reply: true,
+        },
+      ],
     });
     const script = await env.call("pim_get_sieve_script", { script_id: "s1" });
     expect(script.structured).toEqual({

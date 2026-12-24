@@ -354,6 +354,15 @@ await step("sieve", async () => {
 });
 
 await step("vacation", async () => {
+  await call("pim_set_vacation", {
+    enabled: false,
+    to_date: null,
+    subject: null,
+    text_body: null,
+  });
+  await refused("VACATION_TEXT_REQUIRED", "pim_set_vacation", {
+    enabled: true,
+  });
   const set = await call("pim_set_vacation", {
     enabled: true,
     to_date: "2030-01-01T00:00:00Z",
@@ -366,11 +375,120 @@ await step("vacation", async () => {
       set.to_date?.startsWith("2030-01-01"),
     "set",
   );
-  check((await call("pim_get_vacation")).enabled, "read back");
+  const changed = await call("pim_set_vacation", {
+    text_body: "Please include your number",
+  });
+  check(
+    changed.enabled && changed.subject === "Away",
+    "stays on when only the text changes",
+  );
+  const read = await call("pim_get_vacation");
+  check(
+    read.enabled && read.text_body === "Please include your number",
+    "read back",
+  );
+  const longest = { subject: "가".repeat(170), text_body: "가".repeat(682) };
+  check(
+    (await call("pim_set_vacation", longest)).text_body === longest.text_body,
+    "the longest subject and text are accepted",
+  );
   check(
     !(await call("pim_set_vacation", { enabled: false })).enabled,
     "disabled",
   );
+});
+
+await step("the active script", async () => {
+  const scripts = async () =>
+    (await call("pim_list_sieve_scripts")).items as Result[];
+  const active = async () =>
+    (await scripts())
+      .filter((entry) => entry.active)
+      .map((entry) => entry.script_id)
+      .join();
+  const reply = (await scripts()).find((entry) => entry.vacation_reply);
+  check(reply && !reply.active, "the reply's script is marked");
+  const { script_id } = await call("pim_save_sieve_script", {
+    name: `${marker} filter`,
+    content: "keep;\n",
+  });
+  const started = await call("pim_activate_sieve_script", { script_id });
+  check(started.stopped_script_id === null, "nothing stopped");
+  check(
+    (await call("pim_set_vacation", { subject: "Away" })).stopped_script_id ===
+      null && (await active()) === script_id,
+    "changing a reply that is off leaves the filter on",
+  );
+
+  const on = await call("pim_set_vacation", {
+    enabled: true,
+    text_body: "Please include your number",
+  });
+  check(
+    on.enabled && on.stopped_script_id === script_id,
+    "the reply names the filter that it stopped",
+  );
+  check((await active()) === reply.script_id, "the reply is active");
+  for (const [name, args] of [
+    ["pim_activate_sieve_script", {}],
+    ["pim_delete_sieve_script", {}],
+    ["pim_save_sieve_script", { name: marker, content: "keep;\n" }],
+  ] as const)
+    await refused("VACATION_SCRIPT", name, {
+      script_id: reply.script_id,
+      ...args,
+    });
+  await call("pim_save_sieve_script", {
+    script_id,
+    name: `${marker} filter`,
+    content: "keep;\nkeep;\n",
+  });
+
+  const back = await call("pim_activate_sieve_script", { script_id });
+  check(
+    back.vacation_reply_stopped && back.stopped_script_id === reply.script_id,
+    "activation says that the reply stopped",
+  );
+  check(!(await call("pim_get_vacation")).enabled, "the reply is off");
+  await call("pim_set_vacation", { enabled: true });
+  await call("pim_set_vacation", { enabled: false });
+  check((await active()) === "", "the filter does not come back");
+  await call("pim_set_vacation", { enabled: true });
+  const none = await call("pim_activate_sieve_script", { script_id: null });
+  check(
+    none.vacation_reply_stopped && (await active()) === "",
+    "deactivation says that the reply stopped",
+  );
+
+  const outer = await call("pim_save_sieve_script", {
+    name: `${marker} outer`,
+    content: `require ["include"];\ninclude :personal "${marker} filter";\n`,
+  });
+  await call("pim_activate_sieve_script", { script_id: outer.script_id });
+  const save = { name: `${marker} filter`, content: "discard;\n" };
+  await refused("SCRIPT_INCLUDES", "pim_save_sieve_script", {
+    script_id,
+    ...save,
+  });
+  await refused("SCRIPT_INCLUDES", "pim_save_sieve_script", {
+    ...save,
+    name: `${marker} new`,
+  });
+  await refused("SCRIPT_INCLUDES", "pim_delete_sieve_script", { script_id });
+  check(
+    (await call("pim_get_sieve_script", { script_id })).content ===
+      "keep;\nkeep;\n",
+    "the included script is unchanged",
+  );
+  const stopped = await call("pim_activate_sieve_script", { script_id: null });
+  check(
+    stopped.stopped_script_id === outer.script_id &&
+      !stopped.vacation_reply_stopped,
+    "deactivation names the filter that stopped",
+  );
+  await call("pim_save_sieve_script", { script_id, ...save });
+  await call("pim_delete_sieve_script", { script_id });
+  await call("pim_delete_sieve_script", { script_id: outer.script_id });
 });
 
 await step("calendar", async () => {

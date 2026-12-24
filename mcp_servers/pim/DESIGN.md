@@ -50,8 +50,7 @@ is the only limit on the agent.
   new tool that only reads.
 - **A tool has one effect, whatever its input.** The operator can then decide by
   the name alone. A tool whose input could give it a second effect refuses that
-  input, or is split. **Not built yet** for saving or deleting a Sieve script
-  that the active script includes.
+  input, or is split.
 
 | Effect | Means | Examples |
 | --- | --- | --- |
@@ -70,9 +69,18 @@ mail. Saving one has the effect `change`: it takes no input that activates the
 script, and it refuses to overwrite the active one. An agent can therefore
 propose a filter that a person activates.
 
-One case escapes that refusal. Another client can activate the script between
-the check and the save, and `ifInState` does not help, because activating a
-script leaves the state as it was.
+An active script can include another one by name. A script saved under that name
+filters mail at once. When it is deleted, mail that it kept can reach a command
+in the active script that forwards it. While the source of the active script
+contains the word `include`, no script is therefore saved or deleted. The test
+never misses an include, because a Sieve command is one plain word. It also
+refuses when the word stands only in a comment or a string, and when only global
+scripts are included. The latter is needed, because a global script can include a
+personal one.
+
+One case escapes both refusals. Another client can activate a script between the
+check and the write, and `ifInState` does not help, because activating a script
+leaves the state as it was.
 
 Checking a Sieve script has the effect `read`. Stalwart checks only source that
 was uploaded, so the tool uploads it as a temporary blob. No script refers to
@@ -105,17 +113,17 @@ the blob, no client lists it, and it expires after an hour.
    names the ones that did not. **Not built yet** for calls with several steps.
 1. **Nothing disappears silently.** When a write would drop content or switch
    something off that the caller did not name, the tool refuses or reports it.
-   **Not built yet** for [drafts](#drafts), for [the active
-   script](#the-active-script), for an event with more than one location, and
-   for the parts of a contact that the tools do not take, such as labels, middle
-   names and further organizations.
+   **Not built yet** for [drafts](#drafts), for an event with more than one
+   location, and for the parts of a contact that the tools do not take, such as
+   labels, middle names and further organizations.
 1. **A check and the write after it see the same data.** Another client can
-   change the account between the two. For emails and the vacation reply, a tool
-   that reads before it writes passes the state it read as `ifInState`. When
-   that state is old, Stalwart changes nothing, and the tool reads and checks
-   once more. A second refusal is an error that says to call again. Stalwart
-   0.15 ignores `ifInState` for events, contacts and submissions, so a change
-   made between the check and the write goes unnoticed there. **Not built yet.**
+   change the account between the two. For emails, the vacation reply and saving
+   or deleting a Sieve script, a tool that reads before it writes passes the
+   state it read as `ifInState`. When that state is old, Stalwart changes
+   nothing, and the tool reads and checks once more. A second refusal is an
+   error that says to call again. Stalwart 0.15 ignores `ifInState` for events,
+   contacts and submissions, so a change made between the check and the write
+   goes unnoticed there. **Not built yet** for emails.
 
 ## Rules by area
 
@@ -133,18 +141,18 @@ exclude each other.
 | The reply | Turn the reply off | Nothing. The earlier filter script does not come back |
 | A filter script | Activate another one | The other one. The result names the script that stopped |
 | The reply | Deactivate filtering | Nothing. The result says that the reply stopped |
-| Anything | Activate the reply's own script by its ID | Unchanged. The call is refused and names `pim_set_vacation` |
+| Anything | Activate, save or delete the reply's own script | Unchanged. The call is refused and names `pim_set_vacation` |
 
 The server does not bring the earlier script back, because it keeps no state
 that could tell it which one that was. The caller can, with the ID from the
-result. The script list marks the script that belongs to the reply. The marks,
-the names in the results and the refusal are **not built yet**.
+result. The script list marks the script that belongs to the reply.
 
 `pim_set_vacation` reads the reply first and always sends whether it is on,
 together with its text. When the reply has no text, turning it on is refused and
 the error asks for the text. Stalwart 0.15 otherwise turns the reply off when
 only its text changes, and it stops delivering mail when a reply is turned on
-before it has any content. **Not built yet.**
+before it has any content. Another client can write an HTML body, which counts
+as text. A new text removes the HTML body, and the result says so.
 
 ### Sending
 
@@ -249,7 +257,6 @@ Names of event properties are one list, copied from the parser that the deployed
 version uses. Requests and answers both use that list. **Not built yet.**
 
 A type is worth its lines when it makes a known fault impossible to write. The
-vacation reply is one: a reply that is on always has its text.
-**Not built yet.** Separate types for each kind of ID are not worth it. JMAP
-puts IDs into object keys and path strings, where TypeScript no longer tells
-them apart.
+vacation reply is one: a reply that is on always has its text. Separate types
+for each kind of ID are not worth it. JMAP puts IDs into object keys and path
+strings, where TypeScript no longer tells them apart.

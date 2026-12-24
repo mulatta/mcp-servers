@@ -51,7 +51,7 @@ const methodErrors: Record<string, ErrorCode> = {
   accountNotSupportedByMethod: "UPSTREAM_CHANGED",
   accountReadOnly: "WRITE_REJECTED",
   forbidden: "WRITE_REJECTED",
-  stateMismatch: "WRITE_REJECTED",
+  stateMismatch: "STATE_CHANGED",
   anchorNotFound: "CURSOR_INVALID",
   cannotCalculateChanges: "CURSOR_INVALID",
   serverFail: "UPSTREAM_UNAVAILABLE",
