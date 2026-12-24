@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { SafeError } from "./errors.ts";
 import type { ReadToolName, ToolName } from "./tools.ts";
-import { channelId, playlistId, type Source } from "./youtube/source.ts";
+import {
+  channelId,
+  playlistId,
+  queryText,
+  type Source,
+} from "./youtube/source.ts";
 
 const cursorId = z.uuidv4().lowercase().brand<"Cursor">();
 export type Cursor = z.output<typeof cursorId>;
@@ -68,8 +73,8 @@ export const readTools = {
   ),
   youtube_get_watch_history: list(
     "youtube_get_watch_history",
-    z.strictObject(paging),
-    () => ({ source: { kind: "history" } }),
+    z.strictObject({ ...paging, query: queryText.optional() }),
+    ({ query }) => ({ source: { kind: "history", query: query ?? null } }),
   ),
   youtube_list_subscriptions: list(
     "youtube_list_subscriptions",

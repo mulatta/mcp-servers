@@ -110,6 +110,10 @@ request.
 { "name": "youtube_get_playlist", "arguments": { "playlist_id": "WL", "limit": 20 } }
 ```
 
+`youtube_get_watch_history` also takes an optional `query` of 1 to 200
+characters. With it, the tool returns only the entries that YouTube's own
+history search finds.
+
 ### Results
 
 [Validated examples](examples/results.json) cover every list tool. Successful

@@ -29,7 +29,8 @@ const descriptions: Record<ReadToolName, string> = {
     "Read a playlist by ID, including private playlists accessible to this account.",
   youtube_get_watch_later: "Read the authenticated account's Watch Later list.",
   youtube_get_liked_videos: "Read the authenticated account's liked videos.",
-  youtube_get_watch_history: "Read the authenticated account's watch history.",
+  youtube_get_watch_history:
+    "Read the authenticated account's watch history. query keeps only the entries YouTube's own history search finds.",
   youtube_list_subscriptions:
     "List the channels the authenticated account subscribes to, with each channel's notification setting.",
   youtube_get_channel_videos:

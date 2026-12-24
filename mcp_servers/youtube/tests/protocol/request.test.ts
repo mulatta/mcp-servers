@@ -33,6 +33,7 @@ test("a client sees one flat closed object per read tool", async () => {
     cursor: { type: "string", minLength: 1, maxLength: 256 },
   };
   const playlist_id = { type: "string", pattern: "^[A-Za-z0-9_-]{2,150}$" };
+  const text = { type: "string", minLength: 1, maxLength: 200 };
   const flat = (properties: object, required?: string[]) => ({
     $schema: "http://json-schema.org/draft-07/schema#",
     type: "object",
@@ -52,7 +53,7 @@ test("a client sees one flat closed object per read tool", async () => {
       youtube_get_playlist: flat({ ...paging, playlist_id }, ["playlist_id"]),
       youtube_get_watch_later: flat(paging),
       youtube_get_liked_videos: flat(paging),
-      youtube_get_watch_history: flat(paging),
+      youtube_get_watch_history: flat({ ...paging, query: text }),
       youtube_list_subscriptions: flat(paging),
       youtube_get_channel_videos: flat(
         {
@@ -158,7 +159,7 @@ const samples: {
   },
   youtube_get_watch_later: { base: {}, changed: { limit: 2 } },
   youtube_get_liked_videos: { base: {}, changed: { limit: 2 } },
-  youtube_get_watch_history: { base: {}, changed: { limit: 2 } },
+  youtube_get_watch_history: { base: {}, changed: { limit: 2, query: "a" } },
   youtube_list_subscriptions: { base: {}, changed: { limit: 2 } },
   youtube_get_channel_videos: {
     base: { channel_id },

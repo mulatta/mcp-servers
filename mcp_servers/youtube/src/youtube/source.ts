@@ -12,10 +12,13 @@ export const channelId = z
   .brand<"ChannelId">();
 export type ChannelId = z.output<typeof channelId>;
 
+export const queryText = z.string().trim().min(1).max(200).brand<"QueryText">();
+export type QueryText = z.output<typeof queryText>;
+
 export type Source =
   | { kind: "playlists" }
   | { kind: "videos"; playlist_id: PlaylistId }
-  | { kind: "history" }
+  | { kind: "history"; query: QueryText | null }
   | { kind: "channels" }
   | { kind: "channel_videos"; channel_id: ChannelId }
   | { kind: "subscription_feed" };
@@ -27,6 +30,7 @@ export const channelVideosParams = "EgZ2aWRlb3PyBgQKAjoA";
 export function browseBody(source: Source): {
   browseId: string;
   params?: string;
+  query?: QueryText;
 } {
   switch (source.kind) {
     case "playlists":
@@ -34,7 +38,9 @@ export function browseBody(source: Source): {
     case "videos":
       return { browseId: `VL${source.playlist_id}` };
     case "history":
-      return { browseId: "FEhistory" };
+      return source.query === null
+        ? { browseId: "FEhistory" }
+        : { browseId: "FEhistory", query: source.query };
     case "channels":
       return { browseId: "FEchannels" };
     case "channel_videos":
