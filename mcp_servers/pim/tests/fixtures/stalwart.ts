@@ -18,6 +18,7 @@ export interface FakeStalwart {
   refused: number;
   jmapRequests: { calls: MethodCall[]; using: string[]; user: string }[];
   sessionRequests: number;
+  sessionReady: Promise<void>;
   jmap: JmapHandler;
   stop(): Promise<void>;
 }
@@ -49,6 +50,7 @@ export async function startStalwart(): Promise<FakeStalwart> {
     refused: 0,
     jmapRequests: [],
     sessionRequests: 0,
+    sessionReady: Promise.resolve(),
     jmap: () => new Response(null, { status: 500 }),
   };
   /** The login name of accepted Basic credentials, or undefined. */
@@ -71,6 +73,7 @@ export async function startStalwart(): Promise<FakeStalwart> {
       const url = new URL(request.url);
       if (url.pathname === "/jmap/session" && request.method === "GET") {
         fake.sessionRequests++;
+        await fake.sessionReady;
         if (!user(request)) return refuse();
         return Response.json(session(origin));
       }

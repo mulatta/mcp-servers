@@ -31,7 +31,7 @@ that the server refuses gets an error that names the broken rule.
 The server keeps no mail, no queue and no file. Its only state is the cached
 JMAP session and whether Stalwart refused the password. A restart loses nothing.
 Cancelling one call leaves the others running, even when they wait for the same
-session. **Not built yet** for the shared session.
+session. The request for a session therefore has a deadline of its own.
 
 Every tool works on the account's own data.
 
