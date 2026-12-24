@@ -227,9 +227,9 @@ Stalwart has no JMAP interface for tasks. A task is a calendar entry of type
   JMAP filter, because a wrong one fails in ways that an agent cannot correct.
   Some combinations also give different results on different search stores.
 - A filter that gives wrong answers is not offered. Stalwart 0.15 does not count
-  a PDF or an image as an attachment in searches, so the `has_attachment` input
-  goes away until the server runs a version that does. The result field of the
-  same name is right and stays. **Not built yet.**
+  a PDF or an image as an attachment in searches, so there is no
+  `has_attachment` input until the server runs a version that does. The result
+  field of the same name is right.
 
 ### Spam
 

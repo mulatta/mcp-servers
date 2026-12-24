@@ -78,6 +78,7 @@ them.
 | Identities are created on first `Identity/get` only for addresses that pass `sanitize_email`, which checks the public suffix list | Test accounts use a reserved domain with a real suffix (`example.org`) | 0.16.6 also accepts reserved domains such as `.test`. Other unknown suffixes are still refused in 1.3.2 |
 | A delivered message whose Message-ID the account already holds is skipped as a duplicate, unless the copy is in the Inbox or Junk (the exception: source only) | Mail sent to the account itself never reaches its Inbox; tests send to a second account | 0.16.0, which skips only when the copy is in the Inbox or Junk |
 | Text search reads the search index, written shortly after an object | Tests poll; descriptions warn that new items appear in text searches after a moment | Not in 1.3.2, by design |
+| `Email/query` finds a message by `hasAttachment` only when Stalwart indexed the text of an attachment, so it misses a PDF or an image (the image: source only, `crates/email/src/message/index/search.rs`). `Email/get` reports `hasAttachment` correctly | `pim_search_emails` has no such filter | 0.16.0 |
 | Missing calendar properties are omitted rather than null | Event schemas treat them as optional | Not in 1.3.2 |
 | `VacationResponse/get` reports the singleton in `notFound` until the account first sets one; `VacationResponse/set` updates it anyway, creating it | An absent singleton reads as the reply being off | 0.16.0 |
 | `VacationResponse/set` without `isEnabled` turns the reply off | `pim_set_vacation` always sends `isEnabled` | 0.16.13 |

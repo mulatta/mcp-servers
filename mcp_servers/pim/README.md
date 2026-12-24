@@ -130,8 +130,9 @@ is the next position bound to the inputs, not a snapshot.
 
 - Email summaries carry `flags` (`seen`, `flagged`, `answered`, `draft`),
   `tags` and other `keywords`. `pim_search_emails` filters by `mailbox_id`,
-  `text`, `from`, `to`, `subject`, `after`, `before`, `tag`, `unread`, `flagged`
-  and `has_attachment`.
+  `text`, `from`, `to`, `subject`, `after`, `before`, `tag`, `unread` and
+  `flagged`. The result field `has_attachment` is not a filter, because Stalwart
+  0.15 does not find a PDF by it.
 - **Tags** are Bulwark webmail labels, stored as the keyword `$label:<id>`. Only
   the ID is shown; tag names and colours live in Bulwark's own settings.
 - `pim_get_email` returns the text body cut at `max_body_bytes` (default 20000).

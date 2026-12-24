@@ -68,6 +68,7 @@ test.each<[string, Record<string, unknown>, string]>([
   ],
   ["pim_create_contact", { address_book_id: "b1" }, "Give name, given_name or"],
   ["pim_update_contact", { contact_id: "k1" }, "Give at least one field"],
+  ["pim_search_emails", { has_attachment: true }, "has_attachment"],
 ])("%s with %j says what is wrong", async (name, args, rule) => {
   const result = await env.client.callTool({ name, arguments: args });
   expect(result.isError).toBe(true);

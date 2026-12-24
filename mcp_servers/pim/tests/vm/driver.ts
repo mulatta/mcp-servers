@@ -388,6 +388,22 @@ await step("drafts of other clients", async () => {
     check((await read()) === stored, `the draft with ${what} is unchanged`);
   }
 
+  const attached = kept["an attachment"]!.email_id;
+  await until("the attachment in the search index", async () => {
+    const { items } = await call("pim_search_emails", {
+      mailbox_id: roles.drafts,
+      subject: marker,
+    });
+    return items.find(
+      (email: Result) => email.email_id === attached && email.has_attachment,
+    );
+  });
+  const filter = { hasAttachment: true };
+  check(
+    !(await jmap("Email/query", { filter })).ids.includes(attached),
+    "Stalwart 0.15 does not find a PDF by hasAttachment",
+  );
+
   const marked = await store({
     "header:User-Agent:asText": "Synthetic/1.0",
     "header:X-Bulwark-Signature:asText": "end",

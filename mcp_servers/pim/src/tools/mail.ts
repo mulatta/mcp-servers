@@ -110,7 +110,6 @@ const searchInput = {
   tag: tagId.optional(),
   unread: z.boolean().optional(),
   flagged: z.boolean().optional(),
-  has_attachment: z.boolean().optional(),
   limit: z.number().int().min(1).max(100).default(25),
   cursor: z.string().min(1).max(512).optional(),
 };
@@ -137,8 +136,6 @@ function filterOf(input: SearchInput) {
     conditions.push({
       [input.flagged ? "hasKeyword" : "notKeyword"]: systemFlags.flagged,
     });
-  if (input.has_attachment !== undefined)
-    conditions.push({ hasAttachment: input.has_attachment });
   // Stalwart rejects `filter: null`; no conditions means no filter at all.
   return conditions.length ? { filter: { operator: "AND", conditions } } : {};
 }
@@ -147,7 +144,7 @@ export const searchEmails = tool({
   name: "pim_search_emails",
   effect: "read",
   description:
-    "Search emails, newest first. All given filters must match: mailbox_id, text (anywhere), from, to, subject, after/before (received, ISO 8601), tag (a Bulwark tag ID), unread, flagged, has_attachment. Returns summaries with flags, tags and other keywords; read one with pim_get_email. Pass next_cursor with the same filters and limit for the next page; positions shift if mail arrives meanwhile.",
+    "Search emails, newest first. All given filters must match: mailbox_id, text (anywhere), from, to, subject, after/before (received, ISO 8601), tag (a Bulwark tag ID), unread, flagged. Returns summaries with flags, tags and other keywords; read one with pim_get_email. Pass next_cursor with the same filters and limit for the next page; positions shift if mail arrives meanwhile.",
   input: searchInput,
   async run(input, { jmap, signal }) {
     const position = decodeCursor("pim_search_emails", input);
