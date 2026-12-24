@@ -2,60 +2,63 @@
 
 ## HTTP requests
 
-Each request is checked in this order: `Host` hostname against the allowlist
-(403), `Authorization: Bearer` with a constant-time comparison (401), path
-`/mcp` (404), and method `POST` (405). Rejections log `http.rejected` with the
-status only. `Host` is matched by hostname without the port; repeated
-spellings of one host are accepted, malformed entries refuse to start. Keep
-the listener on loopback and put TLS in front; the server speaks plain HTTP.
+The server checks each request in this order:
 
-Every request gets a fresh MCP server; all requests share one browser session,
-so concurrent clients share one refresh and one cursor store. Cursors work
-across clients but compete for the same 128-entry limit, and an authentication
-failure in any request expires every outstanding cursor. A client that
-disconnects cancels its request. Every response, including rejections, carries
-`Connection: close` and ends its connection: answers are stateless JSON, and a
-client that left half-closed keep-alive sockets open once exhausted the file
-descriptors of the relay in front of the server.
+1. the hostname in `Host` against the allowlist (403)
+1. the token in `Authorization: Bearer`, with a constant-time comparison (401)
+1. the path `/mcp` (404)
+1. the method `POST` (405)
 
-## Browser session boundary
+A rejection logs `http.rejected` with the status only. `Host` is compared without
+its port. The allowlist accepts one host in several spellings, and a malformed
+entry stops the server at startup.
 
-Authentication is lazy: the first call reads cookies from an existing page in
-the browser's default context over CDP. Only cookies applicable to
-`https://www.youtube.com/` enter the in-memory YouTube.js session. No cookie
-file, profile database or disk cache is used, and no page JavaScript runs.
+Every request gets a new MCP server, but all requests share one browser session
+and one cursor store. This has three effects:
 
-Only HTTP(S) CDP origins are accepted; credentials, path prefixes, query
-strings and fragments are rejected. Tools cannot override the endpoint. CDP
-discovery redirects are rejected and the WebSocket authority is checked. Run
-the server on the browser's host so CDP stays on loopback, or reach a remote
-browser through an operator-managed SSH tunnel. Never expose CDP: it grants
-full control of the browser.
+- Concurrent clients share one session refresh.
+- A cursor works from any client, and all clients share the limit of 128 cursors.
+- Every session renewal expires every cursor, and so does an authentication failure in
+  any request.
 
-On `AUTH_REQUIRED`, sign into the intended YouTube account in the browser and
-keep a default-context page open. There is no automatic login, tab creation,
-navigation or account switching. A stable channel ID must be readable; missing
-or ambiguous identity fails closed. Snapshots last at most five minutes; a
-clear authentication failure on a read causes at most one reacquisition.
+A client that disconnects cancels its request. Every response carries
+`Connection: close` and ends its connection. A client once left half-closed
+connections open and used up the file descriptors of the relay in front of the
+server.
 
-Every authenticated request names the routes it may reach, and the transport
-compares the whole request path against them: reads may reach only `browse`,
-and each write tool only its own route (plus `browse` for the reads a move or
-bell change needs). Requests to any other path never leave the process.
-Cookie strings and client objects live only in process memory; JavaScript
-cannot guarantee zeroization, so protect process memory and core dumps with
-deployment controls. CDP and Google cookies grant more than this server's
-tools; restricting the tools does not reduce those privileges.
+## Browser session
+
+The first call reads cookies over CDP from an open page in the browser's default
+context. Only cookies that apply to `https://www.youtube.com/` enter the YouTube.js
+session, and they stay in memory. The server uses no cookie file, browser profile
+or disk cache, and runs no JavaScript in a page.
+
+A session lasts at most five minutes. If YouTube refuses a read for lack of
+authentication, the server reads the cookies again once. It needs exactly one
+stable channel ID to identify the account, and fails without one.
+
+`YOUTUBE_CDP_URL` accepts only an HTTP or HTTPS origin, without credentials, path,
+query or fragment. No tool can change it. The server rejects redirects during CDP
+discovery and checks the WebSocket address that it is given.
+
+### What a request can reach
+
+Every authenticated request names the routes that it may reach, and the server
+compares the whole path against them. A read may reach only `browse`. A write may
+reach only its own route. A move and a bell change first read through `browse`.
+A request to any other path never leaves the process.
+
+### What this does not protect
+
+CDP and Google cookies can do much more than these tools. Turning tools off does
+not reduce that. JavaScript cannot guarantee that a secret is erased from memory,
+so restrict access to the process memory and to core dumps.
 
 ## Logging
 
-`YOUTUBE_LOG_LEVEL` selects `error`, `warn`, `info` (default) or `debug`.
-Records are JSONL on stderr with `schema_version: 1`, UTC `timestamp`, `level`
-and a fixed `event`. Fields are limited to generated correlation IDs, fixed
-stage, tool and result names, limits, counts, durations, cache states, safe
-error codes, HTTP statuses and YouTube response key names. Cookies, tokens, CDP URLs, account, video, playlist and channel
-IDs, titles, cursors and raw requests or responses are never logged, nor are
-their hashes. Requested results stay on stdout (stdio) or in the HTTP body.
+The server writes one JSON object per line to stderr. `YOUTUBE_LOG_LEVEL` selects
+`error`, `warn`, `info` (the default) or `debug`. Each record has
+`schema_version: 1`, a UTC `timestamp`, a `level` and a fixed `event`.
 
 | Event | Level | Content |
 | --------------------------- | ---------- | -------------------------------------------------------------- |
@@ -69,15 +72,23 @@ their hashes. Requested results stay on stdout (stdio) or in the HTTP body.
 | `stage.start`/`stage.end` | debug | stage boundaries, see below |
 | `upstream.write` | debug | a sent write's HTTP status, whether its answer confirmed it, and the key names of the answer and its actions |
 
-The writer keeps at most 256 records or 256 KiB pending; on saturation new
-records are dropped and later counted in `logs.dropped`. A broken sink
-disables diagnostics without recursion, and closing waits at most one second.
-This is not a lossless audit log; capture, rotation and retention belong to
-the operator. Shutdown paths share one idempotent `server.stop`.
+Records hold only generated correlation IDs, fixed names, limits, counts,
+durations, cache states, error codes, HTTP statuses and key names from YouTube's
+answers. They never hold cookies, tokens, CDP addresses, IDs, titles, search or
+filter text, cursors, or raw requests and responses. They hold no hashes of these
+either. Do not turn on YouTube.js's own logging, because it can print session data.
 
-`request.end` timing starts after input validation and ends when the result or
-safe failure is decided; it excludes serialization, transport and startup. At
-debug, stages mark these inclusive boundaries:
+This is not a complete audit log. At most 256 records or 256 KiB wait to be
+written. Beyond that the server drops new records and later reports the number in
+`logs.dropped`. If stderr breaks, logging stops and the server keeps running.
+Shutdown waits for the log at most one second. Collecting and keeping the log is
+up to the operator.
+
+### Timing
+
+The duration in `request.end` starts after the input is validated. It ends when
+the result or error is known, so it leaves out transport and startup. At `debug`,
+these stages are timed too:
 
 | Stage | Meaning |
 | ------------------ | ----------------------------------------------------- |
@@ -90,13 +101,20 @@ debug, stages mark these inclusive boundaries:
 | `normalize` | Local page normalization |
 | `pagination` | Page assembly, cursor management, and nested waits |
 
-`upstream.write` explains a `WRITE_OUTCOME_UNKNOWN` after the fact: the
-status shows a refused or failed request, and the key names show what an
-unconfirmed answer held instead. Only names that are plain camelCase words
-are kept, so an ID used as a key is left out.
+A stage includes the stages inside it, so do not add durations up. Requests that
+wait for the same sign-in point to it with one `refresh_id`. `auth_cache` is
+`hit`, `miss`, `shared` or `mixed`. `page_cache` is `miss`, `buffer`, `replay` or
+`shared`, and is absent if the call did not get that far.
 
-Nested stage durations are inclusive; do not add them. A shared
-authentication has its own `refresh_id`, linked from each waiting request.
-`auth_cache` is `hit`, `miss`, `shared` or `mixed`; `page_cache` is `miss`,
-`buffer`, `replay` or `shared`, omitted when not reached. Do not enable
-upstream verbose logging: it can expose session material.
+### After `WRITE_OUTCOME_UNKNOWN`
+
+Look for `upstream.write` at `debug`:
+
+- A 2xx status means that the answer lacked the confirmation. The key names show what
+  it held instead.
+- A 5xx status, or none, means that YouTube or the connection failed.
+- After a timeout or a cancelled call there is no such record. `request.end` shows
+  `timeout` or `cancelled`.
+
+Only
+plain camelCase words are logged, so an ID that YouTube uses as a key is left out.

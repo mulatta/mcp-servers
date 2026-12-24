@@ -10,8 +10,8 @@ can change them, and the server refuses shapes it does not know.
 
 ## Results per tool
 
-Reads ran on Node.js. Writes ran before the server moved from Bun to Node.js on
-2026-12-24.
+Each read tool last answered on Node.js. Many of the read cases below, and all writes, ran
+only on Bun, before the server moved to Node.js on 2026-12-24.
 
 | Tool | Checked live | Last run |
 | --- | --- | --- |
@@ -39,13 +39,14 @@ Reads ran on Node.js. Writes ran before the server moved from Bun to Node.js on
 The last run is the last time that the tool answered live. Some of the listed
 cases are from earlier runs.
 
-Reads and playlist writes also ran over HTTP. `WRITE_OUTCOME_UNKNOWN` was
+Reads and playlist writes also ran over HTTP, on Bun. `WRITE_OUTCOME_UNKNOWN` was
 reproduced by dropping or delaying YouTube's answer to a create and an add. Both
 changes had been applied.
 
 ## Not checked live
 
-- Writes on Node.js.
+- Writes, and the HTTP transport, on Node.js.
+- Filters on `youtube_get_playlist`. They ran only on Watch Later.
 - Creating a playlist as public in one call.
 - `PLAYLIST_TOO_LONG`, and removing a dislike.
 - 5xx answers from YouTube, and refusals of a write by YouTube.
@@ -95,14 +96,15 @@ The debug logs held none of the query or filter text.
 
 26 tests passed in about 172 s. The run cleared the account, read every list
 empty, used every write tool, read each change back, and cleared the account
-again. It showed behaviour that the tests now allow for:
+again. Earlier runs had shown behaviour that the tests now allow for:
 
 - The library lists Watch Later and liked videos as playlists once they have held
   a video, even after they are emptied. Only `PL` playlists can be deleted.
 - Watch Later puts each added batch on top, in the batch's own order.
 - The details of a new playlist read as unavailable for a few seconds.
 - Subscribing again within a second of the first call returned
-  `WRITE_OUTCOME_UNKNOWN` three times in a row. YouTube's answer was not recorded.
+  `WRITE_OUTCOME_UNKNOWN` in three runs in a row. The same calls outside the suite
+  were confirmed. YouTube's answer was not recorded.
   A repeat is confirmed once the subscription list shows the channel.
 - In one early run, removed entries and a removed like were back at the end. The
   removals had been confirmed, and reads had shown them gone. Later runs did not

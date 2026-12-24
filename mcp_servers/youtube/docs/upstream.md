@@ -1,10 +1,9 @@
-# Upstream boundaries
+# YouTube and YouTube.js behaviour
 
-Behaviour of YouTube and YouTube.js that this server depends on. Library
-statements were checked against the installed `youtubei.js` 18.3.0 source and
-upstream `main` at `ec7ef07` (2026-11-04). Live statements come from approved
-checks that printed key paths and enum constants only; no response body,
-identifier or credential was kept.
+This page records behaviour that the server depends on and does not control.
+Statements about YouTube.js were checked against the installed 18.3.0 and against
+its `main` at `ec7ef07` (2026-11-04). Statements about YouTube come from approved
+live checks, which printed only key names and constants.
 
 ## YouTube.js defects worked around
 
@@ -13,144 +12,130 @@ identifier or credential was kept.
 | `PlaylistManager.delete()` | Builds `deletePlaylistServiceEndpoint` with `sourcePlaylistId`, but `DeletePlaylistEndpoint.buildRequest()` copies it only when a `playlistId` field exists, so the body names no playlist | Same code; no issue or pull request (2026-11-11) | Posts `{ playlistId }` to `playlist/delete` |
 | `PlaylistManager.setName()` | Puts the ID under `playlist_id`, which `PlaylistEditEndpoint.buildRequest()` ignores, so the edit names no playlist | Same code; no issue or pull request (2026-11-11) | Posts `ACTION_SET_PLAYLIST_NAME` with `playlistId` to `browse/edit_playlist` |
 
-Related upstream work: #898 (merged) fixed a doubled `VL` prefix in the
-private `#getPlaylist()`, unrelated to these; open #1284 (and the larger #872)
-fixes the same class of body-shape bug for `addToLibrary()` and
-`removeFromLibrary()`, which this server does not use. Revisit both rows when
-YouTube.js changes these files; until then no write goes through a
-`PlaylistManager` or `InteractionManager` method.
+No write goes through a `PlaylistManager` or `InteractionManager` method. Check both
+rows again when YouTube.js changes these files. Open pull request #1284 fixes the same
+kind of defect in `addToLibrary()` and `removeFromLibrary()`, which this server does not
+use.
 
 ## Session and identity
 
-- `Innertube.create({ cookie, account_index: 0, retrieve_player: false, enable_session_cache: false })` accepts a Cookie header string. No disk cache
-  will be supplied. Player retrieval is unnecessary for library reads.
-- `dist/src/utils/HTTPClient.js` adds cookies and derives SAPISID authentication.
-  `Session.logged_in` is initially just `!!cookie`; it is **not** proof of login.
-- `account.getInfo()` uses the TV accounts-list endpoint, but channel footers
-  are optional. A public MediaServiceCore accounts-list fixture has no footer.
-  Do not assume that method provides a stable channel ID.
-- Identity uses a fixed read-only `/browse` request for `SPaccount_advanced`,
-  parsed by YouTube.js. Accept exactly one distinct `UC` plus 22-character ID
-  from `CopyLink.short_url`; fail closed if absent or ambiguous. This settings
-  read is documented in upstream issue #783. Do not use display names, cookie
-  hashes, mutable handles, or account-switch tokens as identity. Accounts
-  without an identifiable channel fail safely. The approved live smoke check
-  verified this identity read on one account, not universal compatibility.
-- Generate session context locally and disable Innertube config/player
-  retrieval. This avoids unrelated bootstrap requests and lets transport
-  restrict authenticated traffic to named routes.
-- `account.getInfo(true)` lists accounts using WEB and has `is_selected`, but
-  `AccountItem` does not expose a stable channel ID as a dedicated field. Do not
-  execute switch-account service endpoints to derive identity.
-- `Log.setLevel(Log.Level.NONE)` disables upstream console diagnostics before
-  constructing a client. Do not return raw errors, request bodies, or headers.
+- `Innertube.create()` accepts a cookie header. The server passes
+  `retrieve_player: false` and `enable_session_cache: false`, because reads need no
+  player and must leave no cache on disk. It also builds the session context locally,
+  which avoids requests outside the allowed routes.
+- `Session.logged_in` is only `!!cookie`. It does not prove that the user is signed in.
+- The server identifies the account from a `/browse` read of `SPaccount_advanced`. It
+  takes the one `UC` channel ID in `CopyLink.short_url`, and fails if there is none or
+  more than one. YouTube.js issue #783 describes this page.
+- `account.getInfo()` is not used, because it does not always return a channel ID.
+  Display names, handles, cookie hashes and account-switch tokens are not used either,
+  because they can change.
+- `Log.setLevel(Log.Level.NONE)` runs before the client exists, because YouTube.js can
+  log session data.
 
-## Read routes
+The sources are in `node_modules/youtubei.js/dist/src/`: `core/Session.js`,
+`core/managers/AccountManager.js`, `utils/HTTPClient.js`, `utils/Log.js` and
+`parser/classes/CopyLink.js`.
 
-- `getPlaylists()`, `getPlaylist("WL")`, `getPlaylist("LL")`, and `getHistory()`
-  provide read surfaces. Continuation processing must preserve remaining items.
-- `getChannelsFeed()` browses `FEchannels`, the subscribed-channel list. Its
-  `Channel` parser notes that `subscriberCountText` now carries the handle and
-  `videoCountText` the subscriber count. The bell setting is the
-  `SubscriptionNotificationToggleButton` state whose `stateId` equals
-  `currentStateId`; state IDs are opaque, so the icon (`NOTIFICATIONS_ACTIVE`,
-  `NOTIFICATIONS_NONE`, `NOTIFICATIONS_OFF`) decides the setting.
-- Channel uploads browse the `UC` channel ID with the Videos-tab params
-  `EgZ2aWRlb3PyBgQKAjoA` in one request, instead of `getChannel()` followed by
-  `getVideos()`, which first loads the channel home and follows its tab
-  endpoint. The tab content is a `richGridRenderer` of `videoRenderer` or video
-  `lockupViewModel` items; on this tab lockup metadata rows carry views and the
-  upload label, not the channel name. Live, a channel without uploads had no
-  Videos tab; YouTube selected its Playlists tab instead, whose endpoint params
-  differ, so a selected tab with other params reads as no uploads. A made-up
-  `UC` ID answered HTTP 200 with an `ERROR` alert "This channel does not
-  exist." and no contents.
-- The Videos tab carries its sort orders in
-  `richGridRenderer.header.chipBarViewModel`, labelled `Latest`, `Popular` and
-  `Oldest`. They come in two forms. Either each order is a chip whose
-  `tapCommand` holds a continuation, or the first chip has a `showSheetCommand`
-  whose `listItemViewModel` items hold the continuations in `onTap`. The second
-  form was seen beside `Members only` and `Public` chips. Some channels with few
-  uploads show no menu. A token exists only on the page, so `popular` and
-  `oldest` browse the tab first and then the token. The answer is two
-  `reloadContinuationItemsCommand` actions. The one with the slot
-  `RELOAD_CONTINUATION_SLOT_HEADER` holds the menu, and the other holds the
-  videos. Later pages use `appendContinuationItemsAction`.
-- Sort menus of playlists and Watch Later change the stored order through
-  `playlistEditEndpoint`. No read follows them. A channel sort takes only a
-  browse continuation from the menu, and reads are granted only `browse`.
-- Channel search browses the `UC` channel ID with the params
-  `EgZzZWFyY2jyBgQKAloA` and a `query`. The selected tab is an
-  `expandableTabRenderer`. A channel without a search tab selects an ordinary
-  `tabRenderer` instead. That is an error, so an ignored query never passes as a
-  result. Sections hold `videoRenderer` items and a few
-  `playlistRenderer` items, which are skipped. Continuations append
-  `itemSectionRenderer`s. A search without a match gives a `messageRenderer`
-  whose first run is `This channel has no content that matched "`. The next run
-  is the query, so only the first run is compared. Later pages repeat videos of
-  earlier pages. Up to 16 of the 30 videos on a page were repeats, and no page
-  held a video twice. The server leaves the repeats out.
-- The subscription feed browses `FEsubscriptions` (as `getSubscriptionsFeed()`
-  does). Live, page 1 is one `richGridRenderer` whose `richItemRenderer` video
-  lockups are interleaved with `richSectionRenderer`s: a header-only "Latest"
-  `shelfRenderer`, a "Most relevant" `richShelfRenderer` and a Shorts
-  `richShelfRenderer`; sections are skipped. Continuations carry no contents
-  shell. Both pages add a `resetSubscriptionsUnreadDotCommand` action, which is
-  ignored; any other item-less action fails closed. The channel ID comes from
-  the first metadata row's `commandRuns` browse endpoint; collaborations use an
-  avatar stack that opens a dialog and have none.
-- Playlist continuations now repeat an empty tab shell in `contents` beside
-  `onResponseReceivedActions`; continuation reads use only the appended items.
-- A playlist with no videos shows a `messageRenderer` reading "No videos in
-  this playlist yet" (newly created playlists) or "This playlist has no
-  videos."; both read as an empty list.
-- New user playlists get `PL` plus 11 characters; older ones `PL` plus 32.
-- A playlist page carries its title and description in
-  `metadata.playlistMetadataRenderer` (no `description` key when empty) and its
-  privacy only as a header label, `Private`, `Unlisted` or `Public`, among
-  `pageHeaderViewModel` metadata parts; `microformat` holds just an `unlisted`
-  flag. The session language is fixed to English, so the labels are stable
-  for this server.
+## Layouts
 
-Local source references are under `node_modules/youtubei.js/dist/src/`:
-`core/Session.js`, `core/managers/AccountManager.js`, `utils/HTTPClient.js`,
-`utils/Log.js`, `parser/youtube/AccountInfo.js`,
-`parser/classes/AccountSectionList.js`, `parser/classes/AccountChannel.js`,
-`parser/classes/SettingsOptions.js`, and `parser/classes/CopyLink.js`.
+Library reads use `parse: false` and a normalizer of our own. A YouTube.js upgrade alone
+therefore never fixes a changed list. Only the identity read is parsed by YouTube.js. A
+layout that the normalizer does not know fails with `UPSTREAM_CHANGED`.
 
-### Shapes read without the YouTube.js parsers
+### Continuations
 
-Reads use `parse: false`, so a YouTube.js upgrade alone never fixes a changed
-layout. The normalizer handles these shapes itself:
+- A `ContinuationItemView` wraps a `continuationCommand`, and `innertubeCommand` can
+  hold several commands. The server takes the single browse token and never executes a
+  command from an answer.
+- A playlist continuation repeats an empty tab in `contents` beside
+  `onResponseReceivedActions`. Only the appended items are read.
 
-- `ContinuationItemView` wraps a `continuationCommand` navigation endpoint, and
-  `innertubeCommand` can hold a bundle of commands. The server takes only the
-  single browse token and never executes a command from a response.
-- Playlist lockups carry their size only as a thumbnail badge, such as
-  `N videos` or `N lessons`. Mixes show `Mix` and keep a null count.
-- Saved courses arrive in the playlist grid as `LOCKUP_CONTENT_TYPE_COURSE`
-  lockups with a `PL` playlist ID and an `N lessons` badge.
-- Video lockups put the channel in the first metadata row part.
-- Some `playlistVideoRenderer` items omit `shortBylineText`, `ownerText` and
-  `longBylineText` although they are playable. The cause is unknown. Their
-  `channel_name` stays null, because recovering it would take a `/next` read
-  per video.
-- History Shorts come in two forms. A `shortsLockupViewModel` carries no channel.
-  A `lockupViewModel` with `LOCKUP_CONTENT_TYPE_SHORT`, first seen on 2026-12-24,
-  has the layout of a video lockup, channel included, and a `Shorts` badge
-  instead of a length.
+### Playlists
 
-Tests cover these shapes with synthetic data. `tests/fixtures/library/README.md`
-says where each library fixture comes from.
+- An empty playlist shows a `messageRenderer` with "No videos in this playlist yet" or
+  "This playlist has no videos."
+- A new playlist ID is `PL` plus 11 characters. Older ones are `PL` plus 32.
+- The title and description are in `metadata.playlistMetadataRenderer`. An empty
+  description has no key.
+- The privacy is only a label in the page header: `Private`, `Unlisted` or `Public`.
+  The session language is fixed to English, so the labels are stable.
+- In the list of playlists, the size is only a badge such as `N videos` or `N lessons`.
+  A mix shows `Mix`, and its count is `null`. A saved course is a lockup of type
+  `LOCKUP_CONTENT_TYPE_COURSE`.
+- Some playable `playlistVideoRenderer` items name no channel. The cause is unknown.
+  Finding the channel would take one more request per video.
+- The sort menus of playlists and Watch Later change the stored order through
+  `playlistEditEndpoint`. No read follows them.
+
+### Watch history
+
+- A search sends `query` with the same `FEhistory` browse, and the answer has the same
+  layout.
+
+- Shorts come in two forms. A `shortsLockupViewModel` names no channel. A
+  `lockupViewModel` of type `LOCKUP_CONTENT_TYPE_SHORT`, first seen on 2026-12-24, is
+  laid out like a video, with its channel. It has a `Shorts` badge and no length.
+
+- An empty history shows the message "This list has no videos."
+
+### Channel videos
+
+- One browse of the `UC` channel ID with the params `EgZ2aWRlb3PyBgQKAjoA` opens the
+  Videos tab. The items are `videoRenderer` or video `lockupViewModel`. Their metadata
+  holds views and the upload label, but no channel name.
+- A channel without uploads has no Videos tab, and YouTube selects another tab. Its
+  params differ, so the server reads the channel as empty.
+- The account's own channel without uploads shows one tab without an endpoint, which holds
+  an upload prompt.
+- An unknown `UC` ID gives HTTP 200 with an `ERROR` alert and no contents.
+
+**Sort.** The Videos tab offers `Latest`, `Popular` and `Oldest` in
+`richGridRenderer.header.chipBarViewModel`, in one of two forms:
+
+- Each order is a chip whose `tapCommand` holds a continuation.
+- The first chip opens a sheet (`showSheetCommand`), and its `listItemViewModel` items
+  hold the continuations in `onTap`. This form was seen beside `Members only` and
+  `Public` chips.
+
+Some channels with few uploads have no menu. The token exists only on the page, so
+`popular` and `oldest` need two requests. The answer has two
+`reloadContinuationItemsCommand` actions. The one with the slot
+`RELOAD_CONTINUATION_SLOT_HEADER` holds the menu, and the other holds the videos.
+
+**Search.** A browse with the params `EgZzZWFyY2jyBgQKAloA` and a `query` searches the
+channel.
+
+- The selected tab is an `expandableTabRenderer`. A channel without a search tab
+  selects an ordinary `tabRenderer`. The server treats that as an error, because the
+  query was ignored.
+- The items are `videoRenderer`, with a few `playlistRenderer`, which are skipped.
+- Without a match, a `messageRenderer` starts with the run
+  `This channel has no content that matched "`. The next run is the query, so only the
+  first run is compared.
+- Later pages repeat videos of earlier pages, up to 16 of 30. The server leaves the
+  repeats out.
+
+### Subscriptions
+
+- `FEchannels` lists the subscribed channels. `subscriberCountText` holds the handle, and
+  `videoCountText` holds the subscriber count.
+- An account without subscriptions gets a section list without contents. Its feed holds
+  suggested channels instead of videos.
+- The bell setting is the state whose `stateId` equals `currentStateId`. The IDs have no
+  meaning of their own, so the server reads the icon: `NOTIFICATIONS_ACTIVE`,
+  `NOTIFICATIONS_NONE` or `NOTIFICATIONS_OFF`.
+- `FEsubscriptions` is the feed. Its first page mixes video lockups with three sections:
+  a "Latest" header, "Most relevant" and Shorts. The sections are skipped.
+- Feed pages also carry `resetSubscriptionsUnreadDotCommand`, which the server ignores.
+- The channel ID of a feed video is in the first metadata row. A collaboration opens a
+  dialog instead and has no channel ID.
 
 ## Write routes
 
-Each operation names the routes it may reach; the transport compares the whole
-request path against that set, so a `browse` grant never covers
-`browse/edit_playlist`. Reads grant only `browse`; each write grants only its
-route, and the reads a move or bell change needs run separately under
-`browse`. Routes are the API paths of the YouTube.js 18.3.0 endpoint classes.
-Bodies are built here, never by the YouTube.js managers.
+The server builds the request bodies itself. The routes are the paths of the YouTube.js
+18.3.0 endpoint classes. A grant for `browse` does not cover `browse/edit_playlist`,
+because the whole path is compared.
 
 | Tool | Route | Body | Confirmation in the answer |
 | ---------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -163,60 +148,35 @@ Bodies are built here, never by the YouTube.js managers.
 | subscribe, unsubscribe | `subscription/subscribe`, `/unsubscribe` | `channelIds`, `params` `EgIIAhgA` / `CgIIAhgA` | `actions[].updateSubscribeButtonAction` with the channel and new state |
 | notification bell | `notification/modify_channel_preference` | `params` from the channel's bell menu | a `subscriptionNotificationStateEntity.state` of `…_ALL`, `…_OCCASIONAL` (personalized) or `…_OFF` |
 
-Notes:
-
-- `ACTION_MOVE_VIDEO_BEFORE` with `movedSetVideoIdSuccessor` is not in
-  YouTube.js either; ytmusicapi uses it, and it is the only way to move an
-  entry to the top. A live check confirmed it on a playlist and on Watch Later.
-- `ACTION_SET_PLAYLIST_PRIVACY` with `playlistPrivacy` is not in YouTube.js;
-  ytmusicapi sends it through the same `browse/edit_playlist` route, and a live
-  check confirmed it on YouTube playlists by reading the privacy back.
-- Removal by video ID needs no prior read, unlike `removeVideos()`, which pages
-  through the playlist for set IDs. Live, it removed every entry of the video,
-  including a duplicate.
-- Moves read `setVideoId` from `playlistVideoRenderer` items as `moveVideo()`
-  does, but over a bounded, complete read (60 pages) so a duplicate entry is
-  detected before anything is sent.
-- `InteractionManager.like()` and `removeRating()` send a bare `target` string
-  as the TV client. This session is WEB; the web body `{ target: { videoId } }`
-  was confirmed live. Create, like and subscribe answers also carry
-  `runAttestationCommand` actions, which are never executed.
-- `InteractionManager.setNotificationPreferences()` encodes its own
-  `NotificationPreferences` protobuf. Instead, the bell tool reads the
-  channel's FEchannels bell dropdown, whose `menuServiceItemRenderer` items
-  pair an icon (`NOTIFICATIONS_ACTIVE`, `NOTIFICATIONS_NONE`,
-  `NOTIFICATIONS_OFF`) with `modifyChannelNotificationPreferenceEndpoint`
-  params, and posts the params of the one item with the wanted icon.
-- A rejected write answers 4xx; any other failure after sending is reported as
-  `WRITE_OUTCOME_UNKNOWN`, because YouTube may have applied it.
+- `ACTION_MOVE_VIDEO_BEFORE` and `ACTION_SET_PLAYLIST_PRIVACY` are not in YouTube.js.
+  ytmusicapi uses both, and live checks confirmed them. The first is the only way to move
+  a video to the top.
+- Removal by video ID needs no read before it. It removes every entry of the video.
+- A move needs each entry's `setVideoId`. The server reads up to 60 pages to find it and
+  to detect a video that is listed twice.
+- `InteractionManager` sends a rating as the TV client, with `target` as a string. This
+  session is WEB and sends `{ target: { videoId } }`.
+- The bell tool posts the params that the channel's own bell menu offers for the wanted
+  icon. YouTube.js encodes these params itself.
+- The answers to create, like and subscribe also hold `runAttestationCommand` actions. The
+  server never executes them.
 
 ## Chromium CDP
 
-Reference: <https://chromedevtools.github.io/devtools-protocol/tot/Network/#method-getCookies>.
+The server connects to the browser WebSocket from `/json/version`, then:
 
-Use the browser WebSocket from `/json/version`, then:
+1. `Target.getTargets` and `Target.getBrowserContexts` find an open page in the default
+   context.
+1. `Target.attachToTarget` with `flatten: true` attaches to it.
+1. [`Network.getCookies`](https://chromedevtools.github.io/devtools-protocol/tot/Network/#method-getCookies)
+   reads the cookies for `https://www.youtube.com/`, HttpOnly cookies included.
+1. `Target.detachFromTarget` detaches, and the server closes its connection.
 
-1. `Target.getTargets` and `Target.getBrowserContexts` to exclude non-default
-   browser contexts; select an existing page without navigating it.
-1. `Target.attachToTarget` with `flatten: true`.
-1. `Network.getCookies` on that session with the fixed URL
-   `https://www.youtube.com/` (includes HttpOnly cookies).
-1. `Target.detachFromTarget`, then close only the CDP connection.
+Discovery may return another loopback port than `YOUTUBE_CDP_URL`. If both addresses are
+loopback, the server uses the one in `YOUTUBE_CDP_URL`, so that SSH and container port
+forwarding work. Any other mismatch is an error. The path must stay under
+`/devtools/browser/`.
 
-No browser launch, page creation, JavaScript evaluation, cookie mutation, or
-browser shutdown commands are needed. No default-context page means a safe
-browser-unavailable failure, not an automatic tab creation.
-
-`YOUTUBE_CDP_URL` is operator configuration, never an MCP argument. Discovery
-redirects and mismatched WebSocket authorities are rejected. Discovery's
-loopback hostname/port can be rewritten to the operator's authority for SSH or
-container port forwarding; paths remain under `/devtools/browser/`.
-
-Even URL-scoped CDP results are filtered for exact cookie applicability and
-header safety. Partitioned cookies require a matching YouTube top-level site
-and no cross-site ancestor; opaque or unknown partition keys are discarded.
-Expired cookies and unrelated domains/paths never enter the session header.
-No profile database or cookie export file is read or written.
-
-The CDP connection itself grants full browser authority. A restricted adapter
-is not a credential vault or a substitute for host/network isolation.
+The server checks again that each cookie applies to YouTube and has not expired. It accepts
+a partitioned cookie only with YouTube as its top-level site and without a cross-site
+ancestor.
