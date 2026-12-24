@@ -74,8 +74,6 @@ Each was found by the VM test or the live read check and is covered by a protoco
 
 | Issue | Upstream status (2026-11-11) | What the test does |
 | --- | --- | --- |
-| `stalwart_0_15` fails to build: nixpkgs' cargo setup links jemalloc from the system | NixOS/nixpkgs#586026 open | Adds `rust-jemalloc-sys` to `buildInputs`, as the production host does |
-| With that override, RocksDB crashes in `malloc_usable_size` | Follows from the override | Uses PostgreSQL storage, as the production host does |
 | The web admin bundle's build tool (`trunk`) fails on the pinned nixpkgs | NixOS/nixpkgs#584299 merged to master, not yet in nixos-unstable | Points `webadmin.resource` at a missing file |
 
 Revisit these rows when the flake's nixpkgs moves; drop each workaround once

@@ -93,12 +93,7 @@ in
 
     services.stalwart = {
       enable = true;
-      # nixpkgs' cargoSetupHook links jemalloc from the system, which the
-      # pinned stalwart_0_15 does not provide; the cask host carries the
-      # same override. Drop once NixOS/nixpkgs#586026 reaches nixos-unstable.
-      package = pkgs.stalwart_0_15.overrideAttrs (old: {
-        buildInputs = old.buildInputs ++ [ pkgs.rust-jemalloc-sys ];
-      });
+      package = pkgs.stalwart_0_15;
       stateVersion = "25.05";
       credentials.ldap-token = ldapTokenFile;
       settings = {
@@ -109,9 +104,7 @@ in
         };
         # The session's API URL must share the origin the server is configured with.
         http.url = "'http://127.0.0.1:8080'";
-        # PostgreSQL for everything, as on the cask host. RocksDB, the
-        # module default, crashes in malloc_usable_size with the jemalloc
-        # override above.
+        # PostgreSQL for everything, as on the cask host.
         store.postgresql = {
           type = "postgresql";
           host = "/run/postgresql";
