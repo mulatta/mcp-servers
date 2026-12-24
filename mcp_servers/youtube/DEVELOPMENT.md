@@ -145,31 +145,34 @@ A full run with writes takes about three minutes. Assertions compare booleans
 and counts, so a failure names the step but never prints IDs or titles.
 [VERIFICATION.md](VERIFICATION.md) records each run.
 
-## External latency verification
+## Measuring latency
 
-Use an existing MCP client and collect stderr separately; there is no
-benchmark command. `test:live` is a smoke check, not this procedure.
+There is no benchmark command. Use an existing MCP client and collect stderr
+separately. `test:live` is a smoke check, not this procedure.
 
-1. Obtain fresh account-owner approval for tools, limits, conditions, repeats,
-   preparation reads and the time budget. Use local fixtures otherwise.
-1. Fix the tool, input limit, environment and log level. Run sequentially and
-   isolate condition logs. Default to five attempts per condition and a
-   five-minute total budget including preparation and startup; cancel the
-   current request when the budget expires.
-1. **Cold authentication:** a new MCP process per attempt; the target call is
-   its first authenticated read.
-1. **Warm authentication:** in one process, one preparation read, then the same
-   input without a cursor five times while `auth_cache=hit`.
-1. **Cursor replay:** prepare a cursor, then repeat that same cursor five times
-   and confirm `page_cache=replay`. Skip with a reason if no cursor exists.
+1. Get the account owner's approval for the tools, limits, conditions, repeats,
+   preparation reads and time budget. Otherwise use local fixtures.
+1. Fix the tool, input limit, environment and log level. Run one call at a time,
+   and keep a separate log for each condition. The defaults are five attempts per
+   condition and five minutes in total, preparation and startup included. Cancel
+   the current request when the time is over.
+1. Measure one or more of these conditions:
+   - **Cold authentication.** Start a new MCP process for each attempt. The
+     measured call is its first authenticated read.
+   - **Warm authentication.** In one process, make one preparation read. Then
+     repeat the same input without a cursor, and check for `auth_cache=hit`.
+   - **Cursor replay.** Get a cursor, repeat that same cursor, and check for
+     `page_cache=replay`. Skip this condition if no cursor exists, and say so.
 1. Stop on `AUTH_REQUIRED`, `ACCOUNT_CHANGED`, `UPSTREAM_BLOCKED` or
-   `RATE_LIMITED`. Record other failures separately within the budget.
-1. Report successful samples, median, min and max, failures with codes, skips
-   and missing diagnostics. With no samples report **N/A**. Keep server
-   duration, client round-trip and startup in separate columns; never persist
-   IDs, titles or cursors, and never count missing logs as zero-duration calls.
+   `RATE_LIMITED`. Count other failures apart from the successful samples.
 
-Debug tracing adds overhead; state the level with results. Do not derive p95
-from these samples or impose a fixed SLO. See
-[VERIFICATION.md](VERIFICATION.md#external-measurement-record-template) for the
-reporting template.
+For each condition, report these values:
+
+- the number of attempts, preparation reads and successes
+- failures with their codes, skips, missing logs and the reason for stopping
+- the median, minimum and maximum of the server duration, the client round trip
+  and the startup time, each in its own column
+
+Write **N/A** where there is no sample. A missing log is not a failed call and not
+a zero duration. Never record IDs, titles or cursors. Debug logging adds time, so
+state the log level. Five samples are too few for a p95 or a pass limit.

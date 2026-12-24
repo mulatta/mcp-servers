@@ -118,57 +118,30 @@ Local source references are under `node_modules/youtubei.js/dist/src/`:
 `parser/classes/AccountSectionList.js`, `parser/classes/AccountChannel.js`,
 `parser/classes/SettingsOptions.js`, and `parser/classes/CopyLink.js`.
 
-Latest upstream inspected: `204715b6acfb063dc306d8677e36fdbf09f293c5`
-(`v18.3.0`). AccountItem still has no dedicated immutable channel-ID property.
-Issue <https://github.com/LuanRT/YouTube.js/issues/783> is a closed historical
-accounts-list 400 report, not proof of a current regression or released fix.
-The settings fixture used here is source-derived and synthetic, not captured
-personal account data. Library fixture provenance is documented under
-`tests/fixtures/library/README.md`.
+### Shapes read without the YouTube.js parsers
 
-The approved live check exposed local normalization gaps already handled by
-installed 18.1.0 and the inspected upstream commit:
+Reads use `parse: false`, so a YouTube.js upgrade alone never fixes a changed
+layout. The normalizer handles these shapes itself:
 
-- `ContinuationItemView` wraps a `continuationCommand` navigation endpoint.
-  Upstream PR #1193 is merged; installed source includes that class.
-- `NavigationEndpoint` unwraps `innertubeCommand` and supports command-executor
-  bundles (merged PR #968). Our adapter extracts only the single browse token;
-  it never executes other commands embedded in a response.
-- `ReelShelf.items` and `ShortsLockupView.onTap` / `overlayMetadata` describe
-  history Shorts. Normalize them in place to retain order and date grouping.
-
-A later approved live read found two more fields that installed 18.1.0 parses
-(`ThumbnailOverlayBadgeView`, `ContentMetadataView`) but our raw normalizer
-skipped:
-
-- Lockup playlists carry their size only as a thumbnail badge text such as
+- `ContinuationItemView` wraps a `continuationCommand` navigation endpoint, and
+  `innertubeCommand` can hold a bundle of commands. The server takes only the
+  single browse token and never executes a command from a response.
+- Playlist lockups carry their size only as a thumbnail badge, such as
   `N videos` or `N lessons`. Mixes show `Mix` and keep a null count.
+- Saved courses arrive in the playlist grid as `LOCKUP_CONTENT_TYPE_COURSE`
+  lockups with a `PL` playlist ID and an `N lessons` badge.
 - Video lockups put the channel in the first metadata row part.
-- Some `playlistVideoRenderer` items omit `shortBylineText`, `ownerText`, and
-  `longBylineText` entirely while staying playable with length and view data.
-  They are not multi-channel collaborations; the cause is unknown. Their
-  `channel_name` stays null because recovering it would need per-video `/next`
-  reads outside the fixed browse endpoint.
-- History Shorts come in two forms. A `shortsLockupViewModel` carries no channel
-  in the browse response. A `lockupViewModel` with
-  `LOCKUP_CONTENT_TYPE_SHORT`, first seen on 2026-12-24, has the layout of a
-  video lockup, channel included, and a `Shorts` badge instead of a length.
+- Some `playlistVideoRenderer` items omit `shortBylineText`, `ownerText` and
+  `longBylineText` although they are playable. The cause is unknown. Their
+  `channel_name` stays null, because recovering it would take a `/next` read
+  per video.
+- History Shorts come in two forms. A `shortsLockupViewModel` carries no channel.
+  A `lockupViewModel` with `LOCKUP_CONTENT_TYPE_SHORT`, first seen on 2026-12-24,
+  has the layout of a video lockup, channel included, and a `Shorts` badge
+  instead of a length.
 
-Shape-only live observations became synthetic regression cases in
-`tests/protocol/modern-layouts.test.ts`. No live response bodies, identifiers,
-or credential-bearing payloads were copied into fixtures. No dependency
-upgrade or upstream patch was required.
-
-A third approved live read failed `youtube_list_playlists` with
-`UPSTREAM_CHANGED`: saved courses now arrive in the playlist grid as
-`LOCKUP_CONTENT_TYPE_COURSE` lockups with a `PL` playlist ID and an
-`N lessons` badge. Upstream added the same content type to `LockupView` and to
-the playlist filter in `Feed` (merged PR #1313, released in 18.3.0), so the
-change is on YouTube's side. Because reads use `parse: false`, the upgrade to
-18.3.0 alone could not fix this; the normalizer accepts course lockups itself.
-Between 18.1.0 and 18.3.0 the only change on our request path is an optional
-chain in `Session` for remotely fetched config, which is unused because the
-session context is generated locally.
+Tests cover these shapes with synthetic data. `tests/fixtures/library/README.md`
+says where each library fixture comes from.
 
 ## Write routes
 

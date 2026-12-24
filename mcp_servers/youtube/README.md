@@ -8,8 +8,9 @@ MCP over stdio or authenticated HTTP.
 
 - Reads are always available. Writes are off unless `YOUTUBE_WRITES` names
   their group.
-- Every tool, read and write, has been checked against a live account; see
-  [Verification status](#verification-status) for what that covers.
+- Every tool has run against one live account. The write tools have not been
+  checked live since the server moved to Node.js. [VERIFICATION.md](VERIFICATION.md)
+  lists the results and the gaps.
 - [UPSTREAM.md](UPSTREAM.md) records the YouTube and YouTube.js behaviour the
   server depends on, including two YouTube.js defects it works around.
 
@@ -32,9 +33,10 @@ measurement.
 | `YOUTUBE_HTTP_HOST` | `127.0.0.1` | Listen address |
 | `YOUTUBE_HTTP_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated hostnames accepted in `Host` |
 
-Any invalid value logs `config.invalid` with a fixed code
-(`INVALID_LOG_LEVEL`, `INVALID_TRANSPORT`, `INVALID_HTTP_CONFIG`,
-`INVALID_WRITES`) and exits 1 before serving or contacting the browser.
+An invalid log level, transport, HTTP setting or write group logs
+`config.invalid` with a fixed code (`INVALID_LOG_LEVEL`, `INVALID_TRANSPORT`,
+`INVALID_HTTP_CONFIG`, `INVALID_WRITES`) and exits 1 before serving. An invalid
+`YOUTUBE_CDP_URL` fails later: every tool call returns `BROWSER_UNAVAILABLE`.
 `server.start` lists the enabled write groups. The flakelet module exposes the
 same settings as `listenAddress`, `port`, `allowedHosts`, `tokenFile`,
 `cdpUrl`, `logLevel` and `writes`.
@@ -165,18 +167,13 @@ responses carry identical JSON in `structuredContent` and the text block:
 - `watched_percent`: the 0–100 progress shown on the thumbnail, or `null` when
   none is shown (unwatched or unknown; never `0`).
 
-- `duration_seconds`: from the exact length or an `H:MM:SS`/`M:SS` label; live
-  streams, Shorts and anything that is not an exact clock report `null`.
+- `duration_seconds`: from the exact length or an `H:MM:SS`/`M:SS` label, and
+  `null` without one. Live streams have none, and Shorts usually have none.
 
 - `watched_at` is always `null`: history carries no exact timestamps.
   Relative labels such as `Today` stay in `group_label`.
 
 - `published_text`: YouTube's relative upload label, such as `2 days ago`.
-  `youtube_get_playlist_details` returns `{ account_id, playlist_id, title, description, privacy }` without items or cursor. `description` is `null` when
-  the playlist has none; `privacy` is `private`, `unlisted` or `public` from the
-  page header's exact label, or `null` when there is not exactly one. Only the
-  account's own playlists carry that label; system lists such as `WL` and `LL`
-  and playlists saved from other channels read as `null`.
 
 - The subscription feed lists the chronological feed only; YouTube's "Most
   relevant" and Shorts shelves on its first page are skipped. `channel_id` is
@@ -187,6 +184,12 @@ responses carry identical JSON in `structuredContent` and the text block:
 - `handle` is the `@name`; `subscriber_count_text` is shown as YouTube displays
   it; `notification` is `all`, `personalized` or `none`, read from the icon of
   the channel's current bell state.
+
+`youtube_get_playlist_details` returns `account_id`, `playlist_id`, `title`,
+`description` and `privacy`, without items or a cursor. `description` is `null`
+when the playlist has none. `privacy` is `private`, `unlisted` or `public`, read
+from the page header's label. Only the account's own playlists carry that label,
+so it is `null` for `WL`, `LL` and playlists saved from other channels.
 
 Unknown values are `null`, never guessed from display text. Explicit private
 or deleted entries stay in the list. YouTube may hide unavailable items; this
@@ -369,24 +372,6 @@ Cookie strings and client objects live only in process memory; JavaScript
 cannot guarantee zeroization, so protect process memory and core dumps with
 deployment controls. CDP and Google cookies grant more than this server's
 tools; restricting the tools does not reduce those privileges.
-
-## Verification status
-
-All 20 tools were checked live on one account on 2026-11-10 and 2026-11-11.
-
-| Area | Checked live | Not checked live |
-| --------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| reads | five items per tool; full paging of Watch Later, playlists, subscriptions; new fields populated; unknown and upload-less channels; every list on an empty account | — |
-| playlists | create (private; unlisted with description, both read back), delete, add/remove 1–50 videos, rename, privacy changes read back, move (including to the top) in a playlist and in Watch Later, not-found and duplicate refusals | creating a playlist as public in one call, `PLAYLIST_TOO_LONG` |
-| ratings | like and removal on a video that was not liked | removing a dislike |
-| subscriptions | subscribe and unsubscribe a channel that was not followed | — |
-| bells | all, none and personalized on one channel; refusal for an unfollowed channel | — |
-| transports | reads over stdio and HTTP; every write group over stdio; playlist writes over HTTP | a reverse proxy in front of HTTP |
-| failure paths | `WRITE_OUTCOME_UNKNOWN` for a create whose answer was dropped and an add held past the deadline, both applied by YouTube | 5xx answers and refusals from YouTube on a live write; other accounts and layouts |
-
-Fixture tests cover the unchecked failure paths. A passing check shows the
-account's current responses matched; YouTube can change them, and unknown
-shapes fail closed.
 
 ## Logging
 
