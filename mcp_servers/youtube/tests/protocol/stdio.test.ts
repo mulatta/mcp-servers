@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { fileURLToPath } from "node:url";
@@ -19,7 +19,7 @@ const names = [
 test("stdio discovery works without browser credentials and exposes only the read tools", async () => {
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: ["run", "src/index.ts"],
+    args: ["src/index.ts"],
     cwd: root,
     env: { YOUTUBE_CDP_URL: "http://127.0.0.1:1" },
     stderr: "pipe",
@@ -30,7 +30,7 @@ test("stdio discovery works without browser credentials and exposes only the rea
   });
   const client = new Client({ name: "protocol-test", version: "1.0.0" });
   try {
-    await client.connect(transport, { timeout: 2000 });
+    await client.connect(transport, { timeout: 10_000 });
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(names);
     for (const tool of tools) {

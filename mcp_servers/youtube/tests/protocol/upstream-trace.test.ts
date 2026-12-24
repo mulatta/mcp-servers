@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { expect, test } from "vitest";
 import { createReader } from "../../src/reader.ts";
 import { YoutubeClient } from "../../src/youtube/client.ts";
 import { withRequest } from "../../src/observability/trace.ts";
@@ -6,10 +7,11 @@ import { resultSchema } from "../../src/youtube/normalize.ts";
 import { captureDiagnostics } from "../fixtures/diagnostic-capture.ts";
 import { libraryServer } from "../fixtures/library-server.ts";
 import { accountPage } from "../fixtures/account.ts";
-import playlist from "../fixtures/library/playlist.json";
+import playlist from "../fixtures/library/playlist.json" with { type: "json" };
+import { serve } from "../../src/serve.ts";
 
 test("real authentication and list reads trace identity, browse and normalization without private data", async () => {
-  const f = libraryServer();
+  const f = await libraryServer();
   const c = captureDiagnostics();
   try {
     const reader = createReader({ cdpUrl: f.browser.url, network: f.network });
@@ -62,7 +64,7 @@ for (const failed of [false, true])
       entered = resolve;
     });
     let requests = 0;
-    const server = Bun.serve({
+    const server = await serve({
       hostname: "127.0.0.1",
       port: 0,
       async fetch(request) {
@@ -117,7 +119,7 @@ for (const failed of [false, true])
         },
       ).catch(() => null);
       await bodyStarted;
-      await Bun.sleep(20);
+      await sleep(20);
       release();
       const result = await pending;
       expect(result === null).toBe(failed);
@@ -133,6 +135,6 @@ for (const failed of [false, true])
       expect(JSON.stringify(records)).not.toContain("private-");
     } finally {
       release();
-      server.stop(true);
+      server.stop();
     }
   });

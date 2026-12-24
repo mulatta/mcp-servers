@@ -7,21 +7,19 @@ From the repository root:
 ```sh
 nix develop .#pim
 cd mcp_servers/pim
-bun install --frozen-lockfile
-bun run check   # typecheck and Prettier
-bun run test    # protocol suite, no server or account
+npm ci
+npm run check   # typecheck and Prettier
+npm test        # protocol suite, no server or account
 ```
 
-`bun run format` formats TypeScript and JSON in this package; `nix fmt` from the
-repository root formats Markdown and Nix. After changing dependencies, update
-`bun.lock` and regenerate `bun.nix` with the pinned bun2nix
-(`nix run github:Mic92/bun2nix/<rev> -- -o bun.nix`, revision from
-`flake.lock`). Packaging lives in `nix/pim.nix`, the flakelet module in
+`npm run format` formats TypeScript and JSON in this package; `nix fmt` from the
+repository root formats Markdown and Nix. After changing dependencies, commit
+the updated `package-lock.json`, which the Nix build reads too. Packaging lives in `nix/pim.nix`, the flakelet module in
 `nix/flakelet-pim.nix`.
 
 ## Protocol tests
 
-`bun run test` runs `tests/protocol` against a fake Stalwart
+`npm test` runs `tests/protocol` against a fake Stalwart
 (`tests/fixtures/stalwart.ts`) that implements Basic authentication, the JMAP
 session and the JMAP API with Stalwart 0.15's answer shapes. They cover
 configuration, the JMAP client's error rules (including that a refused
@@ -72,7 +70,7 @@ that receives the run's mail; both must be allowed to use mail on the server.
 1. Copy `.env.test.example` to `.env.test` and fill in the server, the test
    account's login name, address and password file, the second account's
    address, and your own login name, which every run refuses.
-1. `bun run live:test` confirms the password belongs to the test account, serves
+1. `npm run live:test` confirms the password belongs to the test account, serves
    pim-mcp on a loopback port with a throwaway token and every write group, and
    runs the same driver as the VM test. The run leaves the second account with
    two received messages; everything else it creates it deletes. Delete the

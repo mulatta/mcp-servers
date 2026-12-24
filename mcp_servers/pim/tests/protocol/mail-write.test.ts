@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { afterEach, describe, expect, test } from "vitest";
 import { connected, type Connected } from "../fixtures/client.ts";
 import { answer } from "../fixtures/answer.ts";
 import type { MethodCall } from "../fixtures/stalwart.ts";
@@ -120,7 +121,7 @@ describe("flag", () => {
   test("a timeout after sending is an unknown outcome", async () => {
     env = await connected({ writes: ["flag"], timeoutMs: 50 });
     env.stalwart.jmap = async (calls) => {
-      await Bun.sleep(200);
+      await sleep(200);
       return answer({ "Email/set": { updated: { e1: null } } })(calls);
     };
     expect(

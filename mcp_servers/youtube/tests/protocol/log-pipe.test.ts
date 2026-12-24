@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { worker } from "../fixtures/log-process.ts";
 
 test("real stderr backpressure preserves worker progress and recovers complete JSONL", async () => {
@@ -39,7 +39,7 @@ test("real stderr backpressure preserves worker progress and recovers complete J
     w.child.kill("SIGKILL");
     await w.exited;
   }
-}, 10000);
+});
 
 test("real broken stderr disables logging without killing worker", async () => {
   const w = worker();
@@ -57,4 +57,4 @@ test("real broken stderr disables logging without killing worker", async () => {
     w.child.kill("SIGKILL");
     await w.exited;
   }
-}, 10000);
+});

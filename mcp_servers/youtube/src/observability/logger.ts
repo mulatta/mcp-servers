@@ -166,10 +166,10 @@ const priority = { error: 0, warn: 1, info: 2, debug: 3 };
 
 export class Logger {
   private writer: BoundedWriter;
-  constructor(
-    private level: LogLevel,
-    sink: Writable = process.stderr,
-  ) {
+  private level: LogLevel;
+  constructor(level: LogLevel, sink: Writable = process.stderr) {
+    this.level = level;
+
     this.writer = new BoundedWriter(sink, (count) =>
       serialize({ event: "logs.dropped", count }, level),
     );

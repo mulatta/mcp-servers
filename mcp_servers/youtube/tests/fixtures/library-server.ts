@@ -1,15 +1,16 @@
 import { accountPage } from "./account.ts";
-import playlists from "./library/playlists.json";
-import history from "./library/history.json";
-import channels from "./library/channels.json";
-import channelVideos from "./library/channel-videos.json";
-import subscriptionFeed from "./library/subscription-feed.json";
+import playlists from "./library/playlists.json" with { type: "json" };
+import history from "./library/history.json" with { type: "json" };
+import channels from "./library/channels.json" with { type: "json" };
+import channelVideos from "./library/channel-videos.json" with { type: "json" };
+import subscriptionFeed from "./library/subscription-feed.json" with { type: "json" };
 import { cdpFixture, cookie } from "./cdp.ts";
 import { SessionProvider } from "../../src/auth/session.ts";
 import { YoutubeClient } from "../../src/youtube/client.ts";
 import { acquireCookies } from "../../src/auth/cdp.ts";
+import { serve } from "../../src/serve.ts";
 
-export function libraryServer(
+export async function libraryServer(
   options: {
     pages?: number[];
     now?: () => number;
@@ -21,7 +22,7 @@ export function libraryServer(
     ) => Response | Promise<Response>;
   } = {},
 ) {
-  const browser = cdpFixture({
+  const browser = await cdpFixture({
     cookies: [cookie({ value: options.cookieValue ?? "fixture-secret" })],
   });
   const pages = options.pages ?? [2];
@@ -31,7 +32,7 @@ export function libraryServer(
   let stall = false;
   let aborted = 0;
   const paths: string[] = [];
-  const upstream = Bun.serve({
+  const upstream = await serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
@@ -158,7 +159,7 @@ export function libraryServer(
     },
     close() {
       browser.close();
-      upstream.stop(true);
+      upstream.stop();
     },
   };
 }

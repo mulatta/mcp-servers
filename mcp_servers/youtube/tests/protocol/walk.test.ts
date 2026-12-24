@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../../src/server.ts";
@@ -7,7 +7,7 @@ import { walk } from "../../examples/walk.ts";
 import { libraryServer } from "../fixtures/library-server.ts";
 
 test("documented MCP traversal follows all pages and requires explicit expiry recovery", async () => {
-  const f = libraryServer({ pages: [100, 3] });
+  const f = await libraryServer({ pages: [100, 3] });
   const pager = new Paginator(f.sessions);
   const server = createServer((name, input, signal) =>
     pager.read(name, input, signal),

@@ -1,3 +1,5 @@
+import { serve } from "../../src/serve.ts";
+
 // A stand-in for the Stalwart HTTP listener: Basic authentication, the JMAP
 // session and the JMAP API, with the response shapes of Stalwart 0.15. Every
 // value is synthetic.
@@ -67,7 +69,7 @@ export function session(origin: string) {
   };
 }
 
-export function startStalwart(): FakeStalwart {
+export async function startStalwart(): Promise<FakeStalwart> {
   const fake: Omit<FakeStalwart, "origin" | "stop"> = {
     passwords: new Set(),
     refused: 0,
@@ -88,7 +90,7 @@ export function startStalwart(): FakeStalwart {
     fake.refused++;
     return new Response(null, { status: 401 });
   };
-  const server = Bun.serve({
+  const server = await serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request): Promise<Response> {
@@ -121,7 +123,7 @@ export function startStalwart(): FakeStalwart {
   return Object.assign(fake, {
     origin,
     async stop() {
-      await server.stop(true);
+      await server.stop();
     },
   });
 }

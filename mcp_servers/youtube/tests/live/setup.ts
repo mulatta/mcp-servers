@@ -1,4 +1,7 @@
-import { chmod, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { liveEnv } from "./env.ts";
 import { accountUpdates, setEnv } from "./envfile.ts";
 import { connect } from "./live.ts";
@@ -9,8 +12,8 @@ import { devtools, down, running, up } from "./neko.ts";
  * Manages the test browser for live tests. Output stays to states, counts
  * and local paths: never account IDs, titles or secrets.
  */
-const usage = `usage: bun run live:setup [--timeout <minutes>] [--keep]
-       bun run live:setup <command>
+const usage = `usage: npm run live:setup -- [--timeout <minutes>] [--keep]
+       npm run live:setup -- <command>
 
 Without a command: start the test browser, wait for you to sign in to the
 test account (10 minutes by default), record it in .env.test, and stop the
@@ -19,7 +22,7 @@ browser again. --keep leaves it running.
   up               start the test browser (pulls the pinned image once)
   status           show whether the browser and DevTools are up
   check [--write]  confirm the test account; --write records it in .env.test
-  test [--writes] [--keep] [-- <bun test args>]
+  test [--writes] [--keep] [-- <vitest args>]
                    run tests/live against the test browser, starting and
                    stopping it around the run; --writes includes write tests,
                    which clear and rebuild the test account
@@ -33,14 +36,13 @@ const cdpUrl = `http://127.0.0.1:${neko.cdpPort}`;
 const [command, ...rest] = process.argv.slice(2);
 
 const envFile = new URL("../../.env.test", import.meta.url);
+const vitest = new URL("../../node_modules/vitest/vitest.mjs", import.meta.url)
+  .pathname;
 const example = new URL("../../.env.test.example", import.meta.url);
 
 /** Records an account read from the test browser; false when refused. */
 async function record(found: string, write: boolean) {
-  const file = Bun.file(envFile);
-  const text = (await file.exists())
-    ? await file.text()
-    : await Bun.file(example).text();
+  const text = await readFile(existsSync(envFile) ? envFile : example, "utf8");
   const plan = accountUpdates(text, found, env.personalAccountId, cdpUrl);
   if ("refuse" in plan) {
     console.log(`account: refused, ${plan.refuse}`);
@@ -150,20 +152,26 @@ async function runTests(writes: boolean, extra: string[]) {
     );
     return 1;
   }
-  // Bun ORs path filters, so a given filter replaces the whole directory.
+  // Vitest ORs path filters, so a given filter replaces the whole directory.
   const paths = extra.some((arg) => !arg.startsWith("-")) ? [] : ["tests/live"];
-  const child = Bun.spawn([process.execPath, "test", ...paths, ...extra], {
-    cwd: new URL("../..", import.meta.url).pathname,
-    env: {
-      ...process.env,
-      YOUTUBE_LIVE: "1",
-      YOUTUBE_LIVE_WRITES: writes ? "1" : "",
-      // The tests drive this browser, whatever .env.test names.
-      YOUTUBE_LIVE_CDP_URL: cdpUrl,
+  const child = spawn(
+    process.execPath,
+    // One account holds the state, so files must not run side by side.
+    [vitest, "run", "--no-file-parallelism", ...paths, ...extra],
+    {
+      cwd: new URL("../..", import.meta.url).pathname,
+      env: {
+        ...process.env,
+        YOUTUBE_LIVE: "1",
+        YOUTUBE_LIVE_WRITES: writes ? "1" : "",
+        // The tests drive this browser, whatever .env.test names.
+        YOUTUBE_LIVE_CDP_URL: cdpUrl,
+      },
+      stdio: "inherit",
     },
-    stdio: ["inherit", "inherit", "inherit"],
-  });
-  return child.exited;
+  );
+  const [code] = await once(child, "close");
+  return (code as number | null) ?? 1;
 }
 
 async function guided(minutes: number, keep: boolean) {

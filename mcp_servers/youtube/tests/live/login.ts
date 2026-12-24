@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import type { Live } from "./live.ts";
 
 export type AccountState =
@@ -21,7 +22,7 @@ export async function waitForAccount(
     sleep?: (ms: number) => Promise<unknown>;
   },
 ): Promise<string | undefined> {
-  const { now = Date.now, sleep = Bun.sleep } = options;
+  const { now = Date.now, sleep = delay } = options;
   const deadline = now() + options.timeoutMs;
   let last = "";
   for (;;) {

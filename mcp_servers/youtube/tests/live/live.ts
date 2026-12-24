@@ -1,15 +1,19 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { openSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { liveEnv } from "./env.ts";
+import { serve } from "../../src/serve.ts";
 
 /**
  * Live tests drive the real server over stdio against a signed-in browser.
  * They run only when asked: YOUTUBE_LIVE=1 on the command line, against the
- * browser that the git-ignored .env.test (loaded by bun test) points at.
+ * browser that the git-ignored .env.test (loaded by the npm scripts) names.
  * Writes additionally need YOUTUBE_LIVE_WRITES=1 and both account pins.
  * Assertions compare booleans and counts only, so a failure never prints
  * IDs or titles.
@@ -89,26 +93,26 @@ export async function connectHttp(): Promise<HttpLive> {
   const dir = await mkdtemp(join(tmpdir(), "youtube-live-http-"));
   const token = crypto.randomUUID().replaceAll("-", "").repeat(2);
   await writeFile(join(dir, "token"), `${token}\n`, { mode: 0o600 });
-  const probe = Bun.serve({
+  const probe = await serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch: () => new Response(),
   });
   const port = probe.port;
-  await probe.stop(true);
-  const server = Bun.spawn(
-    [process.execPath, new URL("../../src/index.ts", import.meta.url).pathname],
+  await probe.stop();
+  const server = spawn(
+    process.execPath,
+    [new URL("../../src/index.ts", import.meta.url).pathname],
     {
       env: serverEnv({
         YOUTUBE_TRANSPORT: "http",
         YOUTUBE_HTTP_PORT: String(port),
         YOUTUBE_HTTP_TOKEN_FILE: join(dir, "token"),
       }),
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: serverLog(),
+      stdio: ["ignore", "ignore", serverLog()],
     },
   );
+  const exited = once(server, "close");
   const url = new URL(`http://127.0.0.1:${port}/mcp`);
   let id = 0;
   const rpc = (method: string, params: unknown, bearer = token) =>
@@ -127,7 +131,7 @@ export async function connectHttp(): Promise<HttpLive> {
       await fetch(url, { method: "POST" });
       break;
     } catch {
-      await Bun.sleep(100);
+      await sleep(100);
     }
   }
   const call = async (name: string, args: Record<string, unknown>) => {
@@ -140,7 +144,7 @@ export async function connectHttp(): Promise<HttpLive> {
   };
   const live = wrap(call, async () => {
     server.kill("SIGTERM");
-    await server.exited;
+    await exited;
     await rm(dir, { recursive: true, force: true });
   });
   return { ...live, url, token, rpc };
@@ -209,7 +213,7 @@ export async function until(
     } catch {
       // A newly created target may briefly read as unavailable.
     }
-    await Bun.sleep(1500);
+    await sleep(1500);
   }
   return false;
 }

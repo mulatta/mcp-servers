@@ -28,8 +28,10 @@ export function isErrorCode(value: unknown): value is ErrorCode {
 }
 
 export class SafeError extends Error {
-  constructor(readonly code: ErrorCode) {
+  readonly code: ErrorCode;
+  constructor(code: ErrorCode) {
     super(messages[code]);
+    this.code = code;
     this.name = "SafeError";
   }
 }

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { normalize } from "../../src/youtube/normalize.ts";
 
 // Structural variants observed in an approved live check. All values are synthetic.

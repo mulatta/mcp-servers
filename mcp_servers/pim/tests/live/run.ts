@@ -5,6 +5,8 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { Password } from "../../src/auth/password.ts";
 import { readServer, writeGroups } from "../../src/config.ts";
 import { startHttp } from "../../src/http.ts";
@@ -52,8 +54,9 @@ const http = await startHttp(jmap, {
   timeoutMs: 60_000,
 });
 try {
-  const driver = Bun.spawn(
-    [process.execPath, new URL("../vm/driver.ts", import.meta.url).pathname],
+  const driver = spawn(
+    process.execPath,
+    [new URL("../vm/driver.ts", import.meta.url).pathname],
     {
       env: {
         ...process.env,
@@ -62,11 +65,11 @@ try {
         PIM_VM_ADDRESS: required("PIM_LIVE_ADDRESS"),
         PIM_VM_FRIEND: required("PIM_LIVE_FRIEND"),
       },
-      stdout: "inherit",
-      stderr: "inherit",
+      stdio: "inherit",
     },
   );
-  process.exitCode = await driver.exited;
+  const [code] = await once(driver, "close");
+  process.exitCode = code ?? 1;
 } finally {
   await http.stop();
   await rm(scratch, { recursive: true, force: true });

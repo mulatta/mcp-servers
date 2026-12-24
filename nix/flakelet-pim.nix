@@ -1,7 +1,6 @@
 # flakelet module for the PIM MCP server over HTTP. It signs in to Stalwart
 # with a password issued for it alone; TLS termination, the reverse proxy
 # and firewall stay host configuration.
-{ bun2nix }:
 { types, ... }:
 {
   options = {
@@ -73,11 +72,8 @@
     let
       inherit (inputs.nixpkgs) pkgs lib;
       inherit (inputs.flakelet) name;
-      # Built against the host's nixpkgs like every flakelet; bun2nix only
-      # contributes its library.
-      package = pkgs.callPackage ./pim.nix {
-        bun2nixLib = (bun2nix.overlays.default pkgs pkgs).bun2nix;
-      };
+      # Built against the host's nixpkgs like every flakelet.
+      package = pkgs.callPackage ./pim.nix { };
       probeAddress =
         if options.listenAddress == "0.0.0.0" then
           "127.0.0.1"

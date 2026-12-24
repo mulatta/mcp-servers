@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { acquireCookies } from "../../src/auth/cdp.ts";
 import { readConfig } from "../../src/config.ts";
 import { cdpFixture, cookie } from "../fixtures/cdp.ts";
@@ -18,13 +18,12 @@ test("operator endpoint rejects credentials, query, fragments, and non-http sche
 });
 
 test("scoped HttpOnly cookies use only default context and disconnect without mutations", async () => {
-  const f = cdpFixture();
+  const f = await cdpFixture();
   try {
     expect(await acquireCookies(f.url, signal())).toBe(
       "SAPISID=fixture-secret",
     );
-    await Bun.sleep(10);
-    expect(f.connections).toBe(0);
+    await expect.poll(() => f.connections).toBe(0);
     expect(f.forbidden).toBe(false);
     expect(
       f.commands.find((x) => x.method === "Target.attachToTarget")?.params,
@@ -42,7 +41,7 @@ test("scoped HttpOnly cookies use only default context and disconnect without mu
 });
 
 test("cookie applicability rejects unrelated, expired, wrong-path and partition cookies", async () => {
-  const f = cdpFixture({
+  const f = await cdpFixture({
     cookies: [
       cookie(),
       cookie({ name: "host", domain: "www.youtube.com" }),
@@ -93,13 +92,12 @@ for (const options of [
   { malformed: true },
 ])
   test(`safe discovery failure ${JSON.stringify(options)}`, async () => {
-    const f = cdpFixture(options);
+    const f = await cdpFixture(options);
     try {
       await expect(acquireCookies(f.url, signal())).rejects.toMatchObject({
         code: "BROWSER_UNAVAILABLE",
       });
-      await Bun.sleep(10);
-      expect(f.connections).toBe(0);
+      await expect.poll(() => f.connections).toBe(0);
       expect(f.forbidden).toBe(false);
     } finally {
       f.close();
@@ -107,15 +105,14 @@ for (const options of [
   });
 
 test("stalled CDP cancels and closes its socket", async () => {
-  const f = cdpFixture({ stall: true });
+  const f = await cdpFixture({ stall: true });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30);
   try {
     await expect(
       acquireCookies(f.url, controller.signal),
     ).rejects.toBeDefined();
-    await Bun.sleep(10);
-    expect(f.connections).toBe(0);
+    await expect.poll(() => f.connections).toBe(0);
     expect(f.forbidden).toBe(false);
   } finally {
     clearTimeout(timer);
@@ -124,7 +121,7 @@ test("stalled CDP cancels and closes its socket", async () => {
 });
 
 test("no usable cookies requires manual login", async () => {
-  const f = cdpFixture({ cookies: [] });
+  const f = await cdpFixture({ cookies: [] });
   try {
     await expect(acquireCookies(f.url, signal())).rejects.toMatchObject({
       code: "AUTH_REQUIRED",

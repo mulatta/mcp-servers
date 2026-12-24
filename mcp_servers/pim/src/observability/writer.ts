@@ -17,10 +17,15 @@ export class BoundedWriter {
   private settle: (() => void) | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
+  private sink: Writable;
+  private lossRecord: (count: number) => string | undefined;
   constructor(
-    private sink: Writable,
-    private lossRecord: (count: number) => string | undefined,
+    sink: Writable,
+    lossRecord: (count: number) => string | undefined,
   ) {
+    this.sink = sink;
+    this.lossRecord = lossRecord;
+
     sink.on("error", this.disable);
     sink.on("drain", this.drain);
     sink.once("close", this.dispose);

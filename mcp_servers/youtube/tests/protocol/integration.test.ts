@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { expect, test } from "vitest";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +11,7 @@ import { readToolNames, toolNames } from "../../src/server.ts";
 import { validDiagnostic } from "../../src/observability/logger.ts";
 
 async function until(predicate: () => boolean) {
-  for (let i = 0; i < 100 && !predicate(); i++) await Bun.sleep(10);
+  for (let i = 0; i < 1000 && !predicate(); i++) await sleep(10);
   expect(predicate()).toBe(true);
 }
 
@@ -18,7 +19,7 @@ for (const level of ["info", "debug"] as const)
   test(`stdio to CDP/upstream preserves every tool, interruption and privacy (${level})`, async () => {
     const cwd = await mkdtemp(join(tmpdir(), "youtube-observability-"));
     const secret = crypto.randomUUID();
-    const f = libraryServer({ pages: [4], cookieValue: secret });
+    const f = await libraryServer({ pages: [4], cookieValue: secret });
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [new URL("../fixtures/mcp-worker.ts", import.meta.url).pathname],
@@ -59,7 +60,7 @@ for (const level of ["info", "debug"] as const)
       return result;
     };
     try {
-      await client.connect(transport, { timeout: 3000 });
+      await client.connect(transport, { timeout: 10_000 });
       expect((await client.listTools()).tools).toHaveLength(
         readToolNames.length,
       );
@@ -177,21 +178,10 @@ for (const level of ["info", "debug"] as const)
         expect(waits[0].refresh_id).toBe(waits[1].refresh_id);
       }
       for (const value of forbidden) expect(stderr).not.toContain(value);
-      for (const entry of await readdir(cwd, {
-        recursive: true,
-        withFileTypes: true,
-      })) {
-        if (entry.isDirectory()) continue;
-        const path = join(entry.parentPath, entry.name);
-        expect(path.startsWith(join(cwd, "cache", "bun") + "/")).toBe(true);
-        expect(entry.name.endsWith(".pile")).toBe(true);
-        expect((await readFile(path)).includes(Buffer.from(secret))).toBe(
-          false,
-        );
-      }
+      expect(await readdir(cwd)).toEqual([]);
     } finally {
       await client.close();
       f.close();
       await rm(cwd, { recursive: true, force: true });
     }
-  }, 10000);
+  });

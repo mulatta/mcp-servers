@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "vitest";
 import { connected, type Connected } from "../fixtures/client.ts";
 import type { MethodCall } from "../fixtures/stalwart.ts";
 

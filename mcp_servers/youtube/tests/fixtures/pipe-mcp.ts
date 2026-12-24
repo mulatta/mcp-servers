@@ -11,10 +11,15 @@ export class PipeMcp implements Transport {
   onclose?: NonNullable<Transport["onclose"]>;
   private child: ChildProcessWithoutNullStreams | undefined;
   exited: Promise<number | null> = Promise.resolve(null);
+  private fixture: Awaited<ReturnType<typeof libraryServer>>;
+  private broken: boolean;
   constructor(
-    private fixture: ReturnType<typeof libraryServer>,
-    private broken: boolean,
-  ) {}
+    fixture: Awaited<ReturnType<typeof libraryServer>>,
+    broken: boolean,
+  ) {
+    this.fixture = fixture;
+    this.broken = broken;
+  }
 
   async start() {
     const child = spawn(

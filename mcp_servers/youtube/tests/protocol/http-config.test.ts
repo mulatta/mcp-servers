@@ -1,7 +1,10 @@
-import { afterAll, expect, test } from "bun:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { afterAll, expect, test } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { spawnNode } from "../fixtures/spawn.ts";
+import { serve } from "../../src/serve.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "youtube-http-config-"));
 const token = crypto.randomUUID().replaceAll("-", "").repeat(2);
@@ -10,37 +13,32 @@ const secretPath = join(dir, "private-token-location");
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
 async function freePort() {
-  const probe = Bun.serve({
+  const probe = await serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch: () => new Response(),
   });
   const { port } = probe;
-  await probe.stop(true);
+  await probe.stop();
   return port;
 }
 
 function spawn(env: Record<string, string>) {
-  return Bun.spawn(
-    [process.execPath, new URL("../../src/index.ts", import.meta.url).pathname],
-    {
-      stdin: "ignore",
-      stdout: "pipe",
-      stderr: "pipe",
-      env: {
-        PATH: process.env.PATH ?? "",
-        YOUTUBE_CDP_URL: "http://127.0.0.1:1",
-        ...env,
-      },
+  return spawnNode([new URL("../../src/index.ts", import.meta.url).pathname], {
+    stdin: "ignore",
+    env: {
+      PATH: process.env.PATH ?? "",
+      YOUTUBE_CDP_URL: "http://127.0.0.1:1",
+      ...env,
     },
-  );
+  });
 }
 
 async function expectRefusal(env: Record<string, string>, code: string) {
   const child = spawn(env);
   const [stdout, stderr, exit] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
+    child.stdout,
+    child.stderr,
     child.exited,
   ]);
   expect(exit).toBe(1);
@@ -76,12 +74,12 @@ test("http transport with an unreadable token file exits before serving", async 
   );
 });
 
-for (const [label, contents] of <[string, string][]>[
+for (const [label, contents] of [
   ["empty", ""],
   ["whitespace", " \n"],
   ["short", "short\n"],
   ["multi-line", `${token}\n${token}\n`],
-])
+] as const)
   test(`http transport with a ${label} token file exits before serving`, async () => {
     await writeFile(secretPath, contents);
     await expectRefusal(
@@ -135,7 +133,7 @@ test("valid http config keeps serving after stdin EOF and rejects anonymous requ
       response = await fetch(`http://127.0.0.1:${port}/mcp`, {
         method: "POST",
       }).catch(() => undefined);
-      if (!response) await Bun.sleep(100);
+      if (!response) await sleep(100);
     }
     expect(response?.status).toBe(401);
     expect(child.exitCode).toBeNull();
@@ -143,7 +141,7 @@ test("valid http config keeps serving after stdin EOF and rejects anonymous requ
     child.kill("SIGTERM");
     expect(await child.exited).toBe(0);
   }
-  const stderr = await new Response(child.stderr).text();
+  const stderr = await child.stderr;
   expect(stderr).not.toContain(token);
   expect(stderr).not.toContain("private-token-location");
-}, 10_000);
+});

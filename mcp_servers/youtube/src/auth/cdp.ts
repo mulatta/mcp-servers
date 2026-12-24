@@ -84,10 +84,10 @@ class CdpConnection {
   private rejectOpen: (error: unknown) => void = () => {};
   readonly opened: Promise<void>;
   private onAbort = () => this.close();
-  constructor(
-    url: string,
-    private signal: AbortSignal,
-  ) {
+  private signal: AbortSignal;
+  constructor(url: string, signal: AbortSignal) {
+    this.signal = signal;
+
     this.socket = new WebSocket(url);
     this.opened = new Promise((resolve, reject) => {
       this.rejectOpen = reject;

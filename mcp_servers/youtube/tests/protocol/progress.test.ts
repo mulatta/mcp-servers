@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { normalize } from "../../src/youtube/normalize.ts";
 
 // Overlay shapes follow youtubei.js 18.3.0 parsers

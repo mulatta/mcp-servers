@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { liveEnv } from "../live/env.ts";
 
 const test_ = "UC" + "t".repeat(22);

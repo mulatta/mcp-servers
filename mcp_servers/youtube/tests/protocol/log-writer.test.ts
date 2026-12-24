@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { expect, test } from "vitest";
 import { Writable } from "node:stream";
 import { BoundedWriter } from "../../src/observability/writer.ts";
 import { Logger } from "../../src/observability/logger.ts";
@@ -32,7 +33,7 @@ test("bounded writer counts pending stream writes and drops new records until re
     (count) => JSON.stringify({ dropped: count }) + "\n",
   );
   for (let i = 0; i < 300; i++) writer.write(JSON.stringify({ i }) + "\n");
-  await Bun.sleep(0);
+  await sleep(0);
   expect(writer.usage.records).toBe(256);
   expect(writer.usage.dropped).toBe(44);
   expect(c.lines).toEqual(['{"i":0}\n']);
@@ -54,7 +55,7 @@ test("byte cap counts UTF-8 and newlines and drops oversized records whole", asy
   const line = JSON.stringify({ text: "가".repeat(10000) }) + "\n";
   for (let i = 0; i < 10; i++) writer.write(line);
   writer.write(JSON.stringify({ text: "가".repeat(100000) }) + "\n");
-  await Bun.sleep(0);
+  await sleep(0);
   expect(writer.usage).toMatchObject({ records: 8, bytes: 240096, dropped: 3 });
   c.resume();
   await writer.close();
@@ -68,7 +69,7 @@ test("stream internal queue remains inside the outstanding credit budget", async
   const c = collector(1024 * 1024);
   const writer = new BoundedWriter(c.sink, () => undefined);
   for (let i = 0; i < 1000; i++) writer.write("{}\n");
-  await Bun.sleep(0);
+  await sleep(0);
   expect(writer.usage).toMatchObject({
     records: 256,
     bytes: 768,
@@ -92,7 +93,7 @@ for (const mode of ["callback", "throw", "close"] as const)
     });
     const writer = new BoundedWriter(sink, () => "{}\n");
     writer.write("{}\n");
-    await Bun.sleep(0);
+    await sleep(0);
     await writer.close();
     writer.write("{}\n");
     expect(writer.usage).toMatchObject({
@@ -109,7 +110,7 @@ test("logger filters loss summaries at error level without leaking sink failures
     const logger = new Logger(level, c.sink);
     for (let i = 0; i < 300; i++)
       logger.emit({ event: "server.fatal", code: "PROCESS_FAILURE" });
-    await Bun.sleep(0);
+    await sleep(0);
     expect(logger.usage.records).toBe(256);
     c.resume();
     await logger.close();
@@ -135,5 +136,5 @@ test("shutdown has a one second flush budget even when consumer never resumes", 
   expect(performance.now() - started).toBeLessThan(1200);
   expect(writer.usage.records).toBe(0);
   c.sink.destroy(new Error("late failure"));
-  await Bun.sleep(0);
+  await sleep(0);
 });

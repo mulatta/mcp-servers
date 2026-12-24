@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { expect, test } from "vitest";
 import { captureDiagnostics } from "../fixtures/diagnostic-capture.ts";
 import {
   withRequest,
@@ -13,7 +14,7 @@ test("parallel requests keep independent stage trees and generated IDs", async (
     [1, 2].map((limit) =>
       withRequest(c.logger, "youtube_get_watch_later", limit, async () => {
         await stage("pagination", async () => {
-          await stage("upstream.request", () => Bun.sleep(limit));
+          await stage("upstream.request", () => sleep(limit));
           await stage("normalize", () => ({ private_title: "secret-title" }));
         });
         return { items: ["secret-video-id"] };

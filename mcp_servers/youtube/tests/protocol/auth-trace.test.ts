@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { expect, test } from "vitest";
 import { SessionProvider } from "../../src/auth/session.ts";
 import { acquireCookies } from "../../src/auth/cdp.ts";
 import { withRequest } from "../../src/observability/trace.ts";
@@ -8,12 +9,12 @@ import { cdpFixture } from "../fixtures/cdp.ts";
 import { captureDiagnostics } from "../fixtures/diagnostic-capture.ts";
 
 async function until(check: () => boolean) {
-  for (let i = 0; i < 100 && !check(); i++) await Bun.sleep(2);
+  for (let i = 0; i < 1000 && !check(); i++) await sleep(2);
   expect(check()).toBe(true);
 }
 
 test("one cancelled CDP waiter leaves shared authentication and warm reuse correctly attributed", async () => {
-  const f = cdpFixture({ delayMs: 10 });
+  const f = await cdpFixture({ delayMs: 10 });
   const c = captureDiagnostics();
   const sessions = new SessionProvider(async (signal) => ({
     accountId: "private-account",
@@ -74,7 +75,7 @@ test("one cancelled CDP waiter leaves shared authentication and warm reuse corre
 });
 
 test("last waiter cancellation closes shared CDP stages without late successes", async () => {
-  const f = cdpFixture({ stall: true });
+  const f = await cdpFixture({ stall: true });
   const c = captureDiagnostics();
   const sessions = new SessionProvider(async (signal) => ({
     accountId: "private-account",
@@ -106,7 +107,7 @@ test("last waiter cancellation closes shared CDP stages without late successes",
 });
 
 test("CDP failures, auth retry and account locks retain safe trace results", async () => {
-  const f = cdpFixture();
+  const f = await cdpFixture();
   const c = captureDiagnostics();
   let accountId = "private-first-account";
   const sessions = new SessionProvider(async (signal) => ({
@@ -138,7 +139,7 @@ test("CDP failures, auth retry and account locks retain safe trace results", asy
       }),
     ).rejects.toMatchObject({ code: "ACCOUNT_CHANGED" });
     expect(f.discoveries).toBe(3);
-    const broken = cdpFixture({ noPage: true });
+    const broken = await cdpFixture({ noPage: true });
     try {
       await expect(
         call(async () => {

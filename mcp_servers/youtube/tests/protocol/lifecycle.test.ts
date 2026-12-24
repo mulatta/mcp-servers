@@ -1,12 +1,11 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
+import { spawnNode } from "../fixtures/spawn.ts";
 
 test("invalid log configuration exits safely before browser access", async () => {
-  const child = Bun.spawn(
-    [process.execPath, new URL("../../src/index.ts", import.meta.url).pathname],
+  const child = spawnNode(
+    [new URL("../../src/index.ts", import.meta.url).pathname],
     {
       stdin: "ignore",
-      stdout: "pipe",
-      stderr: "pipe",
       env: {
         ...process.env,
         YOUTUBE_LOG_LEVEL: "secret\ninvalid",
@@ -15,8 +14,8 @@ test("invalid log configuration exits safely before browser access", async () =>
     },
   );
   const [stdout, stderr, exit] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
+    child.stdout,
+    child.stderr,
     child.exited,
   ]);
   expect(exit).toBe(1);
@@ -31,22 +30,17 @@ test("invalid log configuration exits safely before browser access", async () =>
 });
 
 test("fatal process errors emit fixed JSONL without exception details", async () => {
-  const child = Bun.spawn(
-    [
-      process.execPath,
-      new URL("../fixtures/fatal-worker.ts", import.meta.url).pathname,
-    ],
+  const child = spawnNode(
+    [new URL("../fixtures/fatal-worker.ts", import.meta.url).pathname],
     {
       stdin: "pipe",
-      stdout: "pipe",
-      stderr: "pipe",
       env: { ...process.env, YOUTUBE_LOG_LEVEL: "info" },
     },
   );
   try {
     const [stdout, stderr, exit] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
+      child.stdout,
+      child.stderr,
       child.exited,
     ]);
     expect(exit).toBe(1);

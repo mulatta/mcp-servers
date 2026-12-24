@@ -9,18 +9,12 @@
       url = "github:Mic92/flakelet";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    bun2nix = {
-      # Fork accepts bun.lock version 2: https://github.com/nix-community/bun2nix/pull/110
-      url = "github:Mic92/bun2nix/llm-agents";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 
   outputs =
     {
       self,
       nixpkgs,
-      bun2nix,
       flakelet,
       ...
     }:
@@ -45,12 +39,8 @@
           pkgs = pkgsFor.${system};
         in
         {
-          youtube = pkgs.callPackage ./nix/youtube.nix {
-            bun2nixLib = (bun2nix.overlays.default pkgs pkgs).bun2nix;
-          };
-          pim = pkgs.callPackage ./nix/pim.nix {
-            bun2nixLib = (bun2nix.overlays.default pkgs pkgs).bun2nix;
-          };
+          youtube = pkgs.callPackage ./nix/youtube.nix { };
+          pim = pkgs.callPackage ./nix/pim.nix { };
         }
       );
 
@@ -67,8 +57,8 @@
 
       # Run on a host with flakelet (https://github.com/Mic92/flakelet): the
       # server updates from this flake independently of the host system.
-      flakelets.youtube = import ./nix/flakelet-youtube.nix { inherit bun2nix; };
-      flakelets.pim = import ./nix/flakelet-pim.nix { inherit bun2nix; };
+      flakelets.youtube = import ./nix/flakelet-youtube.nix;
+      flakelets.pim = import ./nix/flakelet-pim.nix;
 
       checks = eachSystem (
         system:

@@ -1,5 +1,11 @@
 # Verification record
 
+## 2026-12-24: Node.js instead of Bun
+
+The server moved from Bun to Node.js 24, built with npm. `npm test`: 83 tests in
+10 files pass, also inside the Nix package build. The VM test below passes with
+the new package on x86_64-linux.
+
 ## 2026-11-11: protocol suite
 
 `bun run test`: 100 tests in 12 files pass, also inside the Nix package build.

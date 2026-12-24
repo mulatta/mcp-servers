@@ -1,19 +1,20 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { YoutubeClient } from "../../src/youtube/client.ts";
 import { acquireCookies } from "../../src/auth/cdp.ts";
 import { SessionProvider } from "../../src/auth/session.ts";
 import { cdpFixture } from "../fixtures/cdp.ts";
 import { accountPage } from "../fixtures/account.ts";
+import { serve } from "../../src/serve.ts";
 
 const first = "UCaaaaaaaaaaaaaaaaaaaaaa";
 const second = "UCbbbbbbbbbbbbbbbbbbbbbb";
 
 test("real YouTube.js parser identifies and pins account over local HTTP and CDP", async () => {
-  const browser = cdpFixture();
+  const browser = await cdpFixture();
   let id: string | null = first;
   let authenticated = false;
   let now = 0;
-  const upstream = Bun.serve({
+  const upstream = await serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
@@ -53,7 +54,7 @@ test("real YouTube.js parser identifies and pins account over local HTTP and CDP
     expect(browser.discoveries).toBe(2);
   } finally {
     browser.close();
-    upstream.stop(true);
+    upstream.stop();
   }
 });
 

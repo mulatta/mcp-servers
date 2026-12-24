@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { accountUpdates, parseEnv, setEnv } from "../live/envfile.ts";
 
 const file = `# Test browser

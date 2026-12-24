@@ -27,12 +27,17 @@ export class SessionProvider<T> {
   private generation = 0;
   private invalidationListeners = new Set<() => void>();
   private flight: Flight<T> | undefined;
+  private load: (
+    signal: AbortSignal,
+  ) => Promise<{ accountId: string; value: T }>;
+  private now: () => number;
   constructor(
-    private load: (
-      signal: AbortSignal,
-    ) => Promise<{ accountId: string; value: T }>,
-    private now = Date.now,
-  ) {}
+    load: (signal: AbortSignal) => Promise<{ accountId: string; value: T }>,
+    now = Date.now,
+  ) {
+    this.load = load;
+    this.now = now;
+  }
 
   assertAccountUnchanged() {
     if (this.changed) throw new SafeError("ACCOUNT_CHANGED");

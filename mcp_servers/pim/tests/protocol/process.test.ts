@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { afterEach, beforeEach, expect, test } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { request } from "node:http";
@@ -12,13 +13,14 @@ import {
   username,
   type FakeStalwart,
 } from "../fixtures/stalwart.ts";
+import { spawnNode } from "../fixtures/spawn.ts";
 
 const entry = new URL("../../src/index.ts", import.meta.url).pathname;
 let dir: string;
 let stalwart: FakeStalwart;
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "pim-process-"));
-  stalwart = startStalwart();
+  stalwart = await startStalwart();
   stalwart.passwords.add(`${username}:${password}`);
   await writeFile(join(dir, "password"), `${password}\n`);
   stalwart.jmap = (calls) =>
@@ -82,7 +84,7 @@ test("stdio serves tools and logs only safe fields", async () => {
   });
   expect(result.isError).toBeFalsy();
   await client.close();
-  await Bun.sleep(50);
+  await sleep(50);
   const records = checkDiagnostics(stderr);
   expect(records).toContainEqual(
     expect.objectContaining({ event: "server.start", writes: ["draft"] }),
@@ -111,13 +113,12 @@ test("invalid configuration exits before serving", async () => {
       "INVALID_HTTP_CONFIG",
     ],
   ] as const) {
-    const child = Bun.spawn([process.execPath, entry], {
+    const child = spawnNode([entry], {
       env: env(extra),
       stdin: "pipe",
-      stderr: "pipe",
     });
     expect(await child.exited).toBe(1);
-    const records = checkDiagnostics(await new Response(child.stderr).text());
+    const records = checkDiagnostics(await child.stderr);
     expect(records).toContainEqual(
       expect.objectContaining({ event: "config.invalid", code }),
     );
@@ -128,13 +129,12 @@ test("HTTP checks host, token, path and method in that order", async () => {
   const token = `${"t".repeat(32)}${crypto.randomUUID()}`;
   await writeFile(join(dir, "http-token"), `${token}\n`);
   const port = 20000 + Math.floor(Math.random() * 20000);
-  const child = Bun.spawn([process.execPath, entry], {
+  const child = spawnNode([entry], {
     env: env({
       PIM_TRANSPORT: "http",
       PIM_HTTP_PORT: String(port),
       PIM_HTTP_TOKEN_FILE: join(dir, "http-token"),
     }),
-    stderr: "pipe",
   });
   try {
     const url = `http://127.0.0.1:${port}`;
@@ -154,7 +154,7 @@ test("HTTP checks host, token, path and method in that order", async () => {
         body,
         headers,
       }).catch(async () => {
-        await Bun.sleep(50);
+        await sleep(50);
         return undefined;
       });
     expect(response!.status).toBe(401);
@@ -200,5 +200,5 @@ test("HTTP checks host, token, path and method in that order", async () => {
     child.kill("SIGTERM");
     expect(await child.exited).toBe(0);
   }
-  checkDiagnostics(await new Response(child.stderr).text());
+  checkDiagnostics(await child.stderr);
 });

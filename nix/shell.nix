@@ -17,10 +17,10 @@ in
   };
 
   youtube = pkgs.mkShellNoCC {
-    packages = [ pkgs.bun ];
+    packages = [ pkgs.nodejs ];
   };
 
   pim = pkgs.mkShellNoCC {
-    packages = [ pkgs.bun ];
+    packages = [ pkgs.nodejs ];
   };
 }

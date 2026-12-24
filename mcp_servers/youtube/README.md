@@ -1,6 +1,6 @@
 # YouTube MCP
 
-MCP server for one YouTube account, written in Bun and TypeScript. It reads the
+MCP server for one YouTube account, written in TypeScript for Node.js. It reads the
 account's library and, when enabled per group, changes playlists, ratings,
 subscriptions and notification bells. Authentication comes from a signed-in
 Chromium browser over CDP; cookies stay in process memory. The server speaks
@@ -41,8 +41,8 @@ same settings as `listenAddress`, `port`, `allowedHosts`, `tokenFile`,
 
 ### Run over stdio
 
-From `mcp_servers/youtube`, run `bun run start`. Configure an MCP client with
-command `bun`, arguments `run src/index.ts`, and the absolute path of
+From `mcp_servers/youtube`, run `node src/index.ts`. Configure an MCP client with
+command `node`, argument `src/index.ts`, and the absolute path of
 `mcp_servers/youtube` as working directory. Stdout carries only MCP messages;
 diagnostics go to stderr. Tool discovery needs no browser or credentials.
 
@@ -52,7 +52,7 @@ diagnostics go to stderr. Tool discovery needs no browser or credentials.
 YOUTUBE_TRANSPORT=http \
 YOUTUBE_HTTP_PORT=8765 \
 YOUTUBE_HTTP_TOKEN_FILE=/run/credentials/youtube-mcp/token \
-bun run start
+node src/index.ts
 ```
 
 The server answers stateless Streamable HTTP at `/mcp`. The token must be at

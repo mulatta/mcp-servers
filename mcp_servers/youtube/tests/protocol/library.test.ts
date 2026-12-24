@@ -1,18 +1,19 @@
-import { expect, test } from "bun:test";
-import playlist from "../fixtures/library/playlist.json";
-import playlists from "../fixtures/library/playlists.json";
-import history from "../fixtures/library/history.json";
-import channels from "../fixtures/library/channels.json";
-import channelVideos from "../fixtures/library/channel-videos.json";
-import subscriptionFeed from "../fixtures/library/subscription-feed.json";
+import { expect, test } from "vitest";
+import playlist from "../fixtures/library/playlist.json" with { type: "json" };
+import playlists from "../fixtures/library/playlists.json" with { type: "json" };
+import history from "../fixtures/library/history.json" with { type: "json" };
+import channels from "../fixtures/library/channels.json" with { type: "json" };
+import channelVideos from "../fixtures/library/channel-videos.json" with { type: "json" };
+import subscriptionFeed from "../fixtures/library/subscription-feed.json" with { type: "json" };
 import { normalize, resultEnvelope } from "../../src/youtube/normalize.ts";
 import { YoutubeClient } from "../../src/youtube/client.ts";
 import { accountPage } from "../fixtures/account.ts";
 import { toolNames } from "../../src/server.ts";
+import { serve } from "../../src/serve.ts";
 
 test("library reads select fixed endpoints and emit account-bound envelopes", async () => {
   const seen: string[] = [];
-  const server = Bun.serve({
+  const server = await serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
@@ -69,7 +70,7 @@ test("library reads select fixed endpoints and emit account-bound envelopes", as
       "FEsubscriptions",
     ]);
   } finally {
-    server.stop(true);
+    server.stop();
   }
 });
 

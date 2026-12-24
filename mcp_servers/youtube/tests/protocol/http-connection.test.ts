@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test } from "vitest";
 import { connect } from "node:net";
 import { startHttp } from "../../src/http.ts";
 import type { Reader } from "../../src/server.ts";
@@ -95,6 +95,6 @@ for (const [label, request, status] of [
     const { head, closedMs } = await exchange(await serve(), request);
     expect(head.split("\r\n")[0]).toContain(` ${status}`);
     expect(head).toContain("connection: close");
-    // Far below Bun's idle timeout, so the close comes from the response, not idleness.
+    // Far below the server's idle timeout, so the close comes from the response, not idleness.
     expect(closedMs).toBeLessThan(2000);
   });

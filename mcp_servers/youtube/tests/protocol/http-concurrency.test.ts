@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test } from "vitest";
 import { startHttp } from "../../src/http.ts";
 import { createReader } from "../../src/reader.ts";
 import { toolNames } from "../../src/server.ts";
@@ -15,7 +15,7 @@ afterEach(async () => {
 
 // One process-wide reader is what lets separate HTTP clients share the browser session.
 async function serve(pages: number[]) {
-  const f = libraryServer({ pages });
+  const f = await libraryServer({ pages });
   cleanups.push(() => f.close());
   const server = await startHttp(
     createReader({ cdpUrl: f.browser.url, network: f.network }),

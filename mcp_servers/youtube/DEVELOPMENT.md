@@ -7,22 +7,22 @@ From the repository root:
 ```sh
 nix develop .#youtube
 cd mcp_servers/youtube
-bun install --frozen-lockfile
-bun run check   # typecheck and Prettier
-bun run test    # protocol suite, no browser or account
+npm ci
+npm run check   # typecheck and Prettier
+npm test        # protocol suite, no browser or account
 ```
 
-`bun run format` formats TypeScript and JSON in this package. Run `nix fmt`
+`npm run format` formats TypeScript and JSON in this package. Run `nix fmt`
 from the repository root for Markdown and the other repository formats.
-Markdown has one formatter (mdformat), so Prettier does not rewrite it. Bun
-execution alone does not type-check TypeScript. Dependencies are pinned in
-`package.json` and `bun.lock`. `nix develop` and `nix develop .#youtube`
-provide the same Bun shell. Nix packaging lives in `nix/youtube.nix`; the
+Markdown has one formatter (mdformat), so Prettier does not rewrite it. Node
+runs the TypeScript sources directly but does not type-check them.
+Dependencies are pinned in `package.json` and `package-lock.json`, which the
+Nix build reads too. Nix packaging lives in `nix/youtube.nix`; the
 flakelet service module in `nix/flakelet-youtube.nix`.
 
 ## Tests
 
-`bun run test` runs the protocol suite against local fixtures: a real Bun
+`npm test` runs the protocol suite against local fixtures: a real
 subprocess and MCP client for discovery and shutdown, in-process sessions for
 schema rejection, errors, deadlines and cancellation, HTTP fail-closed paths,
 and every write tool's input checks, request bodies, confirmation rules and
@@ -38,7 +38,7 @@ details of a playlist found on the way, and prints only counts, null fields,
 codes and timings:
 
 ```sh
-YOUTUBE_LIVE_READONLY=1 YOUTUBE_CDP_URL=http://127.0.0.1:9222 bun run test:live
+YOUTUBE_LIVE_READONLY=1 YOUTUBE_CDP_URL=http://127.0.0.1:9222 npm run test:live
 ```
 
 Without the opt-in it exits before contacting CDP.
@@ -46,7 +46,7 @@ Without the opt-in it exits before contacting CDP.
 ### Test browser
 
 Live feature tests run against a separate Google account in a local browser,
-so they never change your own account. `bun run live:setup` manages that
+so they never change your own account. `npm run live:setup` manages that
 browser: a rootless podman container from the same pinned Neko image as
 production, with every port bound to `127.0.0.1` and its profile under
 `$XDG_DATA_HOME/youtube-mcp/live-neko`. It needs podman with rootless support
@@ -56,7 +56,7 @@ and pulls the image (about 1.5 GB) on the first start.
    the host; setup names a port that is already taken over TCP or UDP.
 1. Set `YOUTUBE_LIVE_PERSONAL_ACCOUNT_ID` to your own channel ID. Setup and
    every live write refuse that account.
-1. Run `bun run live:setup`. It starts the browser, prints how to reach its
+1. Run `npm run live:setup`. It starts the browser, prints how to reach its
    UI, and waits up to ten minutes (`--timeout <minutes>`) for the test
    account, reporting what is missing as it goes.
 1. Open the UI, join with the admin password from the generated `neko.env`,
@@ -90,21 +90,21 @@ profile too.
 
 `tests/live/` exercises the features themselves against the test account.
 The Nix build runs only `tests/protocol`, so these tests never run there.
-`bun run live:test` starts the test browser, confirms it holds
+`npm run live:test` starts the test browser, confirms it holds
 `YOUTUBE_LIVE_ACCOUNT_ID`, runs the suite against it, and stops the browser
 again, also on failure or Ctrl-C:
 
 ```sh
-bun run live:test                      # reads only
-bun run live:test --writes             # reads and writes; clears the test account
-bun run live:test --writes -- e2e      # one file; arguments after -- go to bun test
+npm run live:test                      # reads only
+npm run live:test -- --writes             # reads and writes; clears the test account
+npm run live:test -- --writes -- e2e      # one file; arguments after the second -- go to vitest
 ```
 
 `--keep` leaves the browser running. Setting `YOUTUBE_LIVE_LOG` to a file
 collects the servers' debug logs there, which carry stages and safe codes but
-no IDs. The suite can also run directly with `bun run test:live:features` and
+no IDs. The suite can also run directly with `npm run test:live:features` and
 `YOUTUBE_LIVE=1` (plus `YOUTUBE_LIVE_WRITES=1`); without `YOUTUBE_LIVE=1`
-every live test is skipped, so a plain `bun test` stays offline.
+every live test is skipped, so a plain `npx vitest run` stays offline.
 
 Writes refuse to start without both `YOUTUBE_LIVE_ACCOUNT_ID`, the test
 account, and `YOUTUBE_LIVE_PERSONAL_ACCOUNT_ID`, an account they must never

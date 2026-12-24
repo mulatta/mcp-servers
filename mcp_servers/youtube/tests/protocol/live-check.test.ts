@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer, toolNames, type ReadInput } from "../../src/server.ts";
@@ -8,7 +8,7 @@ import { libraryServer } from "../fixtures/library-server.ts";
 import { checkTools } from "../integration/check-tools.ts";
 
 test("live check calls every MCP tool with limit five and discovers the playlist ID", async () => {
-  const f = libraryServer({ pages: [100] });
+  const f = await libraryServer({ pages: [100] });
   const backend = createBackend({ cdpUrl: f.browser.url, network: f.network });
   const calls: { name: string; input: ReadInput }[] = [];
   const server = createServer((name, input, signal) => {

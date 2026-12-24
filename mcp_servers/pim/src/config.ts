@@ -21,8 +21,10 @@ export type ConfigCode =
   | "INVALID_WRITES";
 
 export class ConfigError extends Error {
-  constructor(readonly code: ConfigCode) {
+  readonly code: ConfigCode;
+  constructor(code: ConfigCode) {
     super("Invalid configuration.");
+    this.code = code;
     this.name = "ConfigError";
   }
 }

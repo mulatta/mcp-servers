@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import feed from "../fixtures/library/subscription-feed.json";
+import { expect, test } from "vitest";
+import feed from "../fixtures/library/subscription-feed.json" with { type: "json" };
 import { normalize } from "../../src/youtube/normalize.ts";
 
 // Layout from a key-only live probe of FEsubscriptions; all values are synthetic.

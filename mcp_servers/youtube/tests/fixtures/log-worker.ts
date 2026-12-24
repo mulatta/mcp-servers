@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { createInterface } from "node:readline";
 import { Logger } from "../../src/observability/logger.ts";
 
@@ -15,7 +16,7 @@ for await (const command of createInterface({ input: process.stdin })) {
       for (let i = 0; i < 300; i++) logger.emit({ event: "server.start" });
       maxRecords = Math.max(maxRecords, logger.usage.records);
       maxBytes = Math.max(maxBytes, logger.usage.bytes);
-      await Bun.sleep(0);
+      await sleep(0);
     }
     console.log(
       JSON.stringify({

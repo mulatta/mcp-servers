@@ -1,6 +1,6 @@
 # PIM MCP
 
-MCP server for one Stalwart account, written in Bun and TypeScript. It reads
+MCP server for one Stalwart account, written in TypeScript for Node.js. It reads
 the account's mail, calendars, contacts, vacation reply and Sieve filters over
 JMAP and, when enabled per group, changes them. It signs in with a password
 issued for it alone, which the account's owner can revoke without touching
@@ -72,8 +72,8 @@ password to the file and restart the server.
 ## Run over stdio
 
 From `mcp_servers/pim`, with `PIM_SERVER_URL`, `PIM_USERNAME` and
-`PIM_PASSWORD_FILE` set, run `bun run start`.
-Configure an MCP client with command `bun`, arguments `run src/index.ts`, and
+`PIM_PASSWORD_FILE` set, run `node src/index.ts`.
+Configure an MCP client with command `node`, argument `src/index.ts`, and
 the absolute path of `mcp_servers/pim` as working directory. Stdout carries only
 MCP messages; diagnostics go to stderr. Tool discovery sends nothing to
 Stalwart.
@@ -85,7 +85,7 @@ PIM_TRANSPORT=http \
 PIM_HTTP_PORT=8766 \
 PIM_HTTP_TOKEN_FILE=/run/credentials/pim-mcp/token \
 PIM_SERVER_URL=https://mail.example.org \
-bun run start
+node src/index.ts
 ```
 
 The server answers stateless Streamable HTTP at `/mcp`, with the same checks as
