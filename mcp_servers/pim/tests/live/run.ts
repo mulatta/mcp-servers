@@ -61,6 +61,7 @@ try {
     {
       env: {
         ...process.env,
+        PIM_VM_NOBODY: "",
         PIM_VM_URL: http.url.href,
         PIM_VM_TOKEN_FILE: join(scratch, "token"),
         PIM_VM_ADDRESS: required("PIM_LIVE_ADDRESS"),
