@@ -17,7 +17,7 @@ login through the login unit with registered clients required, all 39 tools
 over HTTP, delivery to a second account, a clean journal, and `AUTH_REQUIRED`
 after revocation.
 
-Found and fixed on the way (see [UPSTREAM.md](UPSTREAM.md)): plain events
+Found and fixed on the way (see [upstream.md](upstream.md)): plain events
 refused as occurrences, the 365-day expansion limit, `filter: null`, contact
 name search, Sieve validation of an uploaded blob, and identities for
 addresses without a public suffix.
@@ -44,10 +44,10 @@ signed in by OAuth device login, which this server used then, and every read
 tool was called with no write group
 enabled; only outcomes and counts were recorded. All 14 read tools answer.
 `pim_get_vacation` failed with `UPSTREAM_CHANGED` on this account, which had
-never set a vacation reply (see [UPSTREAM.md](UPSTREAM.md)); fixed and
+never set a vacation reply (see [upstream.md](upstream.md)); fixed and
 re-checked.
 
 ## Live server writes
 
 Not run yet. They need the dedicated test accounts described in
-[DEVELOPMENT.md](DEVELOPMENT.md#live-checks) and the owner's approval.
+[development.md](development.md#live-checks) and the owner's approval.

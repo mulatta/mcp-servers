@@ -79,4 +79,4 @@ that receives the run's mail; both must be allowed to use mail on the server.
 The driver turns the vacation reply on and off, activates and deletes a Sieve
 script of its own, and deactivates Sieve filtering on the way, so run it only on
 an account whose filters and auto-reply do not matter. Record results in
-[VERIFICATION.md](VERIFICATION.md).
+[verification.md](verification.md).

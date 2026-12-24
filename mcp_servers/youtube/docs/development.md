@@ -143,7 +143,7 @@ create and an add reach YouTube, then drops or delays their answers, must
 report the outcome as unknown while the playlist and the added video exist.
 A full run with writes takes about three minutes. Assertions compare booleans
 and counts, so a failure names the step but never prints IDs or titles.
-[VERIFICATION.md](VERIFICATION.md) records each run.
+[verification.md](verification.md) records each run.
 
 ## Measuring latency
 

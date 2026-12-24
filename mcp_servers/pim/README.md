@@ -10,9 +10,9 @@ any other client. The server speaks MCP over stdio or authenticated HTTP.
   group; drafting and sending are separate groups.
 - The password can do whatever the account can, so the write groups are the
   only restriction this server adds.
-- [UPSTREAM.md](UPSTREAM.md) records the Stalwart behaviour the server depends
+- [docs/upstream.md](docs/upstream.md) records the Stalwart behaviour the server depends
   on, including where Stalwart 0.15 departs from the JMAP specifications.
-- [DEVELOPMENT.md](DEVELOPMENT.md) covers the development shell, the protocol
+- [docs/development.md](docs/development.md) covers the development shell, the protocol
   tests, the NixOS VM test against a real Stalwart, and live checks.
 
 ## Configuration
@@ -61,7 +61,7 @@ nothing else. With Stalwart's directory in Kanidm:
 
 Stalwart's own application passwords do not work with an LDAP directory that
 checks passwords by binding: Stalwart passes the password to the directory and
-never consults the ones it stores (see [UPSTREAM.md](UPSTREAM.md)).
+never consults the ones it stores (see [docs/upstream.md](docs/upstream.md)).
 
 When Stalwart refuses the password, the call returns `AUTH_REQUIRED`, the
 server logs `auth.rejected` and sends nothing more until it restarts: Stalwart
@@ -235,6 +235,6 @@ addresses, IDs, subjects and bodies have no field and are never logged.
 
 ## Verification status
 
-[VERIFICATION.md](VERIFICATION.md) records each run. Every tool has been checked
+[docs/verification.md](docs/verification.md) records each run. Every tool has been checked
 against a real Stalwart 0.15.5 in the NixOS VM test; on the production server,
 only the read tools have been checked.
