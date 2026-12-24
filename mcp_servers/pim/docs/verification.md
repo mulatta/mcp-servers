@@ -1,5 +1,14 @@
 # Verification record
 
+## 2026-12-25: whole emails
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. An email with
+a text of 4000 lines and an HTML version came back whole, the HTML as it was stored.
+An email of 8.4 MB was refused with the size of its result, and was cut when the call
+gave a limit.
+
+Not shown: how a client moves a long result into a file.
+
 ## 2026-12-25: VM test of tools allowed by name and of the corrected faults
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes with

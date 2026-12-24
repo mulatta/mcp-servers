@@ -158,6 +158,24 @@ only its text changes, and it stops delivering mail when a reply is turned on
 before it has any content. Another client can write an HTML body, which counts
 as text. A new text removes the HTML body, and the result says so.
 
+### Reading
+
+- **A read is not cut.** An email comes with its whole text. Clients such as Claude
+  Code and Pi move a long result into a file, and the model reads on from there. What
+  the server had cut before would be missing in that file. `max_body_bytes` stays for
+  clients that cannot do this.
+- **The HTML of an email comes on request.** It would push an ordinary email over the
+  length at which clients move a result into a file. An agent asks for it when the
+  formatting or the links matter.
+- **A result that a client would not take is refused.** Claude Code takes an HTTP
+  response of at most 16 MiB, and a result is in it twice, as an object and as text.
+  A larger one is `RESULT_TOO_LARGE` with its size, for every tool that reads.
+- **A body that Stalwart could not read is marked, not guessed.** Old mail can name its
+  charset only inside the HTML, where Stalwart does not look. A wrong guess would show
+  other words without a sign, so `undecoded` says that letters are missing. It also says
+  so when only the HTML names another charset than UTF-8, because some bytes of the one
+  are letters of the other.
+
 ### Sending
 
 Stalwart accepts a submission even when it refuses every recipient, so an

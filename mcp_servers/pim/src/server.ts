@@ -16,6 +16,22 @@ export const instructions = [
   "Tags are Bulwark webmail labels, shown by their ID only.",
 ].join(" ");
 
+// Claude Code refuses an HTTP response of more than 16 MiB. The rest is for the JSON around the result.
+const mostResultBytes = 16 * 1024 * 1024 - 4096;
+
+/** The result as an answer, which holds it twice: as an object and as text. */
+function answerWith(result: Record<string, unknown>, refusable: boolean) {
+  const text = JSON.stringify(result);
+  const size =
+    Buffer.byteLength(text) + Buffer.byteLength(JSON.stringify(text));
+  if (refusable && size > mostResultBytes)
+    throw new SafeError("RESULT_TOO_LARGE", { size, limit: mostResultBytes });
+  return {
+    structuredContent: result,
+    content: [{ type: "text" as const, text }],
+  };
+}
+
 export interface ServerOptions {
   tools: readonly Tool[];
   timeoutMs?: number | undefined;
@@ -68,6 +84,7 @@ export function createServer(jmap: Jmap, options: ServerOptions) {
               ? stoppedWrite(error, attempt.details, attempt.dispatched)
               : error;
           });
+          const answer = answerWith(result, !write);
           options.logger?.emit({
             event: "request.end",
             tool: definition.name,
@@ -77,10 +94,7 @@ export function createServer(jmap: Jmap, options: ServerOptions) {
               : {}),
             duration_ms: performance.now() - started,
           });
-          return {
-            structuredContent: result,
-            content: [{ type: "text" as const, text: JSON.stringify(result) }],
-          };
+          return answer;
         } catch (error) {
           const { code } = safeError(error);
           options.logger?.emit({

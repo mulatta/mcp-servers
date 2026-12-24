@@ -206,17 +206,152 @@ describe("pim_get_email", () => {
       message_id: "m1@example.test",
       in_reply_to: [],
       references: [],
-      body: { text: "Hello\nWorld", format: "text", truncated: false },
+      body: {
+        text: "Hello\nWorld",
+        format: "text",
+        truncated: false,
+        undecoded: false,
+      },
       attachments: [
         { blob_id: "b2", name: "a.pdf", type: "application/pdf", size: 900 },
       ],
     });
     const args = env.stalwart.jmapRequests[0]!.calls[0]![1];
-    expect(args).toMatchObject({
-      ids: ["e1"],
-      fetchTextBodyValues: true,
-      maxBodyValueBytes: 20000,
+    expect(args).toMatchObject({ ids: ["e1"], fetchTextBodyValues: true });
+    expect(args).not.toHaveProperty("maxBodyValueBytes");
+    expect(args).not.toHaveProperty("fetchHTMLBodyValues");
+  });
+
+  const written = (values: Record<string, string>, more: object) =>
+    email("e1", {
+      cc: null,
+      bcc: null,
+      replyTo: null,
+      sentAt: null,
+      messageId: null,
+      inReplyTo: null,
+      references: null,
+      textBody: [{ partId: "1", type: "text/plain" }],
+      bodyValues: Object.fromEntries(
+        Object.entries(values).map(([partId, value]) => [
+          partId,
+          { value, isTruncated: false },
+        ]),
+      ),
+      attachments: [],
+      ...more,
     });
+  const read = (found: object, args: Record<string, unknown> = {}) => {
+    env.stalwart.jmap = answer({ "Email/get": { list: [found] } });
+    return env.call("pim_get_email", { email_id: "e1", ...args });
+  };
+
+  test("include_html adds the HTML as it is stored", async () => {
+    const html = '<p style="color: red">Hi &amp; bye</p>\n';
+    const page = { partId: "2", type: "text/html" };
+    const text = { partId: "1", type: "text/plain" };
+    const values = { "1": "Hi & bye", "2": html, "3": "<p>more</p>" };
+    const one = await read(written(values, { htmlBody: [page] }), {
+      include_html: true,
+    });
+    expect(one.structured!.body).toEqual({
+      text: "Hi & bye",
+      format: "text",
+      truncated: false,
+      undecoded: false,
+      html,
+    });
+    expect(env.stalwart.jmapRequests[0]!.calls[0]![1]).toMatchObject({
+      fetchHTMLBodyValues: true,
+    });
+    const several = await read(
+      written(values, { htmlBody: [text, page, { ...page, partId: "3" }] }),
+      { include_html: true },
+    );
+    expect(several.structured!.body.html).toBe(`${html}\n<p>more</p>`);
+    const none = await read(written(values, { htmlBody: [text] }), {
+      include_html: true,
+    });
+    expect(none.structured!.body.html).toBeNull();
+  });
+
+  test("says when only the HTML was cut", async () => {
+    const found = written(
+      {},
+      {
+        htmlBody: [{ partId: "2", type: "text/html" }],
+        bodyValues: {
+          "1": { value: "Hi", isTruncated: false },
+          "2": { value: "<p>H...", isTruncated: true },
+        },
+      },
+    );
+    const args = { max_body_bytes: 1000 };
+    expect(
+      (await read(found, { ...args, include_html: true })).structured!.body
+        .truncated,
+    ).toBe(true);
+    expect(env.stalwart.jmapRequests[0]!.calls[0]![1]).toMatchObject({
+      maxBodyValueBytes: 1000,
+    });
+  });
+
+  test.each([
+    ["charset", { value: "Dear \uFFFD\uFFFD" }],
+    ["encoding", { value: "Dear", isEncodingProblem: true }],
+  ])("says when Stalwart could not read the %s", async (_what, value) => {
+    const damaged = { isTruncated: false, ...value };
+    const whole = { value: "Dear all", isTruncated: false };
+    const undecoded = async (text: object, html: object, args = {}) => {
+      const found = written(
+        {},
+        {
+          htmlBody: [{ partId: "2", type: "text/html" }],
+          bodyValues: { "1": text, "2": html },
+        },
+      );
+      return (await read(found, args)).structured!.body.undecoded;
+    };
+    expect(await undecoded(damaged, whole)).toBe(true);
+    expect(await undecoded(whole, damaged, { include_html: true })).toBe(true);
+    expect(await undecoded(whole, whole, { include_html: true })).toBe(false);
+  });
+
+  const korean = '<meta charset="euc-kr"><p>KRW 3\u00f5</p>';
+  test.each<[string, string | null, string, boolean]>([
+    ["only the HTML names another charset", "us-ascii", korean, true],
+    ["nothing outside the HTML names one", null, korean, true],
+    ["the header names a charset too", "utf-8", korean, false],
+    [
+      "the HTML names UTF-8",
+      "us-ascii",
+      korean.replace("euc-kr", "UTF-8"),
+      false,
+    ],
+    [
+      "every letter is the same in both",
+      "us-ascii",
+      korean.replace("\u00f5", ""),
+      false,
+    ],
+  ])("undecoded when %s", async (_what, charset, value, undecoded) => {
+    const found = written(
+      { "1": value },
+      { textBody: [{ partId: "1", type: "text/html", charset, headers: [] }] },
+    );
+    expect((await read(found)).structured!.body.undecoded).toBe(undecoded);
+  });
+
+  test("is refused when the answer would pass 16 MiB, and never cut", async () => {
+    const whole = await read(written({ "1": "x".repeat(8_300_000) }, {}));
+    expect(whole.structured!.body.text).toHaveLength(8_300_000);
+    const text = "\n".repeat(6_000_000);
+    const { error } = await read(written({ "1": text }, {}));
+    expect(error).toMatchObject({
+      code: "RESULT_TOO_LARGE",
+      details: { limit: 16_773_120 },
+    });
+    expect(error!.details!.size).toBeGreaterThan(5 * 6_000_000);
   });
 
   test("an HTML-only body is converted to text", async () => {
@@ -254,6 +389,7 @@ describe("pim_get_email", () => {
       text: "Hi there & you\nLine\ntwo",
       format: "html_converted",
       truncated: true,
+      undecoded: false,
     });
   });
 

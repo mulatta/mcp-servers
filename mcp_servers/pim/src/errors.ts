@@ -5,6 +5,8 @@ const messages = {
     "The mail server refused this server's password; it may have been revoked. The operator must issue a new one and restart the server.",
   NOT_FOUND:
     "The requested item does not exist or is not visible to this account.",
+  RESULT_TOO_LARGE:
+    "The result would have details.size bytes, and clients take at most details.limit in one answer, so nothing of it is returned. For pim_get_email, leave include_html out or give max_body_bytes. For another tool, ask for less. What does not fit has to be opened in another client.",
   INVALID_REQUEST: "The mail server rejected the request as invalid.",
   CURSOR_INVALID: "Cursor does not match this request.",
   PARTICIPANTS_REFUSED:
@@ -73,10 +75,17 @@ export interface WriteDetails {
   [id: `${string}_id`]: string;
 }
 
+export interface SizeDetails {
+  size: number;
+  limit?: number;
+}
+
+type Details = WriteDetails | SizeDetails;
+
 export class SafeError extends Error {
   readonly code: ErrorCode;
-  readonly details: WriteDetails | undefined;
-  constructor(code: ErrorCode, details?: WriteDetails) {
+  readonly details: Details | undefined;
+  constructor(code: ErrorCode, details?: Details) {
     super(messages[code]);
     this.code = code;
     this.details = details;
