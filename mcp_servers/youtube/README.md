@@ -117,6 +117,47 @@ Ask the assistant, for example:
 - "What are the most popular videos of the first channel I subscribe to?"
 - "Make a playlist from these videos." This one needs [write access](#allow-writes).
 
+## Tools
+
+| Group | Tool | Access | What it does |
+| --- | --- | --- | --- |
+| Always on | `youtube_list_playlists` | Read | List your playlists |
+| Always on | `youtube_get_playlist` | Read | Read a playlist, filtered by title, channel name or length |
+| Always on | `youtube_get_playlist_details` | Read | Read a playlist's title, description and privacy |
+| Always on | `youtube_get_watch_later` | Read | Read Watch Later, with the same filters |
+| Always on | `youtube_get_liked_videos` | Read | Read your liked videos |
+| Always on | `youtube_get_watch_history` | Read | Read or search the watch history |
+| Always on | `youtube_list_subscriptions` | Read | List subscribed channels and their bells |
+| Always on | `youtube_get_channel_videos` | Read | Read a channel's videos, sorted or searched |
+| Always on | `youtube_get_subscription_feed` | Read | Read new videos from subscribed channels |
+| `playlist` | `youtube_create_playlist` | Write | Create a playlist, private by default |
+| `playlist` | `youtube_update_playlist` | Write | Change a playlist's title, description or privacy |
+| `playlist` | `youtube_delete_playlist` | Write, destructive | Delete a playlist |
+| `playlist` | `youtube_add_to_playlist` | Write | Add videos to a playlist or Watch Later |
+| `playlist` | `youtube_remove_from_playlist` | Write, destructive | Remove videos from a playlist or Watch Later |
+| `playlist` | `youtube_move_in_playlist` | Write | Move a video within a playlist or Watch Later |
+| `rating` | `youtube_like_video` | Write | Like a video |
+| `rating` | `youtube_remove_rating` | Write, destructive | Remove your rating from a video |
+| `subscription` | `youtube_subscribe` | Write | Subscribe to a channel |
+| `subscription` | `youtube_unsubscribe` | Write, destructive | Unsubscribe from a channel |
+| `notification` | `youtube_set_channel_notifications` | Write | Set a channel's bell to all, personalized or none |
+
+[Read tools](docs/read-tools.md) and [write tools](docs/write-tools.md) list the inputs and
+results.
+
+### Allow writes
+
+The server only reads by default. Name the groups that you need in `YOUTUBE_WRITES`, separated
+by commas, or use `all`. Keep the list short, because the destructive tools delete or undo things.
+
+In a local setup, set it in the client, next to `command`:
+
+```json
+"env": { "YOUTUBE_WRITES": "playlist" }
+```
+
+In a server setup, set it in the systemd service.
+
 ## If it does not work
 
 | Error | What to do |
@@ -130,20 +171,6 @@ Ask the assistant, for example:
 
 Never open port 9222 to a network. It gives full control of the browser and of the accounts in
 it. To use a browser on another machine, forward the port over SSH.
-
-## Allow writes
-
-The server only reads by default. `YOUTUBE_WRITES` turns on groups of write tools: `playlist`,
-`rating`, `subscription`, `notification`, or `all`. Turn on only what you need, because some of
-the tools delete things. [Write tools](docs/write-tools.md) describes each one.
-
-In a local setup, set it in the client, next to `command`:
-
-```json
-"env": { "YOUTUBE_WRITES": "playlist" }
-```
-
-In a server setup, set it in the systemd service.
 
 ## Documentation
 
