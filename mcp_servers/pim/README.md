@@ -58,9 +58,13 @@ nothing else. With Stalwart's directory in Kanidm:
    accepts only application passwords, issued per client.
 1. As the account's owner, issue a password for the application labelled for
    this server, and put it in `PIM_PASSWORD_FILE`.
-1. To revoke the server's access, the owner deletes that password in Kanidm.
-   Stalwart checks the password with Kanidm on every request, so the next
-   request is refused.
+1. To revoke the server's access, the owner deletes that password in Kanidm and
+   the operator then restarts Stalwart. Without the restart, Stalwart 0.15.5 may
+   keep accepting the deleted password for HTTP requests. When an hour or more
+   has passed since Stalwart last checked a password with Kanidm
+   (`oauth.expiry.token`, `1h` by default), it accepts that password from its
+   cache and does not ask Kanidm again. See
+   [docs/upstream.md](docs/upstream.md#authentication).
 
 Stalwart's own application passwords do not work with an LDAP directory that
 checks passwords by binding: Stalwart passes the password to the directory and

@@ -24,9 +24,21 @@ application, as planned for the production host.
   delete them (`idm_acp_self_write`), and the person needs a privileged
   session for it. Stalwart has one bind template, so every password sign-in to
   mail goes through the application.
-- Stalwart caches neither Basic sign-ins nor bind results across requests: the
-  VM test deletes the server's application password and the next request is
-  refused, while the account's other application passwords keep working.
+- Stalwart 0.15.5 can accept a password after it was deleted in the directory.
+  It caches each successful HTTP sign-in, but the check of the entry's age is
+  the wrong way round (`crates/http/src/auth/authenticate.rs`). While the entry
+  is younger than `oauth.expiry.token` (default `1h`), Stalwart drops it and
+  asks the directory again. Once the entry is older, Stalwart accepts the
+  password without asking and never renews the entry.
+  - A deleted password that is used before its entry expires is refused, and it
+    stays refused because the entry is gone. The VM test shows this, and that
+    the account's other application passwords keep working.
+  - A deleted password whose entry had expired is still accepted. The VM test
+    shows this, and that a restart of Stalwart ends it. In the source, Stalwart
+    also drops the entry when its cache is full or when it reloads the account.
+  - 0.16.0 corrects the comparison (source only). It then trusts an entry that
+    is younger than `oauth.expiry.token`, so a deleted password can work for up
+    to that long.
 - Failed sign-ins count toward `server.auto-ban.auth.rate` (default `100/1d`)
   per address (`crates/common/src/listener/blocked.rs`), so the server stops
   sending a refused password.

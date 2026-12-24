@@ -36,7 +36,7 @@
     };
     passwordFile = {
       type = types.string;
-      description = "Host path of a password issued for this server alone, loaded with LoadCredential=; revoking it cuts the server off.";
+      description = "Host path of a password issued for this server alone, loaded with LoadCredential=. To cut the server off, revoke it and restart Stalwart.";
     };
     tools = {
       type = types.listOf (
