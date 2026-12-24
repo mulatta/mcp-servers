@@ -416,8 +416,14 @@ pass only descriptions and error messages to the model.
 - **Whole events only.** A single occurrence of a recurring event is not changed
   (`OCCURRENCE_REFUSED`). Its `base_event_id` changes or deletes the series. A
   series in which single dates were cancelled, changed or added keeps its start,
-  its time zone and `all_day` (`EXCEPTIONS_REFUSED`), because Stalwart would leave
-  those dates at the old time.
+  its time zone and `all_day` (`EXCEPTIONS_REFUSED`), because Stalwart would
+  leave those dates at the old time. For an all-day series, only the calendar
+  file shows such a date and its participants. Every change and every deletion
+  of such a series therefore first reads the file over CalDAV with the same
+  password, and the reverse proxy has to pass `/dav/` too. The call is refused
+  with `EXCEPTIONS_REFUSED` when that fails, and with `PARTICIPANTS_REFUSED`
+  when one date has participants. When several calendars hold a file with the
+  same UID, a sign in one of them is enough.
 - **Every event has a length.** A duration of zero is refused. Stalwart leaves the
   end out of the calendar file, and other clients can then show the event until the end
   of its day.
@@ -509,7 +515,7 @@ draft may still have the keyword. After a failed `delete_old_draft`,
 | `OCCURRENCE_REFUSED` | The ID names one occurrence of a recurring event. Pass its `base_event_id` for the whole series. Nothing was changed. |
 | `ALL_DAY_REFUSED` | The event is all-day, or would become so, but its start is not midnight, its duration is missing or not whole days, or the call gives a `time_zone`. Nothing was changed. |
 | `LOCATION_REFUSED` | The event has several locations, or one with more than a name, which a new one would drop. Nothing was changed. |
-| `EXCEPTIONS_REFUSED` | Single dates of the series were cancelled, changed or added, and would not move with it. Leave `start`, `time_zone` and `all_day` out. Nothing was changed. |
+| `EXCEPTIONS_REFUSED` | Single dates of the series were cancelled, changed or added, and would not move with it, or the calendar file of an all-day series could not be read. Leave `start`, `time_zone` and `all_day` out. Nothing was changed. |
 | `CONTACT_ENTRY_REFUSED` | `replaces` equals no value of the field, or several, or the new value is already there. Read the contact again. Nothing was changed. |
 | `CONTACT_NAME_REFUSED` | The display name is not just the parts of the name, or nothing would be left of it. Pass `name` too. Nothing was changed. |
 | `CONTACT_VALUE_REPEATED` | The card also holds the value as a translation or as a second display name, or a postal label on a line of its own (`LABEL`) can belong to the address. The old value would stay there. Change it in another client. Nothing was changed. |

@@ -25,7 +25,7 @@ that the server refuses gets an error that names the broken rule.
 | --- | --- |
 | `src/server.ts`, `src/http.ts` | Serve MCP over stdio or HTTP, apply the deadline and turn errors into results |
 | `src/config.ts` | Parses the environment, including the allowed tools |
-| `src/jmap/client.ts` | Sends JMAP requests to one origin and one account, and maps method errors |
+| `src/jmap/client.ts` | Sends JMAP requests to one origin and one account, and maps method errors. Sends CalDAV requests to the same origin |
 | `src/tools/` | One definition per tool: input, effect, description and the JMAP calls it makes |
 
 The server keeps no mail, no queue and no file. Its only state is the cached
@@ -376,12 +376,15 @@ deletes the old one, and three rules follow.
 - **No write sends mail.** Every event write tells Stalwart not to send
   scheduling messages, and an event with participants is refused. A participants
   field that the server cannot read counts as participants, and so do the
-  participants of a single occurrence.
+  participants of a single occurrence. JMAP does not show those of an all-day
+  series, so before any write to it the server reads its calendar file, and
+  refuses when it cannot.
 - **A change fits the stored event.** Making an event all-day is refused when it
   would not start at midnight and last whole days. Setting the location is
   refused when the event has several, or one with more than a name. Moving a
   series to another time is refused when single dates of it were cancelled,
-  changed or added, because Stalwart leaves those dates at the old time.
+  changed or added, because Stalwart leaves those dates at the old time. For an
+  all-day series, the calendar file says so.
 - **An all-day event is a date.** The calendar file says `DTSTART;VALUE=DATE`, because
   other apps show an event with times when it holds midnight instead. A time zone
   does not belong to a date, so the results have none.

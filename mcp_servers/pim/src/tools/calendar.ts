@@ -242,6 +242,7 @@ const eventDetail = eventSummary.extend({
 const storedEvent = z.object({
   "@type": z.string(),
   id: z.string(),
+  uid: z.string().nullable().optional(),
   ...dates.shape,
   start: z.string().optional(),
   duration: z.string().optional(),

@@ -28,7 +28,11 @@ Stalwart 0.15.5. New checks:
 - a duration of zero is refused, and Stalwart lets such an event last until midnight;
 - an all-day event is a date in the calendar file, also after a change of its text,
   start or length. An event of another client that gets a time has that time there,
-  and one with a time that becomes all-day has only a date.
+  and one with a time that becomes all-day has only a date;
+- an all-day series in which a phone moved one date is not moved, and its text
+  changes without a loss. Stalwart would leave the moved date behind and bring the
+  old one back. It is not moved either when only a copy in another calendar has such a
+  date, and neither changed nor deleted when one of its dates has a guest.
 
 The zone rule was also compared with calcard 0.3.2 alone: it reads all 1671
 accepted spellings of the names that Node.js and the time zone database have. This

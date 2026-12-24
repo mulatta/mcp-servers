@@ -3386,6 +3386,129 @@ await step("what overlaps a range", async () => {
   });
   await isDated("20270608", "P1D");
   await call("pim_delete_event", { event_id });
+
+  const phone = `${marker}-leave`;
+  const component = (...lines: string[]) => [
+    "BEGIN:VEVENT",
+    `UID:${phone}`,
+    "DTSTAMP:20270101T000000Z",
+    `SUMMARY:${title}`,
+    ...lines,
+    "END:VEVENT",
+  ];
+  const series = component(
+    "DTSTART;VALUE=DATE:20270608",
+    "DTEND;VALUE=DATE:20270609",
+    "RRULE:FREQ=DAILY;COUNT=3",
+  );
+  const movedDate = component(
+    "RECURRENCE-ID;VALUE=DATE:20270609",
+    "DTSTART;VALUE=DATE:20270612",
+    "DTEND;VALUE=DATE:20270613",
+  );
+  const storeLeave = (...components: string[][]) =>
+    caldav(
+      phone,
+      [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//phone//EN",
+        ...components.flat(),
+        "END:VCALENDAR",
+        "",
+      ].join("\r\n"),
+    );
+  const stored = async () =>
+    (await between(...week)).find((event) => event.title === title)!
+      .base_event_id;
+  await storeLeave(series, movedDate);
+  const leave = await stored();
+  const file = await dates(phone);
+  for (const change of [
+    { start: "2027-06-15T00:00:00" },
+    { all_day: false, time_zone: "Asia/Seoul" },
+  ])
+    await refused("EXCEPTIONS_REFUSED", "pim_update_event", {
+      event_id: leave,
+      ...change,
+    });
+  await call("pim_update_event", { event_id: leave, description: "Rest" });
+  check((await dates(phone)) === file, "every date in the file stays");
+  check(
+    (await days(...week)) === "06-08,06-10,06-12",
+    `the moved date stays: ${await days(...week)}`,
+  );
+  await jmap("CalendarEvent/set", {
+    update: { [leave]: { start: "2027-06-15T00:00:00" } },
+  });
+  const june = ["Asia/Seoul", "06-07T00:00:00Z", "06-21T00:00:00Z"] as const;
+  check(
+    (await days(...june)) === "06-12,06-15,06-16,06-17",
+    `Stalwart 0.15 leaves a date that was moved alone behind: ${await days(...june)}`,
+  );
+  await storeLeave(movedDate, series);
+  await refused("EXCEPTIONS_REFUSED", "pim_update_event", {
+    event_id: await stored(),
+    description: "Rest",
+  });
+  const guest = component(
+    "RECURRENCE-ID;VALUE=DATE:20270609",
+    "DTSTART;VALUE=DATE:20270609",
+    "DTEND;VALUE=DATE:20270610",
+    "ORGANIZER:mailto:boss@example.com",
+    "ATTENDEE:mailto:ada@example.com",
+  );
+  for (const [first, second] of [
+    [series, guest],
+    [guest, series],
+  ] as const) {
+    await storeLeave(first, second);
+    const event_id = await stored();
+    for (const change of [{ title: "x" }, { calendar_id }])
+      await refused("PARTICIPANTS_REFUSED", "pim_update_event", {
+        event_id,
+        ...change,
+      });
+    await refused("PARTICIPANTS_REFUSED", "pim_delete_event", { event_id });
+  }
+
+  await storeLeave(series);
+  const work = `/dav/cal/${encodeURIComponent(user)}/${marker}-work/`;
+  const inWork = (method: string, path = "", body?: string) =>
+    fetch(`${stalwart}${work}${path}`, {
+      method,
+      headers: { authorization, "content-type": "text/calendar" },
+      ...(body ? { body } : {}),
+    });
+  check((await inWork("MKCALENDAR")).ok, "a second calendar");
+  const copy = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//phone//EN",
+    ...series,
+    ...movedDate,
+    "END:VCALENDAR",
+    "",
+  ].join("\r\n");
+  check((await inWork("PUT", "copy.ics", copy)).ok, "a copy with one UID");
+  const { items: calendars } = await call("pim_list_calendars");
+  const other = calendars.find(
+    (calendar: Result) => calendar.calendar_id !== calendar_id,
+  );
+  const [there] = await between(...week, { calendar_id: other.calendar_id });
+  check(there, "the copy is an event of its own");
+  for (const event_id of [there.base_event_id, await stored()])
+    await refused("EXCEPTIONS_REFUSED", "pim_update_event", {
+      event_id,
+      start: "2027-06-15T00:00:00",
+    });
+  check((await inWork("DELETE")).ok, "the second calendar removed");
+  await call("pim_update_event", {
+    event_id: await stored(),
+    start: "2027-06-09T00:00:00",
+  });
+  check((await days(...week)) === "06-09,06-10,06-11", "a series without one");
+  await caldav(phone);
 });
 
 await step("events of other clients", async () => {

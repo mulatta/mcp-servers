@@ -430,6 +430,14 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   keys of its `recurrenceOverrides` as they are. A date that was cancelled then
   comes back at the new time. The VM test shows this for `start`, the source for
   both.
+- An all-day series in which another client changed one date has that date in the
+  file as `RECURRENCE-ID;VALUE=DATE`. Stalwart leaves it out of
+  `recurrenceOverrides`, together with its participants. A new start over JMAP
+  then leaves the changed date behind and brings the old one back. When the file
+  begins with the changed date, JMAP shows that date in place of the series. The
+  VM test shows both. This server reads the file over CalDAV before it changes
+  or deletes such a series. JMAP does not say which file belongs to an event,
+  and two calendars can hold the same UID, so it reads every file with that UID.
 - An all-day event (`DTSTART;VALUE=DATE`) loses `showWithoutTime` in an expanded
   query, and its `timeZone` is the `timeZone` of the request, or `Etc/UTC`. After a
   JMAP update the stored event has no `showWithoutTime` either. Only

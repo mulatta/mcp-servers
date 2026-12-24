@@ -174,3 +174,11 @@ export function writeAsDates(
     names.map((name) => [`iCalendar/convertedProperties/${name}`, asDate]),
   );
 }
+
+export const untranslatedProperty = (component: unknown, name: string) =>
+  iCalendar
+    .safeParse(component)
+    .data?.properties?.find(([found]) => found === name);
+
+export const untranslated = (component: unknown, name: string) =>
+  untranslatedProperty(component, name)?.[3];
