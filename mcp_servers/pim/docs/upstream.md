@@ -564,6 +564,11 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   JMAP. Node.js and Stalwart can hold different versions of the time zone data (source
   only), so after a recent change of a zone the tools can take a time that Stalwart
   drops.
+- An end that comes twice can still have one meaning in the file, such as
+  `DTEND:20301103T063000Z` beside a start in New York. Any JMAP change writes it as
+  `DTEND;TZID=America/New_York:20301103T013000`, which is an hour earlier for other
+  clients and unreadable for Stalwart. `pim_update_event` refuses every change that
+  would do so. An end given as a `DURATION` stays. The VM test shows it.
 - A new start does not replace a `DTSTART` that Stalwart cannot read. The file then
   has both. The same holds for such a `DTEND`, and for one that is not later than the
   start. These lines are in `iCalendar/properties` as `dtstart` and `dtend`.

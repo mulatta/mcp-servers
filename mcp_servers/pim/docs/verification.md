@@ -6,7 +6,9 @@
 Stalwart 0.15.5. New checks:
 
 - an event whose file has a start or an end that Stalwart cannot read gets one start
-  and one end.
+  and one end;
+- no change writes an end that comes twice, and Stalwart writes one when another JMAP
+  client changes the event.
 
 Not tested: how phones show the changed events.
 

@@ -4476,6 +4476,38 @@ await step("events of other clients", async () => {
     );
     check((await listed(name)).length === 1, `${name} is found by its date`);
   }
+
+  await store("utc-end", [
+    "VEVENT",
+    "DTSTART;TZID=America/New_York:20301102T090000",
+    "DTEND:20301103T063000Z",
+  ]);
+  const utcEnd = await idOf("utc-end");
+  const endOf = async () =>
+    (await calendarFile(`${marker}-utc-end`)).find((line) =>
+      line.startsWith("DTEND"),
+    );
+  await refused("TIME_REFUSED", "pim_update_event", {
+    event_id: utcEnd,
+    description: "Bring card",
+  });
+  check((await endOf()) === "DTEND:20301103T063000Z", "the end stays");
+  await call("pim_update_event", {
+    event_id: utcEnd,
+    start: "2030-11-02T13:00:00",
+    time_zone: "Etc/UTC",
+  });
+  check((await endOf()) === "DTEND:20301103T063000Z", "the same end in UTC");
+  await jmap("CalendarEvent/set", {
+    update: {
+      [utcEnd]: { start: "2030-11-02T09:00:00", timeZone: "America/New_York" },
+    },
+  });
+  check(
+    (await endOf()) === "DTEND;TZID=America/New_York:20301103T013000",
+    "Stalwart 0.15 writes an end that comes twice",
+  );
+
   const early = "TZID=America/New_York:203003";
   await store("cancelled", [
     "VEVENT",

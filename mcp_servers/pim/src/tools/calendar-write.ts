@@ -13,10 +13,17 @@ import {
   type EventFields,
   isAllDay,
   isDate,
+  isEndInFile,
   writeAsDates,
 } from "./event-properties.ts";
 import { requireShortId } from "./ids.ts";
-import { isStorable, localDateTime, timeZone, zoneName } from "./local-time.ts";
+import {
+  isStorable,
+  keepsEnd,
+  localDateTime,
+  timeZone,
+  zoneName,
+} from "./local-time.ts";
 import { zoneNote, zoneRule } from "./person-zone.ts";
 import {
   keepsSeries,
@@ -147,7 +154,7 @@ const isOnlyName = (place: Record<string, unknown>) =>
 export const updateEvent = tool({
   name: "pim_update_event",
   effect: "change",
-  description: `Change fields of a calendar event; only the given fields change, and null clears description or location. calendar_id moves it to another calendar. An all-day event, stored or made with all_day, needs a start at T00:00:00, a duration of whole days and no time_zone (ALL_DAY_REFUSED). location is refused when the event has several, or one with more than a name (LOCATION_REFUSED). start, time_zone, all_day and recurrence are refused for a series in which single dates were cancelled, changed or added (EXCEPTIONS_REFUSED), because those dates would not move with it. ${repeating} recurrence replaces the whole rule, and the result holds the old one as replaced_recurrence_rule; null keeps only the first date. A new start, time_zone or all_day needs a recurrence in the same call (RECURRENCE_REFUSED), unless the stored rule has a count and fits. A start or an end at a local time that the clocks skip or repeat is refused (TIME_REFUSED). ${reminding} The list replaces the reminders of this kind, and [] removes them. Reminders of other kinds stay, and the result names them in other_reminders. A date that was changed alone keeps its own reminders. An event with a reminder by email keeps its times, recurrence and reminders (EMAIL_REMINDER_REFUSED), because the mail server would send that mail at the new time. ${limits}`,
+  description: `Change fields of a calendar event; only the given fields change, and null clears description or location. calendar_id moves it to another calendar. An all-day event, stored or made with all_day, needs a start at T00:00:00, a duration of whole days and no time_zone (ALL_DAY_REFUSED). location is refused when the event has several, or one with more than a name (LOCATION_REFUSED). start, time_zone, all_day and recurrence are refused for a series in which single dates were cancelled, changed or added (EXCEPTIONS_REFUSED), because those dates would not move with it. ${repeating} recurrence replaces the whole rule, and the result holds the old one as replaced_recurrence_rule; null keeps only the first date. A new start, time_zone or all_day needs a recurrence in the same call (RECURRENCE_REFUSED), unless the stored rule has a count and fits. A start or an end at a local time that the clocks skip or repeat is refused, and so is a change that would lose the end that another app stored (TIME_REFUSED). ${reminding} The list replaces the reminders of this kind, and [] removes them. Reminders of other kinds stay, and the result names them in other_reminders. A date that was changed alone keeps its own reminders. An event with a reminder by email keeps its times, recurrence and reminders (EMAIL_REMINDER_REFUSED), because the mail server would send that mail at the new time. ${limits}`,
   input: {
     event_id: id,
     calendar_id: id.optional(),
@@ -235,6 +242,19 @@ export const updateEvent = tool({
     if (
       (moves || given(input.duration) || input.recurrence) &&
       (!start || (once && !isStorable(start, times.duration, times.zone)))
+    )
+      throw new SafeError("TIME_REFUSED");
+    const namesEnd = stored.endTimeZone || isEndInFile(stored.iCalendar);
+    if (
+      start &&
+      namesEnd &&
+      !allDay &&
+      !keepsEnd(
+        start,
+        times.duration,
+        times.zone,
+        stored.endTimeZone ?? times.zone,
+      )
     )
       throw new SafeError("TIME_REFUSED");
     if (

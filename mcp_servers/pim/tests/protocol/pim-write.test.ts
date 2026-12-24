@@ -921,6 +921,61 @@ describe("calendar", () => {
     },
   );
 
+  const dtend = {
+    name: "vevent",
+    convertedProperties: { duration: { name: "dtend" } },
+  };
+  const party = {
+    start: "2030-11-02T09:00:00",
+    timeZone: "America/New_York",
+    duration: "PT17H30M",
+    iCalendar: dtend,
+  };
+  test.each<[string, object, object, boolean]>([
+    ["the title of an end that comes twice", party, { title: "Moved" }, false],
+    [
+      "the title of a length",
+      { ...party, iCalendar: {} },
+      { title: "x" },
+      true,
+    ],
+    [
+      "such an end in another time zone",
+      {
+        ...party,
+        start: "2030-11-02T13:00:00",
+        timeZone: "Etc/UTC",
+        endTimeZone: "America/New_York",
+      },
+      { title: "Moved" },
+      false,
+    ],
+    ["a duration beside it", party, { duration: "PT19H" }, true],
+    [
+      "the same end in UTC",
+      party,
+      { start: "2030-11-02T13:00:00", time_zone: "Etc/UTC" },
+      true,
+    ],
+    [
+      "a duration that leads to it",
+      { ...party, duration: "PT1H" },
+      { duration: "PT17H30M" },
+      false,
+    ],
+  ])(
+    "keeps the end that a file names: %s",
+    async (_case, fields, change, fits) => {
+      await writing({ ...stored, ...fields });
+      const error = await refusal("pim_update_event", {
+        event_id: "ev1",
+        ...change,
+      });
+      expect(error?.code).toBe(fits ? undefined : "TIME_REFUSED");
+      expect(methods().includes("CalendarEvent/set")).toBe(fits);
+    },
+  );
+
   const nightBefore = {
     start: "2030-11-02T01:30:00",
     timeZone: "America/New_York",
