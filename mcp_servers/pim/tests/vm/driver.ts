@@ -3288,7 +3288,31 @@ await step("what overlaps a range", async () => {
   for (const name of ["utc", "floating", "flight", "night", "retreat"])
     await caldav(`${marker}-${name}`);
 
-  await call("pim_delete_event", { event_id: early.event_id });
+  const { event_id: dose } = early;
+  await rejected("longer than zero", "pim_update_event", {
+    event_id: dose,
+    duration: "PT0S",
+  });
+  await jmap("CalendarEvent/set", { update: { [dose]: { duration: "PT0S" } } });
+  const doseIn = async (after: string, before: string) =>
+    (
+      await between(
+        "Asia/Seoul",
+        `06-01T${after}:00+09:00`,
+        `06-01T${before}:00+09:00`,
+      )
+    ).filter((event) => event.title === `${marker} early`).length;
+  const { list: doses } = await jmap("CalendarEvent/get", {
+    ids: [dose],
+    properties: ["utcEnd"],
+  });
+  check(
+    doses[0].utcEnd === "2027-06-01T14:59:59Z" &&
+      (await doseIn("08:10", "08:20")) === 1 &&
+      (await doseIn("15:00", "15:30")) === 0,
+    `Stalwart 0.15 lets an event without a length last until midnight: ${JSON.stringify(doses)}`,
+  );
+  await call("pim_delete_event", { event_id: dose });
   await call("pim_delete_event", { event_id });
 });
 
@@ -3518,6 +3542,15 @@ await step("events of other clients", async () => {
         event.duration === "P1D",
       `what the descriptions say of a date: ${JSON.stringify(event)}`,
     );
+
+  await store("open", ["VEVENT", "DTSTART:20300408T090000Z"]);
+  const [open] = await listed("open");
+  check(
+    open.utc_end === "2030-04-08T23:59:59Z" &&
+      (await call("pim_get_event", { event_id: open.base_event_id }))
+        .duration === null,
+    "Stalwart 0.15 shows an event without an end until the end of its day",
+  );
 
   await store("place", [
     "VEVENT",

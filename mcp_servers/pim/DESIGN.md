@@ -382,6 +382,8 @@ deletes the old one, and three rules follow.
   refused when the event has several, or one with more than a name. Moving a
   series to another time is refused when single dates of it were cancelled,
   changed or added, because Stalwart leaves those dates at the old time.
+- **Every event has a length.** Stalwart loses a duration of zero and lets the event
+  last until the end of its day, so the tools refuse it.
 - **A day belongs to the person.** The same date begins at another moment in each time
   zone. Where the person lives is a fact about the account, so the operator sets it in
   `PIM_TIME_ZONE` and an agent need not know it. The tool descriptions name the zone, and

@@ -24,7 +24,8 @@ Stalwart 0.15.5. New checks:
   that ends at its start is found at that moment only;
 - a search for words that one date of a series has finds its other dates too;
 - pages of one event hold each event of a range once, and a range of a year is
-  answered.
+  answered;
+- a duration of zero is refused, and Stalwart lets such an event last until midnight.
 
 The zone rule was also compared with calcard 0.3.2 alone: it reads all 1671
 accepted spellings of the names that Node.js and the time zone database have. This

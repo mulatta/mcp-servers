@@ -13,7 +13,10 @@ import { created, single } from "./set.ts";
 const duration = z
   .string()
   .regex(/^P(?:\d+W|(?:\d+D)?(?:T(?=\d)(?:\d+H)?(?:\d+M)?(?:\d+S)?)?)$/)
-  .refine((value) => value !== "P", "empty duration");
+  .refine(
+    (value) => /[1-9]/.test(value),
+    "a duration longer than zero, such as PT15M. The mail server loses a zero and lets the event last until midnight",
+  );
 const text = z.string().max(100_000);
 
 // All-day events float: they start at midnight wherever the reader is and

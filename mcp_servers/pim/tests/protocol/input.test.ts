@@ -144,6 +144,21 @@ test.each<[string, Record<string, unknown>, string]>([
     },
     "unknown IANA time zone",
   ],
+  ...["PT0S", "PT0H0M", "P0D"].flatMap(
+    (duration): [string, Record<string, unknown>, string][] => [
+      [
+        "pim_create_event",
+        { ...event, start: "2026-11-20T09:00:00", duration, ...seoul },
+        "longer than zero",
+      ],
+      [
+        "pim_create_event",
+        { ...event, start: day, duration, all_day: true },
+        "longer than zero",
+      ],
+      ["pim_update_event", { event_id: "ev1", duration }, "longer than zero"],
+    ],
+  ),
   [
     "pim_create_event",
     { ...event, start: "2026-11-20T09:00:00" },

@@ -418,8 +418,12 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   when the calendar file has an `EMAIL` parameter, which other clients add when
   the calendar address is not a `mailto:` URI. This server then shows `email`.
 - A stored event whose calendar file has no end, or an end equal to its start, has
-  no `duration`. `pim_update_event` counts that as no length. A search shows the
-  second one at its start only.
+  no `duration`. `pim_update_event` counts that as no length. A search shows an event
+  without an end until 23:59:59, as calcard 0.3.2 works it out, and one with an equal
+  end at its start only.
+- calcard 0.3.2 does not write a duration of zero. The file then has no end either,
+  and Stalwart ends that event at 23:59:59 too. `pim_search_events` has it at its start
+  only, because JMAP still says `PT0S`. The tools refuse such a duration.
 - An occurrence has no `recurrenceRule` or `recurrenceOverrides`. Only the stored
   event has them.
 - `CalendarEvent/set` with a new `start` or `timeZone` for a series leaves the

@@ -196,6 +196,7 @@ is the next position bound to the inputs, not a snapshot.
 - An all-day event has `all_day` true and `time_zone` null, starts at `T00:00:00` and
   lasts whole days. `utc_start` is its midnight in the given zone, and null in
   `pim_get_event`, which takes no zone.
+- An event whose calendar file has no end is found until 23:59:59.
 - `text` in `pim_search_events` matches a series as a whole. An occurrence is also
   listed when only another date of its series has the words.
 - Stalwart searches a wider range than the one asked for, and it stores tasks beside
@@ -417,6 +418,9 @@ pass only descriptions and error messages to the model.
   series in which single dates were cancelled, changed or added keeps its start,
   its time zone and `all_day` (`EXCEPTIONS_REFUSED`), because Stalwart would leave
   those dates at the old time.
+- **Every event has a length.** A duration of zero is refused. Stalwart leaves the
+  end out of the calendar file, and other clients can then show the event until the end
+  of its day.
 - **Time zones.** `time_zone` is a region and a city, such as `Asia/Seoul`, or
   `Etc/UTC`. Offsets and abbreviations are refused, because Stalwart drops them. An
   older name of the same zone can come back, such as `Asia/Calcutta` for
