@@ -119,6 +119,62 @@ test("history preserves shorts, duplicates, date groups and mixed video order", 
   expect(result.items[0]).toEqual(result.items[1]);
 });
 
+test("history reads shorts sent as video lockups and refuses unknown lockups", () => {
+  const lockup = (contentType: string) => ({
+    lockupViewModel: {
+      contentId: "s0000000002",
+      contentType,
+      contentImage: {
+        thumbnailViewModel: {
+          overlays: [
+            {
+              thumbnailBottomOverlayViewModel: {
+                badges: [{ thumbnailBadgeViewModel: { text: "Shorts" } }],
+              },
+            },
+          ],
+        },
+      },
+      metadata: {
+        lockupMetadataViewModel: {
+          title: { content: "Fixture short" },
+          metadata: {
+            contentMetadataViewModel: {
+              metadataRows: [
+                {
+                  metadataParts: [
+                    { text: { content: "Fixture channel" } },
+                    { text: { content: "1K views" } },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+  });
+  const result = normalize(
+    page([lockup("LOCKUP_CONTENT_TYPE_SHORT"), video]),
+    "history",
+  );
+  expect(result.items).toHaveLength(2);
+  expect(result.items[0]).toEqual({
+    video_id: "s0000000002",
+    title: "Fixture short",
+    url: "https://www.youtube.com/watch?v=s0000000002",
+    channel_name: "Fixture channel",
+    availability: "available",
+    watched_percent: null,
+    duration_seconds: null,
+    watched_at: null,
+    group_label: "Today",
+  });
+  expect(() =>
+    normalize(page([lockup("LOCKUP_CONTENT_TYPE_UNKNOWN")]), "history"),
+  ).toThrow(expect.objectContaining({ code: "UPSTREAM_CHANGED" }));
+});
+
 test("ambiguous continuation bundles and unknown shelf entries still fail closed", () => {
   expect(() =>
     normalize(
