@@ -36,7 +36,6 @@ describe("calendars", () => {
             description: null,
             color: "#3366ff",
             isDefault: true,
-            isVisible: true,
             sortOrder: 0,
           },
         ],
@@ -102,20 +101,6 @@ describe("calendars", () => {
       expandRecurrences: true,
       sort: [{ property: "start", isAscending: true }],
     });
-  });
-
-  test("pim_search_events refuses ranges over a year or backwards", async () => {
-    for (const range of [
-      { after: "2026-01-01T00:00:00Z", before: "2027-01-01T00:00:01Z" },
-      { after: "2026-02-01T00:00:00Z", before: "2026-01-01T00:00:00Z" },
-    ]) {
-      const result = await env.client.callTool({
-        name: "pim_search_events",
-        arguments: range,
-      });
-      expect(result.isError).toBe(true);
-    }
-    expect(env.stalwart.jmapRequests).toHaveLength(0);
   });
 
   test("pim_search_events leaves tasks out and still pages past them", async () => {

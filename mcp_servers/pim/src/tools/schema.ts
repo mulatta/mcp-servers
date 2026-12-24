@@ -14,6 +14,13 @@ export function expect<T extends z.ZodType>(
   return parsed.data;
 }
 
+export const changesSomething = (target?: string) => (input: object) =>
+  Object.entries(input).some(
+    ([key, value]) => key !== target && value !== undefined,
+  )
+    ? undefined
+    : "Give at least one field to change";
+
 /** RFC 3339 date-time with any offset, sent as a JMAP UTCDate. */
 export const utcDate = z.iso
   .datetime({ offset: true })
@@ -21,14 +28,15 @@ export const utcDate = z.iso
 
 /** The `list` of a /get answer; entries are parsed by the caller. */
 export const getList = z.object({
-  list: z.array(z.unknown()),
+  list: z.array(z.looseObject({ id: z.string() })),
   notFound: z.array(z.string()).nullable().optional(),
 });
 
+export const stateList = getList.extend({ state: z.string() });
+
 /** Entry of a /get list with the given ID, or undefined. */
-export function entry(list: unknown[], wanted: string): unknown {
-  return list.find((item) => (item as { id?: unknown }).id === wanted);
-}
+export const entry = <T extends { id: string }>(list: T[], wanted: string) =>
+  list.find((item) => item.id === wanted);
 
 /** Keys of a JMAP boolean map whose value is true, such as mailboxIds. */
 export const trueKeys = (map: Record<string, boolean> | null | undefined) =>

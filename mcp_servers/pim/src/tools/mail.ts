@@ -2,7 +2,15 @@ import { z } from "zod";
 import { SafeError } from "../errors.ts";
 import { decodeCursor, nextCursor } from "./cursor.ts";
 import { tool } from "./define.ts";
-import { expect, getList, id, queryPage, trueKeys, utcDate } from "./schema.ts";
+import {
+  entry,
+  expect,
+  getList,
+  id,
+  queryPage,
+  trueKeys,
+  utcDate,
+} from "./schema.ts";
 import { htmlToText } from "./text.ts";
 
 /** Bulwark stores its tags as the keyword `$label:<id>`. */
@@ -85,6 +93,12 @@ export function summarize(value: unknown) {
   };
 }
 
+const summaries = (list: z.infer<typeof getList>["list"], ids: string[]) =>
+  ids.flatMap((emailId) => {
+    const found = entry(list, emailId);
+    return found ? [summarize(found)] : [];
+  });
+
 const searchInput = {
   mailbox_id: id.optional(),
   text: z.string().min(1).max(500).optional(),
@@ -96,7 +110,6 @@ const searchInput = {
   tag: tagId.optional(),
   unread: z.boolean().optional(),
   flagged: z.boolean().optional(),
-  has_attachment: z.boolean().optional(),
   limit: z.number().int().min(1).max(100).default(25),
   cursor: z.string().min(1).max(512).optional(),
 };
@@ -123,8 +136,6 @@ function filterOf(input: SearchInput) {
     conditions.push({
       [input.flagged ? "hasKeyword" : "notKeyword"]: systemFlags.flagged,
     });
-  if (input.has_attachment !== undefined)
-    conditions.push({ hasAttachment: input.has_attachment });
   // Stalwart rejects `filter: null`; no conditions means no filter at all.
   return conditions.length ? { filter: { operator: "AND", conditions } } : {};
 }
@@ -133,7 +144,7 @@ export const searchEmails = tool({
   name: "pim_search_emails",
   effect: "read",
   description:
-    "Search emails, newest first. All given filters must match: mailbox_id, text (anywhere), from, to, subject, after/before (received, ISO 8601), tag (a Bulwark tag ID), unread, flagged, has_attachment. Returns summaries with flags, tags and other keywords; read one with pim_get_email. Pass next_cursor with the same filters and limit for the next page; positions shift if mail arrives meanwhile.",
+    "Search emails, newest first. All given filters must match: mailbox_id, text (anywhere), from, to, subject, after/before (received, ISO 8601), tag (a Bulwark tag ID), unread, flagged. Returns summaries with flags, tags and other keywords; read one with pim_get_email. Pass next_cursor with the same filters and limit for the next page; positions shift if mail arrives meanwhile.",
   input: searchInput,
   async run(input, { jmap, signal }) {
     const position = decodeCursor("pim_search_emails", input);
@@ -162,15 +173,8 @@ export const searchEmails = tool({
     );
     const page = expect(queryPage, query);
     const { list } = expect(getList, get);
-    const byId = new Map(
-      list.map((entry) => [(entry as { id?: unknown }).id, entry]),
-    );
-    // Mail deleted between the query and the get is simply absent.
-    const items = page.ids.flatMap((emailId) =>
-      byId.has(emailId) ? [summarize(byId.get(emailId))] : [],
-    );
     return {
-      items,
+      items: summaries(list, page.ids),
       total: page.total ?? null,
       next_cursor: nextCursor(
         "pim_search_emails",
@@ -244,9 +248,7 @@ export const getEmail = tool({
       signal,
     );
     const { list } = expect(getList, result);
-    const value = list.find(
-      (entry) => (entry as { id?: unknown }).id === input.email_id,
-    );
+    const value = entry(list, input.email_id);
     if (!value) throw new SafeError("NOT_FOUND");
     const email = expect(fullEmail, value);
     const parts = email.textBody.filter(
@@ -275,11 +277,11 @@ export const getEmail = tool({
           (part) => email.bodyValues[part.partId!]!.isTruncated,
         ),
       },
-      attachments: email.attachments.map((entry) => ({
-        blob_id: entry.blobId,
-        name: entry.name,
-        type: entry.type,
-        size: entry.size,
+      attachments: email.attachments.map(({ blobId, name, type, size }) => ({
+        blob_id: blobId,
+        name,
+        type,
+        size,
       })),
     };
   },
@@ -314,21 +316,11 @@ export const getThread = tool({
       ],
       signal,
     );
-    const found = expect(threadList, thread).list.find(
-      (entry) => entry.id === input.thread_id,
-    );
+    const found = entry(expect(threadList, thread).list, input.thread_id);
     if (!found) throw new SafeError("NOT_FOUND");
-    const byId = new Map(
-      expect(getList, get).list.map((entry) => [
-        (entry as { id?: unknown }).id,
-        entry,
-      ]),
-    );
     return {
       thread_id: found.id,
-      items: found.emailIds.flatMap((emailId) =>
-        byId.has(emailId) ? [summarize(byId.get(emailId))] : [],
-      ),
+      items: summaries(expect(getList, get).list, found.emailIds),
     };
   },
 });

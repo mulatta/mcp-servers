@@ -57,10 +57,12 @@ export const setEmailFlags = tool({
     remove_tags: tags,
   },
   check: (input) =>
-    input.seen !== undefined ||
-    input.flagged !== undefined ||
-    input.add_tags !== undefined ||
-    input.remove_tags !== undefined,
+    input.seen === undefined &&
+    input.flagged === undefined &&
+    !input.add_tags &&
+    !input.remove_tags
+      ? "Give seen, flagged, add_tags or remove_tags"
+      : undefined,
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
     const patch: Record<string, true | null> = {};
@@ -196,7 +198,10 @@ export const updateMailbox = tool({
     name: mailboxName.optional(),
     parent_id: id.nullable().optional(),
   },
-  check: (input) => input.name !== undefined || input.parent_id !== undefined,
+  check: (input) =>
+    input.name === undefined && input.parent_id === undefined
+      ? "Give name or parent_id"
+      : undefined,
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
     const patch: Record<string, unknown> = {};
@@ -260,7 +265,6 @@ export const trashEmails = tool({
 });
 
 const placed = z.object({
-  id: z.string(),
   mailboxIds: z.record(z.string(), z.boolean()),
 });
 

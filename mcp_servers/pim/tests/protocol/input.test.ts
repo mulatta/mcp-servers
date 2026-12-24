@@ -1,0 +1,77 @@
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { connected, type Connected } from "../fixtures/client.ts";
+import { tools } from "../../src/tools/index.ts";
+
+let env: Connected;
+beforeEach(async () => {
+  env = await connected({ tools: tools.map((tool) => tool.name) });
+});
+afterEach(() => env.stop());
+
+const to = [{ email: "a@example.test" }];
+const event = { calendar_id: "c1", title: "x", duration: "PT1H" };
+const day = "2026-11-20T00:00:00";
+
+test.each<[string, Record<string, unknown>, string]>([
+  ["pim_set_email_flags", { email_ids: ["e1"] }, "Give seen, flagged, "],
+  ["pim_update_mailbox", { mailbox_id: "m1" }, "Give name or parent_id"],
+  ["pim_create_draft", { to, text_body: "x" }, "Give subject or reply_to_"],
+  ["pim_update_draft", { email_id: "d1", to, text_body: "x" }, "Give subject"],
+  ["pim_send_email", { to, text_body: "x" }, "Give subject or reply_to_"],
+  ["pim_set_vacation", {}, "Give at least one field"],
+  [
+    "pim_search_events",
+    { after: "2026-02-01T00:00:00Z", before: "2026-01-01T00:00:00Z" },
+    "before must be later than after",
+  ],
+  [
+    "pim_search_events",
+    { after: "2026-01-01T00:00:00Z", before: "2027-01-01T00:00:01Z" },
+    "at most 365 days",
+  ],
+  [
+    "pim_create_event",
+    { ...event, start: "2026-11-20T09:00:00" },
+    "Give time_zone",
+  ],
+  [
+    "pim_create_event",
+    { ...event, start: day, all_day: true },
+    "duration of whole days",
+  ],
+  [
+    "pim_create_event",
+    { ...event, start: "2026-11-20T09:00:00", duration: "P1D", all_day: true },
+    "start at T00:00:00",
+  ],
+  [
+    "pim_create_event",
+    {
+      ...event,
+      start: day,
+      duration: "P1D",
+      all_day: true,
+      time_zone: "Asia/Seoul",
+    },
+    "Leave time_zone out",
+  ],
+  ["pim_update_event", { event_id: "ev1" }, "Give at least one field"],
+  [
+    "pim_update_event",
+    { event_id: "ev1", all_day: true, duration: "PT1H" },
+    "duration of whole days",
+  ],
+  [
+    "pim_update_event",
+    { event_id: "ev1", all_day: true, time_zone: "Asia/Seoul" },
+    "Leave time_zone out",
+  ],
+  ["pim_create_contact", { address_book_id: "b1" }, "Give name, given_name or"],
+  ["pim_update_contact", { contact_id: "k1" }, "Give at least one field"],
+  ["pim_search_emails", { has_attachment: true }, "has_attachment"],
+])("%s with %j says what is wrong", async (name, args, rule) => {
+  const result = await env.client.callTool({ name, arguments: args });
+  expect(result.isError).toBe(true);
+  expect((result.content as { text: string }[])[0]!.text).toContain(rule);
+  expect(env.stalwart.jmapRequests).toHaveLength(0);
+});

@@ -18,7 +18,6 @@ several and never the owner of the data.
 The agent sees only tool descriptions, results and error messages. Anything it
 must know to call a tool safely is therefore in one of those three. An input
 that the server refuses gets an error that names the broken rule.
-**Not built yet.**
 
 ## Shape
 
@@ -228,9 +227,9 @@ Stalwart has no JMAP interface for tasks. A task is a calendar entry of type
   JMAP filter, because a wrong one fails in ways that an agent cannot correct.
   Some combinations also give different results on different search stores.
 - A filter that gives wrong answers is not offered. Stalwart 0.15 does not count
-  a PDF or an image as an attachment in searches, so the `has_attachment` input
-  goes away until the server runs a version that does. The result field of the
-  same name is right and stays. **Not built yet.**
+  a PDF or an image as an attachment in searches, so there is no
+  `has_attachment` input until the server runs a version that does. The result
+  field of the same name is right.
 
 ### Spam
 
@@ -261,7 +260,7 @@ belief about the server, so knowledge of Stalwart has one direction:
 1. [docs/upstream.md](docs/upstream.md) records each departure, with the version that has
    it and the version that fixes it.
 1. The fake server in the protocol tests answers with shapes that the VM test
-   has seen, never with shapes taken from a specification. **Not built yet.**
+   has seen, never with shapes taken from a specification.
 
 Names of event properties are one list, copied from the parser that the deployed
 version uses. Requests and answers both use that list.

@@ -26,48 +26,22 @@ export const accountId = "a1";
 export const username = "tester";
 export const password = "app-password-synthetic";
 
-export function session(origin: string) {
-  const capabilities = {
-    "urn:ietf:params:jmap:core": {
-      maxSizeUpload: 50_000_000,
-      maxConcurrentUpload: 4,
-      maxSizeRequest: 10_000_000,
-      maxConcurrentRequests: 4,
-      maxCallsInRequest: 16,
-      maxObjectsInGet: 500,
-      maxObjectsInSet: 500,
-      collationAlgorithms: ["i;ascii-numeric", "i;ascii-casemap"],
-    },
-    "urn:ietf:params:jmap:mail": {},
-    "urn:ietf:params:jmap:submission": {},
-    "urn:ietf:params:jmap:vacationresponse": {},
-    "urn:ietf:params:jmap:sieve": {},
-    "urn:ietf:params:jmap:calendars": {},
-    "urn:ietf:params:jmap:contacts": {},
-  };
-  return {
-    capabilities,
-    accounts: {
-      [accountId]: {
-        name: username,
-        isPersonal: true,
-        isReadOnly: false,
-        accountCapabilities: Object.fromEntries(
-          Object.keys(capabilities).map((key) => [key, {}]),
-        ),
-      },
-    },
-    primaryAccounts: Object.fromEntries(
-      Object.keys(capabilities).map((key) => [key, accountId]),
-    ),
-    username,
-    apiUrl: `${origin}/jmap/`,
-    downloadUrl: `${origin}/jmap/download/{accountId}/{blobId}/{name}?accept={type}`,
-    uploadUrl: `${origin}/jmap/upload/{accountId}/`,
-    eventSourceUrl: `${origin}/jmap/eventsource/?types={types}&closeafter={closeafter}&ping={ping}`,
-    state: "s1",
-  };
-}
+export const session = (origin: string) => ({
+  primaryAccounts: Object.fromEntries(
+    [
+      "mail",
+      "submission",
+      "vacationresponse",
+      "contacts",
+      "calendars",
+      "sieve",
+      "blob",
+    ].map((name) => [`urn:ietf:params:jmap:${name}`, accountId]),
+  ),
+  username,
+  apiUrl: `${origin}/jmap/`,
+  state: "s1",
+});
 
 export async function startStalwart(): Promise<FakeStalwart> {
   const fake: Omit<FakeStalwart, "origin" | "stop"> = {

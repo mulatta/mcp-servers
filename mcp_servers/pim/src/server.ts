@@ -29,13 +29,17 @@ export function createServer(jmap: Jmap, options: ServerOptions) {
   );
   for (const definition of options.tools) {
     const write = definition.effect !== "read";
+    const { check } = definition;
     const schema = z.strictObject(definition.input);
     server.registerTool(
       definition.name,
       {
         description: definition.description,
-        inputSchema: definition.check
-          ? schema.refine(definition.check)
+        inputSchema: check
+          ? schema.superRefine((input, context) => {
+              const message = check(input);
+              if (message) context.addIssue({ code: "custom", message });
+            })
           : schema,
         annotations: {
           readOnlyHint: !write,

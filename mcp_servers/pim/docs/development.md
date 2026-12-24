@@ -21,7 +21,8 @@ the updated `package-lock.json`, which the Nix build reads too. Packaging lives 
 
 `npm test` runs `tests/protocol` against a fake Stalwart
 (`tests/fixtures/stalwart.ts`) that implements Basic authentication, the JMAP
-session and the JMAP API with Stalwart 0.15's answer shapes. They cover
+session and the JMAP API. Its answers use shapes that the VM test has seen, so
+look at a real answer before you add one. The tests cover
 configuration, the JMAP client's error rules (including that a refused
 password is not sent again), every tool's requests and answers, the allowed
 tools, and the stdio and HTTP processes with their diagnostics. Every value in
@@ -50,7 +51,9 @@ in, and the flakelet artifact with every tool allowed by name. It:
    client: it stores calendar entries over CalDAV, which are recurring events,
    events with participants and a task, and it stores drafts through JMAP, with
    another sender, an attachment, an HTML part and headers that
-   `pim_update_draft` would lose;
+   `pim_update_draft` would lose. It also checks that Stalwart 0.15 does not find
+   a PDF by `hasAttachment`. When an upgrade makes that check fail, the server can
+   use the filter;
 1. checks that the second account received the mail;
 1. purges the second account and checks that Stalwart deletes mail that is in
    Trash or Junk, also when it is in the Inbox too;

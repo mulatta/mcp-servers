@@ -130,8 +130,9 @@ is the next position bound to the inputs, not a snapshot.
 
 - Email summaries carry `flags` (`seen`, `flagged`, `answered`, `draft`),
   `tags` and other `keywords`. `pim_search_emails` filters by `mailbox_id`,
-  `text`, `from`, `to`, `subject`, `after`, `before`, `tag`, `unread`, `flagged`
-  and `has_attachment`.
+  `text`, `from`, `to`, `subject`, `after`, `before`, `tag`, `unread` and
+  `flagged`. The result field `has_attachment` is not a filter, because Stalwart
+  0.15 does not find a PDF by it.
 - **Tags** are Bulwark webmail labels, stored as the keyword `$label:<id>`. Only
   the ID is shown; tag names and colours live in Bulwark's own settings.
 - `pim_get_email` returns the text body cut at `max_body_bytes` (default 20000).
@@ -277,7 +278,9 @@ pass only descriptions and error messages to the model.
 Failures return `isError: true` with a text block holding JSON
 `{ "code", "message" }`. Raw upstream errors are never returned, except the SMTP
 reply for a refused recipient. Requests running past 30 seconds return `TIMEOUT`
-(writes: `WRITE_OUTCOME_UNKNOWN` once sent).
+(writes: `WRITE_OUTCOME_UNKNOWN` once sent). An input that breaks a rule of the
+tool is refused before anything is sent, with a plain text that names the rule
+instead of the JSON.
 
 The sending tools and `pim_update_draft` add `details` when they know how far
 the call came: `applied` lists the steps that applied, `stopped_at` names the

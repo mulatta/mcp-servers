@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { tool } from "./define.ts";
-import { id } from "./schema.ts";
+import { changesSomething, id } from "./schema.ts";
 import { created, single } from "./set.ts";
 
 const fields = {
@@ -77,7 +77,8 @@ export const createContact = tool({
     organization: fields.organization.optional(),
     note: fields.note.optional(),
   },
-  check: hasName,
+  check: (input) =>
+    hasName(input) ? undefined : "Give name, given_name or surname",
   async run(input, { jmap, signal, attempt }) {
     const uid = `urn:uuid:${crypto.randomUUID()}`;
     const card = Object.fromEntries(
@@ -120,10 +121,7 @@ export const updateContact = tool({
     organization: fields.organization.nullable().optional(),
     note: fields.note.nullable().optional(),
   },
-  check: (input) =>
-    Object.entries(input).some(
-      ([key, value]) => key !== "contact_id" && value !== undefined,
-    ),
+  check: changesSomething("contact_id"),
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
     const patch: Record<string, unknown> = {};

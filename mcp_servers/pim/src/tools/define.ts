@@ -15,8 +15,7 @@ export interface Tool<Shape extends z.ZodRawShape = z.ZodRawShape> {
   effect: Effect;
   description: string;
   input: Shape;
-  /** Cross-field rule the schema alone cannot express. */
-  check?: (input: z.infer<z.ZodObject<Shape>>) => boolean;
+  check?: (input: z.infer<z.ZodObject<Shape>>) => string | undefined;
   idempotent?: boolean;
   run: (
     input: z.infer<z.ZodObject<Shape>>,
