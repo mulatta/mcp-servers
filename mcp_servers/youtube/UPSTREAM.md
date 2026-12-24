@@ -65,6 +65,20 @@ YouTube.js changes these files; until then no write goes through a
   differ, so a selected tab with other params reads as no uploads. A made-up
   `UC` ID answered HTTP 200 with an `ERROR` alert "This channel does not
   exist." and no contents.
+- The Videos tab carries its sort orders in
+  `richGridRenderer.header.chipBarViewModel`, labelled `Latest`, `Popular` and
+  `Oldest`. They come in two forms. Either each order is a chip whose
+  `tapCommand` holds a continuation, or the first chip has a `showSheetCommand`
+  whose `listItemViewModel` items hold the continuations in `onTap`. The second
+  form was seen beside `Members only` and `Public` chips. Some channels with few
+  uploads show no menu. A token exists only on the page, so `popular` and
+  `oldest` browse the tab first and then the token. The answer is two
+  `reloadContinuationItemsCommand` actions. The one with the slot
+  `RELOAD_CONTINUATION_SLOT_HEADER` holds the menu, and the other holds the
+  videos. Later pages use `appendContinuationItemsAction`.
+- Sort menus of playlists and Watch Later change the stored order through
+  `playlistEditEndpoint`. No read follows them. A channel sort takes only a
+  browse continuation from the menu, and reads are granted only `browse`.
 - Channel search browses the `UC` channel ID with the params
   `EgZzZWFyY2jyBgQKAloA` and a `query`. The selected tab is an
   `expandableTabRenderer`. A channel without a search tab selects an ordinary

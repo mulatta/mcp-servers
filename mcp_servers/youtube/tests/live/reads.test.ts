@@ -120,6 +120,33 @@ describe.skipIf(!reads)("live reads", () => {
   );
 
   test(
+    "a channel sort gives the oldest and the most popular uploads",
+    async () => {
+      const read = (args: Record<string, unknown>) =>
+        live.ok("youtube_get_channel_videos", {
+          channel_id: publicChannels[0],
+          limit: 30,
+          ...args,
+        });
+      const latest = new Set(ids(items(await read({}))));
+      const oldest = ids(items(await read({ sort: "oldest" })));
+      expect(oldest.length > 0).toBe(true);
+      expect(oldest.some((id) => latest.has(id))).toBe(false);
+      const first = await read({ sort: "popular" });
+      expect(items(first).length > 0).toBe(true);
+      expect(first.has_more).toBe(true);
+      const second = await read({
+        sort: "popular",
+        cursor: first.next_cursor,
+      });
+      expect(items(second).length > 0).toBe(true);
+      const seen = new Set(ids(items(first)));
+      expect(ids(items(second)).some((id) => seen.has(id))).toBe(false);
+    },
+    timeout,
+  );
+
+  test(
     "a filtered read equals the same filter over an unfiltered read",
     async () => {
       const tool = "youtube_get_watch_later";

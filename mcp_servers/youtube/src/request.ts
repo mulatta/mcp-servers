@@ -9,6 +9,7 @@ import {
 import type { ReadToolName, ToolName } from "./tools.ts";
 import {
   channelId,
+  channelSort,
   playlistId,
   queryText,
   type Source,
@@ -101,15 +102,21 @@ export const readTools = {
   ),
   youtube_get_channel_videos: list(
     "youtube_get_channel_videos",
-    z.strictObject({
-      ...paging,
-      channel_id: channelId,
-      query: queryText.optional(),
-    }),
-    ({ channel_id, query }) => ({
+    z
+      .strictObject({
+        ...paging,
+        channel_id: channelId,
+        sort: channelSort.optional(),
+        query: queryText.optional(),
+      })
+      .refine(
+        ({ sort, query }) => sort === undefined || query === undefined,
+        "Give sort or query, not both: a channel search has its own order.",
+      ),
+    ({ channel_id, sort, query }) => ({
       source:
         query === undefined
-          ? { kind: "channel_videos", channel_id }
+          ? { kind: "channel_videos", channel_id, sort: sort ?? "latest" }
           : { kind: "channel_search", channel_id, query },
     }),
   ),

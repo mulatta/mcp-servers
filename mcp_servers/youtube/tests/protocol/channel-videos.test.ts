@@ -16,6 +16,80 @@ import { readTools, type ReadRequest } from "../../src/request.ts";
 
 const channel = "UCfixture000000000000001";
 
+const browseCommand = (token: string) => ({
+  innertubeCommand: {
+    continuationCommand: { token, request: "CONTINUATION_REQUEST_TYPE_BROWSE" },
+  },
+});
+const chip = (text: string, tapCommand: unknown) => ({
+  chipViewModel: { text, tapCommand },
+});
+const sheet = (...options: [string, unknown][]) => ({
+  innertubeCommand: {
+    showSheetCommand: {
+      panelLoadingStrategy: {
+        inlineContent: {
+          sheetViewModel: {
+            content: {
+              listViewModel: {
+                listItems: options.map(([content, onTap]) => ({
+                  listItemViewModel: {
+                    title: { content },
+                    rendererContext: { commandContext: { onTap } },
+                  },
+                })),
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+});
+const chips = (popular: unknown, oldest: unknown) => [
+  chip("Latest", browseCommand("latest")),
+  chip("Popular", popular),
+  chip("Oldest", oldest),
+];
+const sheetChips = (popular: unknown, oldest: unknown) => [
+  chip(
+    "Latest",
+    sheet(
+      ["Latest", browseCommand("latest")],
+      ["Popular", popular],
+      ["Oldest", oldest],
+    ),
+  ),
+  chip("Members only", browseCommand("members")),
+  chip("Public", browseCommand("public")),
+];
+const menus = { chips, "a sheet": sheetChips };
+const videosPage = (
+  chips: unknown[],
+  contents: unknown[] = channelVideos.contents.twoColumnBrowseResultsRenderer
+    .tabs[1]!.tabRenderer.content!.richGridRenderer.contents,
+) => ({
+  contents: {
+    twoColumnBrowseResultsRenderer: {
+      tabs: [
+        { tabRenderer: { title: "Home", selected: false } },
+        {
+          tabRenderer: {
+            selected: true,
+            endpoint: { browseEndpoint: { params: "EgZ2aWRlb3PyBgQKAjoA" } },
+            content: {
+              richGridRenderer: {
+                header: { chipBarViewModel: { chips } },
+                contents,
+              },
+            },
+          },
+        },
+      ],
+    },
+  },
+});
+
 test("channel uploads normalize renderers and lockups with publish labels", () => {
   const page = normalize(channelVideos, "channel_videos");
   expect(page.items).toEqual([
@@ -44,7 +118,7 @@ test("channel uploads normalize renderers and lockups with publish labels", () =
   expect(page.continuation).toBe("fixture-next");
 });
 
-test("channel uploads browse the channel's Videos tab", async () => {
+test("latest or no sort is one browse of the channel's Videos tab", async () => {
   const bodies: Record<string, unknown>[] = [];
   const server = await serve({
     hostname: "127.0.0.1",
@@ -55,7 +129,7 @@ test("channel uploads browse the channel's Videos tab", async () => {
       return Response.json(
         body.browseId === "SPaccount_advanced"
           ? accountPage("UCaaaaaaaaaaaaaaaaaaaaaa")
-          : channelVideos,
+          : videosPage(chips("a", "b")),
       );
     },
   });
@@ -66,15 +140,21 @@ test("channel uploads browse the channel's Videos tab", async () => {
       signal,
       (req) => fetch(new Request(`http://127.0.0.1:${server.port}/`, req)),
     );
-    await session.value.page(
-      readTools.youtube_get_channel_videos.parse({ channel_id: channel })
-        .source,
-      signal,
-    );
-    expect(bodies.at(-1)).toMatchObject({
+    bodies.length = 0;
+    for (const sort of [undefined, "latest"])
+      await session.value.page(
+        readTools.youtube_get_channel_videos.parse({
+          channel_id: channel,
+          sort,
+        }).source,
+        signal,
+      );
+    const body = {
+      context: expect.anything(),
       browseId: channel,
       params: "EgZ2aWRlb3PyBgQKAjoA",
-    });
+    };
+    expect(bodies).toEqual([body, body]);
   } finally {
     server.stop();
   }
@@ -83,8 +163,9 @@ test("channel uploads browse the channel's Videos tab", async () => {
 async function connect(
   onChannelSearch: (body: Record<string, unknown>) => unknown = () =>
     channelSearch,
+  channelPage?: unknown,
 ) {
-  const f = await libraryServer({ onChannelSearch });
+  const f = await libraryServer({ onChannelSearch, channelPage });
   const diagnostics = captureDiagnostics();
   const calls: ReadRequest[] = [];
   const pager = new Paginator(f.sessions);
@@ -104,6 +185,7 @@ async function connect(
     calls,
     client,
     diagnostics,
+    paths: f.paths,
     search: (args: Record<string, unknown>) =>
       client.callTool({
         name: "youtube_get_channel_videos",
@@ -513,4 +595,256 @@ test("debug logs never hold the channel query", async () => {
       .map((record) => record.outcome),
   ).toEqual(["ok", "error"]);
   expect(JSON.stringify(records)).not.toContain("private");
+});
+
+const video = (videoId: string) => ({
+  richItemRenderer: {
+    content: {
+      videoRenderer: {
+        videoId,
+        publishedTimeText: { simpleText: "9 years ago" },
+      },
+    },
+  },
+});
+const more = (token: string) => ({
+  continuationItemRenderer: {
+    continuationEndpoint: browseCommand(token).innertubeCommand,
+  },
+});
+const reload = (part: "HEADER" | "BODY", ...continuationItems: unknown[]) => ({
+  reloadContinuationItemsCommand: {
+    slot: `RELOAD_CONTINUATION_SLOT_${part}`,
+    continuationItems,
+  },
+});
+const append = (...continuationItems: unknown[]) => ({
+  appendContinuationItemsAction: { continuationItems },
+});
+const answer = (...actions: unknown[]) => ({
+  onResponseReceivedActions: actions,
+});
+const menuSlot = reload("HEADER", { chipBarViewModel: { chips: [] } });
+const code = (result: unknown) =>
+  /[A-Z]+_[A-Z_]+/.exec(JSON.stringify(result))?.[0];
+
+for (const [form, menu] of Object.entries(menus))
+  test(`popular and oldest follow the menu shown as ${form}`, async () => {
+    const answers: Record<string, unknown> = {
+      popular: answer(
+        menuSlot,
+        reload("BODY", video("v0000000031"), more("popular-2")),
+      ),
+      "popular-2": answer(append(video("v0000000032"))),
+      oldest: answer(menuSlot, reload("BODY", video("v0000000041"))),
+    };
+    const bodies: unknown[] = [];
+    const c = await connect(
+      (body) => {
+        bodies.push(body);
+        return answers[String(body.continuation)];
+      },
+      videosPage(menu(browseCommand("popular"), browseCommand("oldest"))),
+    );
+    try {
+      const popular = resultSchema.parse(
+        (await c.search({ sort: "popular", limit: 1 })).structuredContent,
+      );
+      expect(popular.items).toEqual([
+        {
+          video_id: "v0000000031",
+          title: null,
+          url: "https://www.youtube.com/watch?v=v0000000031",
+          channel_name: null,
+          availability: "available",
+          watched_percent: null,
+          duration_seconds: null,
+          published_text: "9 years ago",
+        },
+      ]);
+      const cursor = popular.next_cursor;
+      for (const changed of [{}, { sort: "oldest" }, { query: "words" }])
+        expect(code(await c.search({ ...changed, limit: 1, cursor }))).toBe(
+          "CURSOR_INVALID",
+        );
+      const rest = await c.search({ sort: "popular", limit: 1, cursor });
+      expect(rest.structuredContent).toMatchObject({
+        items: [{ video_id: "v0000000032" }],
+        has_more: false,
+      });
+      const oldest = await c.search({ sort: "oldest" });
+      expect(oldest.structuredContent).toMatchObject({
+        items: [{ video_id: "v0000000041" }],
+        has_more: false,
+      });
+      expect(bodies).toEqual(
+        ["popular", "popular-2", "oldest"].map((continuation) => ({
+          context: expect.anything(),
+          continuation,
+        })),
+      );
+    } finally {
+      await c.close();
+    }
+  });
+
+test("a sort the channel's menu does not offer is SORT_UNAVAILABLE", async () => {
+  for (const page of [
+    channelVideos,
+    videosPage([chip("Latest", browseCommand("latest"))]),
+    videosPage([
+      chip("Latest", sheet(["Latest", browseCommand("latest")])),
+      chip("Popular videos", browseCommand("other")),
+    ]),
+  ]) {
+    const c = await connect(undefined, page);
+    try {
+      expect(code(await c.search({ sort: "popular" }))).toBe(
+        "SORT_UNAVAILABLE",
+      );
+      const latest = await c.search({ sort: "latest", limit: 2 });
+      expect(latest.structuredContent).toMatchObject({
+        items: [{ video_id: "v0000000011" }, { video_id: "v0000000012" }],
+      });
+    } finally {
+      await c.close();
+    }
+  }
+});
+
+test("a channel without uploads is empty in every order", async () => {
+  for (const menu of [[], chips(browseCommand("a"), browseCommand("b"))]) {
+    const c = await connect(undefined, videosPage(menu, []));
+    try {
+      for (const sort of ["latest", "popular", "oldest"])
+        expect((await c.search({ sort })).structuredContent).toMatchObject({
+          items: [],
+          has_more: false,
+        });
+    } finally {
+      await c.close();
+    }
+  }
+});
+
+test("a first page without videos is sorted when more pages follow", async () => {
+  const c = await connect(
+    () => answer(menuSlot, reload("BODY", video("v0000000031"))),
+    videosPage(chips(browseCommand("a"), browseCommand("b")), [more("next")]),
+  );
+  try {
+    expect(
+      (await c.search({ sort: "popular" })).structuredContent,
+    ).toMatchObject({
+      items: [{ video_id: "v0000000031" }],
+      has_more: false,
+    });
+  } finally {
+    await c.close();
+  }
+});
+
+test("a menu that names an order twice is UPSTREAM_CHANGED", async () => {
+  const c = await connect(
+    () => answer(menuSlot, reload("BODY", video("v0000000031"))),
+    videosPage([
+      ...chips(browseCommand("a"), browseCommand("b")),
+      chip("Popular", browseCommand("c")),
+    ]),
+  );
+  try {
+    expect(code(await c.search({ sort: "popular" }))).toBe("UPSTREAM_CHANGED");
+  } finally {
+    await c.close();
+  }
+});
+
+const playlistEdit = {
+  playlistEditEndpoint: {
+    playlistId: "WL",
+    actions: [{ action: "ACTION_SET_PLAYLIST_VIDEO_ORDER" }],
+  },
+};
+for (const [form, menu] of Object.entries(menus))
+  test(`a playlist edit in the menu shown as ${form} is never sent`, async () => {
+    const edit = { innertubeCommand: playlistEdit };
+    const both = {
+      innertubeCommand: {
+        commandExecutorCommand: {
+          commands: [playlistEdit, browseCommand("oldest").innertubeCommand],
+        },
+      },
+    };
+    const bodies: unknown[] = [];
+    const c = await connect(
+      (body) => {
+        bodies.push(body);
+        return answer(menuSlot, reload("BODY", video("v0000000041")));
+      },
+      videosPage(menu(edit, both)),
+    );
+    try {
+      expect(code(await c.search({ sort: "popular" }))).toBe(
+        "UPSTREAM_CHANGED",
+      );
+      expect(bodies).toEqual([]);
+      expect(
+        (await c.search({ sort: "oldest" })).structuredContent,
+      ).toMatchObject({ items: [{ video_id: "v0000000041" }] });
+      expect(bodies).toEqual([
+        { context: expect.anything(), continuation: "oldest" },
+      ]);
+      expect(new Set(c.paths)).toEqual(new Set(["/youtubei/v1/browse"]));
+    } finally {
+      await c.close();
+    }
+  });
+
+test("an answer to a sort needs exactly one list, with videos in it", async () => {
+  const body = reload("BODY", video("v0000000031"));
+  const answers = [
+    answer(menuSlot),
+    answer(menuSlot, reload("BODY")),
+    answer(body, body),
+    answer(append(video("v0000000031"))),
+    answer(menuSlot, body, append(video("v0000000032"))),
+    answer(menuSlot, body, playlistEdit),
+    channelVideos,
+    {},
+  ];
+  const count = answers.length;
+  const c = await connect(
+    () => answers.shift(),
+    videosPage(chips(browseCommand("a"), browseCommand("b"))),
+  );
+  try {
+    for (let index = 0; index < count; index++)
+      expect({
+        index,
+        code: code(await c.search({ sort: "popular" })),
+      }).toEqual({ index, code: "UPSTREAM_CHANGED" });
+    expect(answers).toEqual([]);
+  } finally {
+    await c.close();
+  }
+});
+
+test("a reload is refused anywhere but in the answer to a sort", async () => {
+  const later = answer(reload("BODY", video("v0000000032")));
+  const answers = [
+    answer(menuSlot, reload("BODY", video("v0000000031"), more("popular-2"))),
+    later,
+    later,
+  ];
+  const c = await connect(
+    () => answers.shift(),
+    videosPage(chips(browseCommand("a"), browseCommand("b"))),
+  );
+  try {
+    expect(code(await c.search({ sort: "popular" }))).toBe("UPSTREAM_CHANGED");
+    expect(code(await c.search({}))).toBe("UPSTREAM_CHANGED");
+    expect(answers).toEqual([]);
+  } finally {
+    await c.close();
+  }
 });

@@ -13,6 +13,7 @@ import type { ReadToolName, ToolName } from "../../src/tools.ts";
 import type { YoutubeClient } from "../../src/youtube/client.ts";
 import {
   resultEnvelope,
+  sortToken,
   type ContinuationToken,
   type Result,
 } from "../../src/youtube/normalize.ts";
@@ -40,6 +41,8 @@ declare const token: ContinuationToken;
 declare const signal: AbortSignal;
 declare const request: ListRequest;
 declare const details: ReadRequest<"youtube_get_playlist_details">;
+declare const query: QueryText;
+declare const raw: unknown;
 
 holds<Equal<ReadRequest["tool"], ReadToolName>>();
 holds<Equal<ListRequest["tool"], ToolName>>();
@@ -68,7 +71,10 @@ holds<
 >();
 
 export const legal = () => [
-  { channel_id: "UC" } satisfies ReadArguments<"youtube_get_channel_videos">,
+  {
+    channel_id: "UC",
+    sort: "popular",
+  } satisfies ReadArguments<"youtube_get_channel_videos">,
   {
     title_contains: "a",
     max_duration_seconds: 60,
@@ -88,6 +94,22 @@ export const illegal = () => [
   { kind: "videos", playlist_id: channel_id } satisfies Source,
   // @ts-expect-error unparsed text may be blank, which would read plain history
   { kind: "history", query: "" } satisfies Source,
+  {
+    kind: "channel_search",
+    channel_id,
+    query,
+    // @ts-expect-error a search has its own order
+    sort: "oldest",
+  } satisfies Source,
+  {
+    kind: "channel_videos",
+    channel_id,
+    sort: "latest",
+    // @ts-expect-error a sorted listing has no query
+    query,
+  } satisfies Source,
+  // @ts-expect-error an order YouTube does not offer
+  { kind: "channel_videos", channel_id, sort: "views" } satisfies Source,
   // @ts-expect-error a search needs its query
   { kind: "channel_search", channel_id } satisfies Source,
   {
@@ -114,6 +136,11 @@ export const illegal = () => [
   // @ts-expect-error details have no cursor to key
   cursorKey(details),
 
+  {
+    playlist_id: "PL",
+    // @ts-expect-error a playlist read takes no sort argument
+    sort: "oldest",
+  } satisfies ReadArguments<"youtube_get_playlist">,
   // @ts-expect-error Watch Later is filtered, not searched
   { query: "a" } satisfies ReadArguments<"youtube_get_watch_later">,
 
@@ -129,6 +156,11 @@ export const illegal = () => [
   client.details("PL", signal),
   // @ts-expect-error a request body has no room for a playlist edit
   browseBody({ kind: "videos", playlist_id }).actions,
+
+  // @ts-expect-error latest is the page itself, not an option to follow
+  sortToken(raw, "latest"),
+  // @ts-expect-error a missing option has to be handled
+  client.page(request.source, signal, sortToken(raw, "oldest")),
 
   {
     account_id: "a",

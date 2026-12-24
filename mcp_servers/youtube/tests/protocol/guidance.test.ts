@@ -102,7 +102,11 @@ test("read tool descriptions explain the arguments that change the result", asyn
       youtube_get_playlist: filtered,
       youtube_get_watch_later: filtered,
       youtube_get_watch_history: [/query keeps only/],
-      youtube_get_channel_videos: [/query searches/],
+      youtube_get_channel_videos: [
+        /query searches/,
+        /latest \(the default\), popular or oldest/,
+        /sort or query, not both/,
+      ],
     };
     for (const [name, patterns] of Object.entries(guidance))
       for (const pattern of patterns)
@@ -144,5 +148,8 @@ test("error messages tell the caller what to do next", () => {
   );
   expect(new SafeError("CURSOR_INVALID").message).toMatch(
     /Repeat every argument of the call that returned it/,
+  );
+  expect(new SafeError("SORT_UNAVAILABLE").message).toMatch(
+    /Read it again without sort/,
   );
 });

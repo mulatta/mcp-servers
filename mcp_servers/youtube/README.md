@@ -95,7 +95,7 @@ Client configuration (Claude Code):
 | `youtube_get_liked_videos` | Liked videos | None |
 | `youtube_get_watch_history` | Watch history | None |
 | `youtube_list_subscriptions` | Subscribed channels and their bell | None |
-| `youtube_get_channel_videos` | A channel's uploads, newest first | `channel_id` |
+| `youtube_get_channel_videos` | A channel's uploads, newest first by default | `channel_id` |
 | `youtube_get_playlist_details` | One playlist's title, description, privacy | `playlist_id` |
 | `youtube_get_subscription_feed` | Newest videos from subscribed channels | None |
 
@@ -114,11 +114,16 @@ request.
 characters. With it, the tool returns only the entries that YouTube's own
 history search finds.
 
-`youtube_get_channel_videos` takes the same optional `query`. With it, the tool
-returns the videos that YouTube's search inside that channel finds. They come in
-YouTube's relevance order, not newest first, and playlists are left out. A
-channel without a search tab, such as a YouTube Music artist channel, fails with
-`UPSTREAM_CHANGED`.
+`youtube_get_channel_videos` takes an optional `sort`: `latest`, `popular` or
+`oldest`. Without it, uploads come newest first, as with `latest`. YouTube does
+the sorting. It shows no sort menu on some channels with few uploads, where
+`popular` and `oldest` fail with `SORT_UNAVAILABLE`.
+
+`youtube_get_channel_videos` also takes the same optional `query`, but not
+together with `sort`. With it, the tool returns the videos that YouTube's search
+inside that channel finds. They come in YouTube's relevance order, not newest
+first, and playlists are left out. A channel without a search tab, such as a
+YouTube Music artist channel, fails with `UPSTREAM_CHANGED`.
 
 `youtube_get_playlist` and `youtube_get_watch_later` also take optional filters:
 
@@ -204,7 +209,8 @@ When passing `next_cursor`, call the same tool and repeat every other argument
 of the call that returned it. Any difference returns `CURSOR_INVALID`. Replaying
 a still-valid cursor returns the same page. Empty `items` with a non-null cursor
 is valid: follow the cursor. Without a filter, the server makes at most three
-additional upstream requests per page.
+additional upstream requests per page. The first page of a `popular` or `oldest`
+read takes one more, because only the newest-first page has the sort menu.
 
 YouTube has no playlist filter, so the server reads the list and filters it. A
 filtered call starts no new upstream page once 15 seconds have passed. It still
@@ -326,6 +332,7 @@ sent).
 | `PLAYLIST_ITEM_AMBIGUOUS` | A video to move is listed twice. Nothing was sent. |
 | `PLAYLIST_TOO_LONG` | The playlist exceeds 60 pages for a move. Nothing was sent. |
 | `CHANNEL_UNAVAILABLE` | The channel does not exist or is unavailable. |
+| `SORT_UNAVAILABLE` | YouTube shows no such order for this channel. Read it again without `sort` for newest first. |
 | `CHANNEL_NOT_SUBSCRIBED` | A bell change for a channel the account does not follow. Nothing was sent. |
 | `RATE_LIMITED` | YouTube rate limited the request. Wait. |
 | `UPSTREAM_BLOCKED` | YouTube asked for a bot check. Stop and check the browser. |

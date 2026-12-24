@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SafeError } from "../errors.ts";
 import type { Cursor } from "../request.ts";
-import { channelVideosParams, type Kind } from "./source.ts";
+import { channelVideosParams, type ChannelSort, type Kind } from "./source.ts";
 
 const playlistSummary = z.strictObject({
   playlist_id: z.string().nullable(),
@@ -640,5 +640,77 @@ export function normalize(
     }
   }
   if (!recognized) throw new SafeError("UPSTREAM_CHANGED");
+  return page;
+}
+
+type SortOption = { label: string | null; command: unknown };
+
+// YouTube shows a channel's sort orders as chips, or in a sheet behind the first chip.
+function sortOptions(videosPage: unknown): SortOption[] {
+  const tabs = list(
+    object(object(object(videosPage).contents).twoColumnBrowseResultsRenderer)
+      .tabs,
+  );
+  const selected = tabs
+    .map((tab) => object(object(tab).tabRenderer))
+    .find((tab) => tab.selected === true);
+  const header = object(
+    object(object(selected).content).richGridRenderer,
+  ).header;
+  const chips = object(object(header).chipBarViewModel).chips;
+  return (Array.isArray(chips) ? chips : []).flatMap((entry) => {
+    const chip = object(object(entry).chipViewModel);
+    const sheet = object(
+      object(chip.tapCommand).innertubeCommand,
+    ).showSheetCommand;
+    if (!sheet)
+      return [
+        { label: text({ content: chip.text }), command: chip.tapCommand },
+      ];
+    const strategy = object(object(sheet).panelLoadingStrategy);
+    const view = object(object(strategy.inlineContent).sheetViewModel);
+    return list(object(object(view.content).listViewModel).listItems).map(
+      (item) => {
+        const choice = object(object(item).listItemViewModel);
+        return {
+          label: text(choice.title),
+          command: object(object(choice.rendererContext).commandContext).onTap,
+        };
+      },
+    );
+  });
+}
+
+export function sortToken(
+  videosPage: unknown,
+  sort: Exclude<ChannelSort, "latest">,
+): ContinuationToken | null {
+  const label = { popular: "Popular", oldest: "Oldest" }[sort];
+  const [option, ...others] = sortOptions(videosPage).filter(
+    (candidate) => candidate.label === label,
+  );
+  if (!option) return null;
+  if (others.length) throw new SafeError("UPSTREAM_CHANGED");
+  return continuationToken(option.command);
+}
+
+export function sortedChannelVideos(raw: unknown): Page {
+  const bodies: unknown[] = [];
+  for (const action of list(object(raw).onResponseReceivedActions)) {
+    const command = object(action).reloadContinuationItemsCommand;
+    if (!command) throw new SafeError("UPSTREAM_CHANGED");
+    if (object(command).slot !== "RELOAD_CONTINUATION_SLOT_HEADER")
+      bodies.push(command);
+  }
+  if (bodies.length !== 1) throw new SafeError("UPSTREAM_CHANGED");
+  const page = normalize(
+    {
+      onResponseReceivedActions: [{ appendContinuationItemsAction: bodies[0] }],
+    },
+    "channel_videos",
+    { continuation: true },
+  );
+  if (!page.items.length && !page.continuation)
+    throw new SafeError("UPSTREAM_CHANGED");
   return page;
 }
