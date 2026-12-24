@@ -11,14 +11,14 @@ the account ended as it started. Entries are newest first.
 | Tool | Live result | Entry |
 | ----------------------------------- | -------------------------------------------------------------------------- | ----------------------------------- |
 | `youtube_list_playlists` | five items; all pages | browse reads, paging |
-| `youtube_get_playlist` | five items; empty playlist; HTTP | browse reads, empty playlist, HTTP |
-| `youtube_get_watch_later` | five items; all 22 pages | browse reads, paging |
+| `youtube_get_playlist` | five items; empty playlist; HTTP; filters only on Watch Later | browse reads, empty playlist, HTTP |
+| `youtube_get_watch_later` | five items; all 22 pages; filters equal a scan of the full list | browse reads, paging, search and filters |
 | `youtube_get_liked_videos` | five items; 30 pages | browse reads, paging |
-| `youtube_get_watch_history` | five items; four pages, durations on regular videos | browse reads, durations |
+| `youtube_get_watch_history` | five items; four pages, durations on regular videos; `query` | browse reads, durations, search and filters |
 | `youtube_list_subscriptions` | five items; all pages; `all`/`none`/`personalized` bells | browse reads, paging, bells |
 | `youtube_get_playlist_details` | unlisted, private, Watch Later, liked, deleted | details |
 | `youtube_get_subscription_feed` | three pages, field presence; collaborations and upcoming videos | subscription feed |
-| `youtube_get_channel_videos` | five items; upload labels, durations; unknown and upload-less channels | browse reads, durations, channel edge cases |
+| `youtube_get_channel_videos` | five items; upload labels, durations; unknown and upload-less channels; `sort` and `query` | browse reads, durations, channel edge cases, search and filters |
 | `youtube_create_playlist` | private; unlisted with description, read back; HTTP | create/delete, details, HTTP writes |
 | `youtube_delete_playlist` | removed from the list within 0.5 s | create/delete |
 | `youtube_add_to_playlist` | 2 and 50 videos; Watch Later; a duplicate | playlist edits, HTTP writes |
@@ -36,6 +36,47 @@ public through an update),
 `PLAYLIST_TOO_LONG`, removing a
 dislike, 5xx answers or refusals of live writes, a reverse proxy
 in front of HTTP, and accounts or layouts other than this one.
+
+## Search, sort and filters: 2026-12-25
+
+With the owner's approval, the new read arguments ran over stdio against the
+signed-in browser, read-only. The smoke check passed for all nine read tools,
+and the eight tests in `tests/live/reads.test.ts` passed. Times are one sample
+each, measured by the client.
+
+| Call | Result | Upstream requests | Time |
+| --- | --- | --- | --- |
+| history `query`, a common word | 20 items, complete | 1 | 1.3 s |
+| history `query`, no match | 0 items, complete | 1 | 0.6 s |
+| channel `latest`, 30 items | 30 items | 1 | 0.3 s |
+| channel `popular`, first page | 30 items, 6 also in `latest` | 2 | 0.6 s |
+| channel `popular`, second page | 30 items, none repeated | 1 | 0.3 s |
+| channel `oldest`, first page | 30 items, none in `latest` | 2 | 0.7 s |
+| channel `query`, 30 items | 30 items | 2 | 1.2 s |
+| channel `query`, no match | 0 items, complete | 1 | 0.3 s |
+
+`popular` and `oldest` each ran on 40 subscribed channels: 37 returned a video,
+2 were empty, and 1 returned `SORT_UNAVAILABLE`. A `popular` cursor without
+`sort` returned `CURSOR_INVALID`. A blank query, and `sort` with `query`, were
+refused without a request.
+
+YouTube's channel search repeats some videos on later pages, up to 16 of 30. The
+server now leaves the repeats out. For two queries, six pages of 30 videos held
+no repeat and equalled the first occurrences in YouTube's order. YouTube had sent
+208 videos for one query, 186 of them distinct, and 209 and 187 for the other.
+
+Watch Later held 2185 videos. An unfiltered read took 22 calls and 23 upstream
+requests, the same as before this change. Each filtered read was compared with
+the same filter over the unfiltered items:
+
+| Filter | Items, expected | Calls | Slowest call |
+| --- | --- | --- | --- |
+| title contains one letter | 765, 765, same order | 8 | 2.0 s |
+| 20 to 30 minutes | 183, 183, same order | 2 | 6.5 s |
+| title without a match | 0, 0, complete | 1 | 10.3 s |
+
+The debug logs held none of the query or filter text. Not checked: a list long
+enough to reach the 15 second limit, and another account.
 
 ## Shorts in the watch history: 2026-12-24
 
