@@ -138,7 +138,7 @@ export class Paginator {
               return result;
             })
             .catch((error) => {
-              this.states.delete(given!);
+              delete state.pending;
               throw error;
             });
         }

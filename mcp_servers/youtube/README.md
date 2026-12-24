@@ -183,6 +183,10 @@ a still-valid cursor returns the same page. Empty `items` with a non-null cursor
 is valid: follow the cursor. The server makes at most three additional upstream
 requests per page.
 
+A read that fails with `TIMEOUT`, `RATE_LIMITED` or `UPSTREAM_UNAVAILABLE` does
+not use up its cursor. Repeat the call with the same cursor to continue from the
+same place.
+
 Cursors last at most five minutes and exist only in this process, limited to
 128 cursors and 16 MiB of retained data, evicted by LRU. Session refresh,
 restart and eviction produce `CURSOR_EXPIRED`: discard the partial result and
