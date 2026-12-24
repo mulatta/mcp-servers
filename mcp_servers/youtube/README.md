@@ -141,7 +141,9 @@ without a channel name.
 responses carry identical JSON in `structuredContent` and the text block:
 
 - `account_id`: the verified, pinned channel ID of the account.
-- `items`: ordered summaries, including repeats and explicit placeholders.
+- `items`: ordered summaries, including repeats and explicit placeholders. Only
+  a channel search leaves repeats out: it returns each video once while you
+  follow its cursors.
 - `next_cursor`: opaque in-process cursor or `null`; `has_more` mirrors it.
 
 | Tool | Item fields |

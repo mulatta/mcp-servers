@@ -23,10 +23,21 @@ type State = {
   generation: number;
   created: number;
   buffer: Item[];
+  seen: ReadonlySet<string>;
   continuation: ContinuationToken | null;
   result?: Result;
   pending?: Promise<Result>;
 };
+
+function takeUnseen(items: Item[], seen: Set<string>): Item[] {
+  return items.filter((item) => {
+    const id = "video_id" in item ? item.video_id : null;
+    if (id === null) return true;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
 
 export class Paginator {
   private states = new Map<Cursor, State>();
@@ -54,6 +65,7 @@ export class Paginator {
           state.key,
           state.accountId,
           state.buffer,
+          [...state.seen],
           state.continuation,
           state.result ?? null,
         ]),
@@ -82,6 +94,7 @@ export class Paginator {
     request: ListRequest,
     snapshot: Snapshot<YoutubeClient>,
     signal: AbortSignal,
+    seen: Set<string>,
     continuation?: ContinuationToken,
   ): Promise<Page> {
     const page = await snapshot.value.page(
@@ -89,6 +102,9 @@ export class Paginator {
       signal,
       continuation,
     );
+    // YouTube repeats videos on later pages of a channel search.
+    if (request.source.kind === "channel_search")
+      return { ...page, items: takeUnseen(page.items, seen) };
     const filter = "filter" in request ? request.filter : null;
     return filter
       ? { ...page, items: page.items.filter((item) => matches(filter, item)) }
@@ -148,11 +164,13 @@ export class Paginator {
             snapshot,
             signal,
             state.buffer,
+            new Set(state.seen),
             state.continuation,
           )
             .then((result) => {
               state.result = result;
               state.buffer = [];
+              state.seen = new Set();
               state.continuation = null;
               delete state.pending;
               this.trim();
@@ -166,7 +184,8 @@ export class Paginator {
         return structuredClone(await state.pending);
       }
       recordCache("page_cache", "miss");
-      const page = await this.fetch(request, snapshot, signal);
+      const seen = new Set<string>();
+      const page = await this.fetch(request, snapshot, signal, seen);
       return this.compute(
         request,
         started,
@@ -174,6 +193,7 @@ export class Paginator {
         snapshot,
         signal,
         page.items,
+        seen,
         page.continuation,
       );
     });
@@ -186,6 +206,7 @@ export class Paginator {
     snapshot: Snapshot<YoutubeClient>,
     signal: AbortSignal,
     original: Item[],
+    seen: Set<string>,
     initialContinuation: ContinuationToken | null,
   ): Promise<Result> {
     let buffer = [...original],
@@ -205,7 +226,13 @@ export class Paginator {
       signal.throwIfAborted();
       if (!this.sessions.isCurrent(snapshot))
         throw new SafeError("CURSOR_EXPIRED");
-      const page = await this.fetch(request, snapshot, signal, continuation);
+      const page = await this.fetch(
+        request,
+        snapshot,
+        signal,
+        seen,
+        continuation,
+      );
       buffer.push(...page.items);
       continuation = page.continuation;
     }
@@ -223,6 +250,7 @@ export class Paginator {
         generation: snapshot.generation,
         created: this.now(),
         buffer: rest,
+        seen,
         continuation,
       });
       this.trim();

@@ -73,7 +73,9 @@ YouTube.js changes these files; until then no write goes through a
   `playlistRenderer` items, which are skipped. Continuations append
   `itemSectionRenderer`s. A search without a match gives a `messageRenderer`
   whose first run is `This channel has no content that matched "`. The next run
-  is the query, so only the first run is compared.
+  is the query, so only the first run is compared. Later pages repeat videos of
+  earlier pages. Up to 16 of the 30 videos on a page were repeats, and no page
+  held a video twice. The server leaves the repeats out.
 - The subscription feed browses `FEsubscriptions` (as `getSubscriptionsFeed()`
   does). Live, page 1 is one `richGridRenderer` whose `richItemRenderer` video
   lockups are interleaved with `richSectionRenderer`s: a header-only "Latest"

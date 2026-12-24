@@ -88,6 +88,21 @@ test("a history search sends the trimmed query to YouTube", async () => {
   }
 });
 
+test("the watch history keeps a video watched twice", async () => {
+  const watched = ["v0000000001", "v0000000002", "v0000000001"];
+  const c = await connect(historyPage(...watched));
+  try {
+    for (const args of [{}, { query: "words" }]) {
+      const read = await c.call(args);
+      expect(resultSchema.parse(read.structuredContent).items).toMatchObject(
+        watched.map((video_id) => ({ video_id })),
+      );
+    }
+  } finally {
+    await c.close();
+  }
+});
+
 test("a blank or overlong history query is refused before any request", async () => {
   const c = await connect(historyPage());
   try {
