@@ -92,6 +92,8 @@ PIM_TRANSPORT=http \
 PIM_HTTP_PORT=8766 \
 PIM_HTTP_TOKEN_FILE=/run/credentials/pim-mcp/token \
 PIM_SERVER_URL=https://mail.example.org \
+PIM_USERNAME=user \
+PIM_PASSWORD_FILE=/run/credentials/pim-mcp/password \
 node src/index.ts
 ```
 
@@ -201,8 +203,9 @@ forward mail. If your active script includes others, allow
 Each tool's description states its own caveats, because some clients (Hermes)
 pass only descriptions and error messages to the model.
 
-- **Sent once.** A write is never retried, except after a 401, which Stalwart
-  answers before running anything.
+- **Sent once.** The server never sends a write a second time. After a 401, the
+  call fails with `AUTH_REQUIRED` and nothing was changed, because Stalwart
+  checks the password before it runs anything.
 - **Confirmed by Stalwart's answer.** A change counts only when the `/set`
   answer lists it as created, updated or destroyed. A refusal maps to a fixed
   code; an answer that neither confirms nor refuses, a 5xx, a dropped
@@ -217,11 +220,13 @@ pass only descriptions and error messages to the model.
   ID. A reply (`reply_to_email_id`) threads under the original.
 - **Sending** submits the message and, once Stalwart accepts it, files it in
   Sent without `$draft`. It cannot be recalled.
-- **No invitations.** Saving an event with participants makes Stalwart send
-  iTIP messages, so no tool accepts participants, events that have them are
-  refused with `PARTICIPANTS_REFUSED` before anything is sent, and every event
-  write asks Stalwart not to send scheduling messages. A single occurrence of a
-  recurring event is not changed (`INVALID_REQUEST`).
+- **No invitations.** Over JMAP, Stalwart sends invitations only when a write
+  asks for them, and every event write of this server asks it not to. Events
+  with participants are left alone, because a change that the participants never
+  hear of leaves them with an old copy. No tool accepts participants, and a
+  write to an event that has them is refused with `PARTICIPANTS_REFUSED` before
+  anything is sent. A single occurrence of a recurring event is not changed
+  (`INVALID_REQUEST`).
 - **Checked before sending.** `pim_destroy_emails` reads every email first and
   refuses the whole batch with `NOT_IN_TRASH` unless each is solely in Trash or
   Junk. `pim_delete_mailbox` never deletes the mail in it.
@@ -244,7 +249,7 @@ sent).
 | `NOT_FOUND` | The item does not exist or this account cannot see it. |
 | `INVALID_REQUEST` | Stalwart rejected the input, or an occurrence was targeted. |
 | `CURSOR_INVALID` | The cursor does not belong to these inputs. Start without a cursor. |
-| `PARTICIPANTS_REFUSED` | The event has participants; saving it would send invitations. |
+| `PARTICIPANTS_REFUSED` | The event has participants, and this server does not change such events. Nothing was changed. |
 | `NOT_A_DRAFT` | The email is not a draft in Drafts. Nothing was changed. |
 | `NOT_IN_TRASH` | An email to destroy is not solely in Trash or Junk. Nothing was changed. |
 | `MAILBOX_NOT_EMPTY` | The mailbox holds mail or child mailboxes. Nothing was changed. |
