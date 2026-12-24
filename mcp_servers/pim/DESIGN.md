@@ -262,6 +262,14 @@ accepted submission is not a sent mail.
   its encoded subject, in a location or in a Message-ID, so the tools replace it where
   they build an email, for every header at once. In the input of a call they refuse it,
   as they do in the name of a file, because the caller can correct it.
+- A sent reply marks the email that it answers with `$answered`, as other mail
+  clients do. This comes last. The result reports the mark on its own, and a mark that
+  fails or runs out of time never makes an error of a sent email.
+- A draft that is sent later finds its original by the Message-ID in its `In-Reply-To`,
+  among the emails of its own thread. The draft holds nothing else for this, because a
+  header of our own would reach the recipients. A keyword with the ID of the original
+  would stay hidden, but Stalwart keeps room for only 99 different keywords per
+  account, and each reply would take one until a restart.
 - Stalwart files the message in Sent as part of the submission. Filing it
   afterwards would leave a sent message in Drafts if the server stopped in
   between, and the agent could then send it twice.

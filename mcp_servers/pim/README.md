@@ -355,6 +355,15 @@ pass only descriptions and error messages to the model.
   either in Sent, or it stays a draft with the mark and is refused with
   `SEND_UNFINISHED` until `pim_update_draft` replaces it. Other
   clients do not know the keyword and can still send the draft.
+- **The original is marked.** After a reply is sent, the email that it answers gets
+  `$answered`, which `pim_get_email` shows as `flags.answered`. The result holds
+  `original` with a `status`: `marked` with the `email_ids`, `not_found`, or `failed`
+  with a `reason`. The reply was sent in each case. For a draft that is sent later,
+  the server looks in the thread of the draft for the Message-ID in its
+  `In-Reply-To`, and marks each copy. It does not find an original that was deleted,
+  that has no Message-ID, or whose subject the draft does not keep, because Stalwart
+  then puts the draft into another thread. When the call ends with an error, the
+  original is not marked, also when the email was sent.
 - **No invitations.** Over JMAP, Stalwart sends invitations only when a write
   asks for them, and every event write of this server asks it not to. Events
   with participants are left alone, because a change that the participants never

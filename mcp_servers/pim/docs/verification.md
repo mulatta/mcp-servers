@@ -1,5 +1,16 @@
 # Verification record
 
+## 2026-12-25: the original of a reply
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. A reply that
+was sent at once marked the email that it answered. A reply that was a draft, was
+changed by `pim_update_draft` and was then sent marked both copies of its original. A
+reply with another subject reported `not_found`. `Email/query` did not find an email
+by its Message-ID.
+
+A mark that is refused or runs out of time is covered by the protocol tests with the
+fake server only.
+
 ## 2026-12-25: line breaks in header values
 
 The VM test passes with received emails that hide a line break and a further header in

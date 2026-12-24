@@ -547,6 +547,76 @@ await step("line breaks in the headers of others", async () => {
   await jmap("Email/set", { destroy: [...made, email_id] });
 });
 
+const receive = (name: string) =>
+  importEmail(
+    [
+      `From: ${friend}`,
+      `To: ${self}`,
+      `Subject: ${marker} ${name}`,
+      `Message-ID: <${marker}.${name}@example.org>`,
+      "",
+      "Hello.",
+    ].join("\r\n"),
+    roles.inbox!,
+  );
+await step("the original of a reply", async () => {
+  const answered = async (email_id: string) =>
+    (await call("pim_get_email", { email_id })).flags.answered as boolean;
+  const reply = { to: [{ email: friend }], text_body: "Yes." };
+
+  const first = await receive("answered");
+  check(!(await answered(first)), "a new email is not answered");
+  const { original } = await call("pim_send_email", {
+    ...reply,
+    reply_to_email_id: first,
+  });
+  check(
+    original.status === "marked" &&
+      original.email_ids.join() === first &&
+      (await answered(first)),
+    `the original is answered: ${JSON.stringify(original)}`,
+  );
+
+  const copies = [await receive("later"), await receive("later")];
+  const draft = await call("pim_create_draft", {
+    ...reply,
+    reply_to_email_id: copies[0],
+  });
+  const changed = await call("pim_update_draft", {
+    ...reply,
+    email_id: draft.email_id,
+    subject: `Re: ${marker} later`,
+  });
+  const later = await call("pim_send_draft", { email_id: changed.email_id });
+  check(
+    later.original.status === "marked" &&
+      later.original.email_ids.sort().join() === copies.sort().join() &&
+      (await answered(copies[0]!)) &&
+      (await answered(copies[1]!)),
+    `a changed draft finds its original: ${JSON.stringify(later.original)}`,
+  );
+
+  const lost = await call("pim_create_draft", {
+    ...reply,
+    reply_to_email_id: copies[0],
+    subject: `${marker} another subject`,
+  });
+  const other = await call("pim_send_draft", { email_id: lost.email_id });
+  check(
+    other.original.status === "not_found",
+    `another subject is another thread: ${JSON.stringify(other.original)}`,
+  );
+
+  const { message_id } = await call("pim_get_email", { email_id: mailId });
+  const byHeader = await jmap("Email/query", {
+    filter: { header: ["Message-ID", message_id] },
+  });
+  check(
+    byHeader.ids?.length === 0,
+    `Stalwart does not find a Message-ID: ${JSON.stringify(byHeader)}`,
+  );
+});
+
 await step("a draft is sent once", async () => {
   const create = async (name: string): Promise<string> =>
     (

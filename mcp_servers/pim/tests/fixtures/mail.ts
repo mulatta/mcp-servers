@@ -75,6 +75,23 @@ export function mailServer(
     });
 }
 
+const threadsOf = (emails: Email[], ids: string[]) =>
+  ids.map((id) => ({
+    id,
+    emailIds: emails
+      .filter((email) => email.threadId === id)
+      .map((email) => email.id),
+  }));
+
+function withIds(args: Record<string, any>, answers: MethodCall[]) {
+  const reference = args["#ids"];
+  if (!reference) return args;
+  const [, source] = answers.find(([, , id]) => id === reference.resultOf)!;
+  const key = reference.path.split("/").at(-1);
+  const list = source.list as Record<string, string | string[]>[];
+  return { ...args, ids: [...new Set(list.flatMap((item) => item[key]!))] };
+}
+
 type Write = "create" | "update" | "destroy";
 type Patch = Record<string, unknown>;
 
@@ -117,34 +134,47 @@ export class Mail {
   handle = (requestCalls: MethodCall[]): MethodCall[] => {
     const read = mailServer({}, this);
     const made: Record<string, string> = {};
-    return requestCalls.flatMap((call): MethodCall[] => {
-      const [name, args, id] = call as [string, Record<string, any>, string];
-      const answers = this.replacedAnswers[name]?.(args);
-      if (answers)
-        return answers.map((answer, index) => [
-          index === 0 ? name : "Email/set",
-          answer,
-          id,
-        ]);
-      if (name === "Blob/upload") return [[name, this.upload(args), id]];
-      if (name === "Email/set") return [this.set(args, id, made)];
-      if (name === "EmailSubmission/set") return this.submit(args, id, made);
-      if (name === "EmailSubmission/get")
-        return made.send
-          ? [
-              [
-                name,
-                {
-                  list: [{ deliveryStatus: this.deliveryStatus }],
-                  notFound: [],
-                },
-                id,
-              ],
-            ]
-          : [["error", { type: "invalidResultReference" }, id]];
-      return read([call]);
-    });
+    const answered: MethodCall[] = [];
+    for (const [name, args, id] of requestCalls)
+      answered.push(
+        ...this.answer([name, withIds(args, answered), id], made, read),
+      );
+    return answered;
   };
+
+  private answer(
+    call: MethodCall,
+    made: Record<string, string>,
+    read: (requestCalls: MethodCall[]) => MethodCall[],
+  ): MethodCall[] {
+    const [name, args, id] = call as [string, Record<string, any>, string];
+    const answers = this.replacedAnswers[name]?.(args);
+    if (answers)
+      return answers.map((answer, index) => [
+        index === 0 ? name : "Email/set",
+        answer,
+        id,
+      ]);
+    if (name === "Blob/upload") return [[name, this.upload(args), id]];
+    if (name === "Email/set") return [this.set(args, id, made)];
+    if (name === "EmailSubmission/set") return this.submit(args, id, made);
+    if (name === "EmailSubmission/get")
+      return made.send
+        ? [
+            [
+              name,
+              {
+                list: [{ deliveryStatus: this.deliveryStatus }],
+                notFound: [],
+              },
+              id,
+            ],
+          ]
+        : [["error", { type: "invalidResultReference" }, id]];
+    if (name === "Thread/get")
+      return [[name, { list: threadsOf(this.emails, args.ids) }, id]];
+    return read([call]);
+  }
 
   private upload({ create }: Record<string, any>) {
     const created = Object.entries(

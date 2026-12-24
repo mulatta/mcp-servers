@@ -77,6 +77,7 @@ export function createServer(jmap: Jmap, options: ServerOptions) {
               return definition.inTurn ? jmap.inTurn(run) : run();
             },
           ).catch((error: unknown) => {
+            if (attempt.result) return attempt.result;
             // A write that left the process and then timed out or was
             // cancelled may still have been applied.
             const interrupted =

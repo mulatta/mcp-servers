@@ -385,6 +385,14 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   name and a disposition, and a picture that belongs to the HTML has a content ID. A
   picture that the person just put into the text is inside the HTML as a `data:` URL
   until the mail is sent (`components/email/email-composer.tsx`, source only).
+- `Email/query` finds nothing by a `header` such as `Message-ID`, because the search
+  index has no headers unless the operator turns that field on
+  (`crates/email/src/message/index/search.rs`). This server therefore looks for the
+  original of a reply in the thread of the reply. `Email/get` takes at most 500 IDs by
+  default, so that fails for a longer thread.
+- The cache of an account keeps each keyword that is not a system flag, also after its
+  last email lost it, and has room for 99 (`crates/email/src/cache/email.rs`, source
+  only).
 - Stalwart puts an email into a thread when a message ID and the subject without
   its `Re:` match (`crates/email/src/message/ingest.rs`). A reply draft whose
   subject changes therefore leaves its thread, and a draft that is not a reply

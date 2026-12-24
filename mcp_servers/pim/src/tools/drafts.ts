@@ -26,6 +26,7 @@ import { edited, edits, editsNote } from "./edits.ts";
 import { findEmails, foundEmails } from "./ids.ts";
 import { findRoles, foundRoles, requireRole } from "./mail-write.ts";
 import { sendMark } from "./mail.ts";
+import { originalOf, withOriginal } from "./original.ts";
 import {
   deliveriesOf,
   nobodyAccepted,
@@ -683,7 +684,7 @@ const addressesOf = (
   );
 
 const sendNote =
-  "Sends real mail at once; it cannot be recalled. recipients lists each address as queued or refused. A refusal carries the server's smtp_reply; without one the address was dropped as invalid. Queued is not delivered: another mail server can still refuse the email later. When every recipient is refused, the call fails with RECIPIENTS_REFUSED and the email is in Drafts. Not idempotent. On an error whose details.applied lists submit, send again only to recipients that details lists as refused. On any other WRITE_OUTCOME_UNKNOWN the email may have been sent: look in Sent, where an email was submitted though its recipients may have refused it, and ask the account's owner before sending again. When details.stopped_at is claim_draft or release_draft, nothing was submitted.";
+  "Sends real mail at once; it cannot be recalled. recipients lists each address as queued or refused. A refusal carries the server's smtp_reply; without one the address was dropped as invalid. Queued is not delivered: another mail server can still refuse the email later. When every recipient is refused, the call fails with RECIPIENTS_REFUSED and the email is in Drafts. Not idempotent. On an error whose details.applied lists submit, send again only to recipients that details lists as refused. On any other WRITE_OUTCOME_UNKNOWN the email may have been sent: look in Sent, where an email was submitted though its recipients may have refused it, and ask the account's owner before sending again. When details.stopped_at is claim_draft or release_draft, nothing was submitted. After a reply is sent, the email that it answers gets the flag answered, and original.status says how that went: marked; not_found, when no email in the thread of the reply has the Message-ID that it answers; or failed with a reason. The reply was sent in each case, so do not send it again.";
 
 export const sendDraft = tool({
   name: "pim_send_draft",
@@ -717,11 +718,12 @@ export const sendDraft = tool({
         return { prepared, draft, identity };
       },
     );
-    return submit(context, prepared, {
+    const sent = await submit(context, prepared, {
       identityId: identity.id,
       addresses: addressesOf(draft),
       email: { id: input.email_id },
     });
+    return withOriginal(context, sent, originalOf(draft));
   },
 });
 
@@ -740,12 +742,19 @@ export const sendEmail = tool({
       input.reply_to_email_id ? [input.reply_to_email_id] : [],
     );
     const { identity, email } = draftBody(prepared, input, attachments);
-    return submit(context, prepared, {
+    const sent = await submit(context, prepared, {
       identityId: identity.id,
       addresses: addressesOf(input),
       email: {
         create: { ...email, keywords: { ...email.keywords, [sendMark]: true } },
       },
     });
+    return withOriginal(
+      context,
+      sent,
+      input.reply_to_email_id
+        ? { flag: "answered", email_id: input.reply_to_email_id }
+        : undefined,
+    );
   },
 });
