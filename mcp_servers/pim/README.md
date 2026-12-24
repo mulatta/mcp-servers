@@ -159,7 +159,7 @@ exception, described below the tables:
 | Effect | Means |
 | --------- | --------------------------------------------------------------- |
 | `read` | Changes nothing |
-| `change` | Changes the account, deletes nothing for good and sends nothing |
+| `change` | Changes the account and sends nothing. Deletes nothing for good, except that Stalwart later deletes mail moved to Trash or Junk, after 30 days by default |
 | `destroy` | Deletes something for good |
 | `send` | Mail can reach other people, now or later |
 
@@ -170,7 +170,7 @@ tools under [Read tools](#read-tools) have the effect `read`. The others are:
 | ---------- | ------ | ----- |
 | `pim_set_email_flags` | `change` | Seen, flagged, add or remove tags |
 | `pim_move_emails` | `change` | |
-| `pim_add_emails_to_mailbox` | `change` | |
+| `pim_add_emails_to_mailbox` | `change` | Never Trash or Junk |
 | `pim_remove_emails_from_mailbox` | `change` | |
 | `pim_create_mailbox` | `change` | |
 | `pim_update_mailbox` | `change` | |
@@ -252,6 +252,7 @@ sent).
 | `PARTICIPANTS_REFUSED` | The event has participants, and this server does not change such events. Nothing was changed. |
 | `NOT_A_DRAFT` | The email is not a draft in Drafts. Nothing was changed. |
 | `NOT_IN_TRASH` | An email to destroy is not solely in Trash or Junk. Nothing was changed. |
+| `TRASH_REFUSED` | Mail is not filed in Trash or Junk while it stays elsewhere, because Stalwart later deletes it everywhere. Nothing was changed. |
 | `MAILBOX_NOT_EMPTY` | The mailbox holds mail or child mailboxes. Nothing was changed. |
 | `SCRIPT_ACTIVE` | The Sieve script to replace is active. Save a new one and activate it. Nothing was changed. |
 | `WRITE_REJECTED` | Stalwart refused the change. Nothing was changed. |

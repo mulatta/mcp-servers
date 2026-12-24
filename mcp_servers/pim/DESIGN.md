@@ -56,9 +56,14 @@ is the only limit on the agent.
 | Effect | Means | Examples |
 | --- | --- | --- |
 | `read` | Changes nothing | `pim_search_emails` |
-| `change` | Changes the account, deletes nothing for good and sends nothing | `pim_move_emails`, `pim_create_draft` |
+| `change` | Changes the account and sends nothing. Deletes nothing for good, except that Stalwart later deletes mail moved to Trash or Junk | `pim_move_emails`, `pim_create_draft` |
 | `destroy` | Deletes something for good | `pim_destroy_emails`, `pim_delete_event` |
 | `send` | Mail can reach other people, now or later | `pim_send_email`, `pim_set_vacation`, `pim_activate_sieve_script` |
+
+Stalwart deletes an email for good some time after it enters Trash or Junk, 30
+days by default, even when it is in other mailboxes too. The tools that move
+mail there say so. Filing an email there while it stays elsewhere is refused,
+because it would look kept.
 
 Activating a Sieve script has the effect `send`, because a script can forward
 mail. Saving one has the effect `change`: it takes no input that activates the

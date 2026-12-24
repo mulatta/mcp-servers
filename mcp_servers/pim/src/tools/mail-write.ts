@@ -38,6 +38,9 @@ export function requireRole(byRole: Map<string, string>, role: string) {
   return found;
 }
 
+const tagPointer = (tag: string) =>
+  `keywords/${tagPrefix}${tag.replaceAll("/", "~1")}`;
+
 const patchAll = (ids: string[], patch: Record<string, unknown>) =>
   Object.fromEntries(ids.map((emailId) => [emailId, patch]));
 
@@ -64,10 +67,8 @@ export const setEmailFlags = tool({
     if (input.seen !== undefined) patch["keywords/$seen"] = input.seen || null;
     if (input.flagged !== undefined)
       patch["keywords/$flagged"] = input.flagged || null;
-    for (const tag of input.add_tags ?? [])
-      patch[`keywords/${tagPrefix}${tag}`] = true;
-    for (const tag of input.remove_tags ?? [])
-      patch[`keywords/${tagPrefix}${tag}`] = null;
+    for (const tag of input.add_tags ?? []) patch[tagPointer(tag)] = true;
+    for (const tag of input.remove_tags ?? []) patch[tagPointer(tag)] = null;
     const [result] = await jmap.call(
       ["mail"],
       [["Email/set", { update: patchAll(input.email_ids, patch) }]],
@@ -105,7 +106,7 @@ export const moveEmails = tool({
   name: "pim_move_emails",
   effect: "change",
   description:
-    "Move up to 100 emails into one mailbox, taking them out of every other mailbox. To file an email in an extra mailbox while keeping it where it is, use pim_add_emails_to_mailbox.",
+    "Move up to 100 emails into one mailbox, taking them out of every other mailbox. The server deletes mail in Trash or Junk for good after a while, 30 days by default. To file an email in an extra mailbox while keeping it where it is, use pim_add_emails_to_mailbox.",
   input: { email_ids: emailIds, mailbox_id: id },
   idempotent: true,
   run: (input, context) =>
@@ -121,16 +122,20 @@ export const addEmailsToMailbox = tool({
   name: "pim_add_emails_to_mailbox",
   effect: "change",
   description:
-    "Also file up to 100 emails in a mailbox, keeping their other mailboxes (one email can be in several, like labels).",
+    "Also file up to 100 emails in a mailbox, keeping their other mailboxes (one email can be in several, like labels). Trash and Junk are refused (TRASH_REFUSED), because the server deletes an email in one of them for good after a while, wherever else it is. This does not rescue an email that is in Trash or Junk: take it out with pim_move_emails.",
   input: { email_ids: emailIds, mailbox_id: id },
   idempotent: true,
-  run: (input, context) =>
-    patchEmails(
+  async run(input, context) {
+    const byRole = await roles(context.jmap, context.signal);
+    if ([byRole.get("trash"), byRole.get("junk")].includes(input.mailbox_id))
+      throw new SafeError("TRASH_REFUSED");
+    return patchEmails(
       "updated",
       input.email_ids,
       { [`mailboxIds/${input.mailbox_id}`]: true },
       context,
-    ),
+    );
+  },
 });
 
 export const removeEmailsFromMailbox = tool({
@@ -237,7 +242,7 @@ export const trashEmails = tool({
   name: "pim_trash_emails",
   effect: "change",
   description:
-    "Move up to 100 emails to the Trash mailbox, out of all others. They can be moved back until the server purges Trash.",
+    "Move up to 100 emails to the Trash mailbox, out of all others. They can be moved back until the server deletes them for good, after 30 days by default.",
   input: { email_ids: emailIds },
   idempotent: true,
   async run(input, context) {

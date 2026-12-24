@@ -104,6 +104,7 @@ in
         };
         # The session's API URL must share the origin the server is configured with.
         http.url = "'http://127.0.0.1:8080'";
+        email.auto-expunge = "1s";
         # Stalwart 0.15.5 asks the directory again only while a cached sign-in is younger than this.
         oauth.expiry.token = "5s";
         # PostgreSQL for everything, as on the cask host.
@@ -345,6 +346,26 @@ in
                 break
             machine.sleep(1)
         assert len(ids) >= 2, ids
+
+    with subtest("Stalwart purges mail in Trash or Junk that is also elsewhere"):
+        def friend_mail(method, arguments):
+            request = {**query, "methodCalls": [[method, {"accountId": account, **arguments}, "0"]]}
+            return jmap_as_friend(request)["methodResponses"][0][1]
+
+        boxes = {box["role"]: box["id"] for box in friend_mail("Mailbox/get", {"ids": None})["list"]}
+        made = friend_mail("Email/set", {"create": {
+            name: {"mailboxIds": {boxes[role]: True for role in roles}, "subject": name}
+            for name, roles in {"inbox": ["inbox"], "trash": ["inbox", "trash"], "junk": ["inbox", "junk"]}.items()
+        }})["created"]
+        machine.sleep(3)
+        machine.succeed("curl -sf -u admin:${adminPassword} http://127.0.0.1:8080/api/store/purge/account/friend")
+        for _ in range(30):
+            ids = friend_mail("Email/query", {})["ids"]
+            if made["trash"]["id"] not in ids:
+                break
+            machine.sleep(1)
+        assert made["inbox"]["id"] in ids, ids
+        assert made["trash"]["id"] not in ids and made["junk"]["id"] not in ids, ids
 
     with subtest("nothing secret reaches the journal"):
         journal = machine.succeed("journalctl -u pim-mcp.service -o cat")
