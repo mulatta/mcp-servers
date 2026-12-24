@@ -238,6 +238,15 @@ describe("organize", () => {
   });
 });
 
+test("a create whose answer cannot be read is an unknown outcome", async () => {
+  env = await connected({ tools: ["pim_create_mailbox"] });
+  env.stalwart.jmap = answer({ "Mailbox/set": { created: { new: {} } } });
+  expect(
+    (await env.call("pim_create_mailbox", { name: "X" })).error?.code,
+  ).toBe("WRITE_OUTCOME_UNKNOWN");
+  expect(writes(0)).toHaveLength(1);
+});
+
 describe("delete", () => {
   test("trash moves emails into the trash mailbox", async () => {
     env = await connected({ tools: ["pim_trash_emails"] });

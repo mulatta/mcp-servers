@@ -62,6 +62,7 @@ export function createServer(jmap: Jmap, options: ServerOptions) {
             const interrupted =
               !(error instanceof SafeError) ||
               error.code === "TIMEOUT" ||
+              error.code === "UPSTREAM_CHANGED" ||
               error.code === "UPSTREAM_UNAVAILABLE";
             throw write && interrupted
               ? stoppedWrite(error, attempt.details, attempt.dispatched)
