@@ -98,7 +98,7 @@ the blob, no client lists it, and it expires after
 | Calendar | Calendars, events in a time range, one event | Create, change and delete events without participants |
 | Calendar, **not built yet** | Reminders | Recurring events, reminders, creating and renaming a calendar |
 | Contacts | Address books, search, one card | Create, change and delete a card |
-| Contacts, **not built yet** | | Postal addresses, birthdays, titles, labels, groups, moving a card, creating and renaming an address book |
+| Contacts, **not built yet** | | Groups, moving a card, creating and renaming an address book |
 | Tasks, **not built yet** | List by due date and progress, one task | Create, change, complete and delete a task |
 | Filters | Sieve scripts, checking a script, the vacation reply | Save, activate and delete scripts, set the vacation reply |
 
@@ -125,8 +125,6 @@ the blob, no client lists it, and it expires after
    itself.
 1. **Nothing disappears silently.** When a write would drop content or switch
    something off that the caller did not name, the tool refuses or reports it.
-   **Not built yet** for the parts of a contact that the tools do not take, such
-   as labels, middle names and further organizations.
 1. **A check and the write after it see the same data.** Another client can
    change the account between the two. For emails, the vacation reply and saving
    or deleting a Sieve script, a tool that checks before it writes passes the
@@ -136,8 +134,10 @@ the blob, no client lists it, and it expires after
    busy account can cause that error. Stalwart 0.15 ignores `ifInState` for
    events, contacts and submissions, so a change made between the check and the
    write goes unnoticed there. Two clients that send the same draft at the same
-   moment can therefore send it twice. Stalwart compares the state once, when it
-   starts the write, so a change during the write itself can go unnoticed too.
+   moment can therefore send it twice. A change of a contact writes back entries
+   that it read, so the server makes its own ones in turn. Stalwart compares the
+   state once, when it starts the write, so a change during the write itself can go
+   unnoticed too.
 
 ## Rules by area
 
@@ -257,6 +257,42 @@ Stalwart has no JMAP interface for tasks. A task is a calendar entry of type
   **Not built yet.**
 - Stalwart cannot filter or sort by type, due date or progress, so the server
   does both after it reads the entries. **Not built yet.**
+
+### Contacts
+
+A card holds more than the tools take, and other clients write most of it.
+
+- **A change names what it replaces.** Emails, phones, organizations, titles,
+  notes and addresses are lists. An update holds changes to a list, never the new
+  list: it adds a value, or names the current value that it changes or removes.
+  An entry is named by its value, because Stalwart numbers the entries of a card
+  from a phone anew on each read. A value that the card holds twice cannot be
+  named, and a value that it already holds is not added. Both are refused.
+- **What a call does not name stays.** A changed entry keeps its types, its label
+  and whatever else it holds. Types that the input has no word for stay too. The
+  parts of a name change one by one. A new postal address replaces the whole old
+  one, with its map position and time zone, which would point to the old place.
+- **The display name is not guessed.** When it is just the parts of the name in
+  order, it follows a changed part. Otherwise the caller has to give it.
+- **A change leaves no old value behind.** Other clients store some values twice:
+  an address with a postal label on a line of its own, a second display name, or
+  an entry with translations. A change would reach only one of the two, so it is
+  refused. A label belongs to an address by its type, home or work. When the
+  types differ, the address can change. When one of the two has no type, the
+  change is refused.
+- **A birthday is a date with a year.** Stalwart writes a date without a year
+  wrongly into the cards that a phone reads. A birthday that the tool cannot
+  replace whole is refused: several of them, one in words, one stored as a
+  moment, one in another calendar, or the removal of one with a birthplace. A
+  lunar date looks like a day of the Gregorian year, so it has a field of its own
+  that names the calendar, and every write keeps that calendar. A moment of birth is shown in
+  UTC as `born_at`, never as a day, because the day depends on the place. Any
+  change of the card makes Stalwart store the moment in UTC, and an offset is
+  lost. The server cannot see the offset, so the descriptions say it instead of a
+  refusal.
+- **Custom labels survive every write.** Stalwart gives the labels that Apple
+  clients store to the wrong entries when it writes a card. Each write therefore
+  sends them back in the form in which the phone stored them.
 
 ### Search
 

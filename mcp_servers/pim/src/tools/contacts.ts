@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { SafeError } from "../errors.ts";
+import {
+  birthdaysOf,
+  bornAt,
+  card,
+  type Card,
+  displayName,
+  loadCard,
+  texts,
+} from "./contact-card.ts";
 import { decodeCursor, nextCursor } from "./cursor.ts";
 import { tool } from "./define.ts";
 import { requireShortId } from "./ids.ts";
@@ -54,29 +62,6 @@ export const listAddressBooks = tool({
   },
 });
 
-const named = z
-  .record(z.string(), z.record(z.string(), z.unknown()))
-  .nullable()
-  .optional();
-const card = z.object({
-  id: z.string(),
-  addressBookIds: z.record(z.string(), z.boolean()).nullable().optional(),
-  kind: z.string().nullable().optional(),
-  name: z
-    .object({
-      full: z.string().nullable().optional(),
-      components: z
-        .array(z.object({ kind: z.string(), value: z.string() }))
-        .nullable()
-        .optional(),
-    })
-    .nullable()
-    .optional(),
-  emails: named,
-  phones: named,
-  organizations: named,
-  notes: named,
-});
 const cardProperties = [
   "addressBookIds",
   "kind",
@@ -86,40 +71,15 @@ const cardProperties = [
   "organizations",
 ];
 
-/** Values of one string field across a JSContact map such as emails. */
-const values = (map: z.infer<typeof named>, field: string) =>
-  Object.values(map ?? {}).flatMap(({ [field]: value }) =>
-    typeof value === "string" ? [value] : [],
-  );
-
-const order = [
-  "title",
-  "given",
-  "given2",
-  "surname",
-  "surname2",
-  "generation",
-  "credential",
-];
-
-function displayName(name: z.infer<typeof card>["name"]) {
-  if (name?.full) return name.full;
-  const parts = (name?.components ?? []).toSorted(
-    (a, b) => order.indexOf(a.kind) - order.indexOf(b.kind),
-  );
-  return parts.length ? parts.map((part) => part.value).join(" ") : null;
-}
-
-function summarizeCard(value: unknown) {
-  const contact = expect(card, value);
+function summarizeCard(contact: Card) {
   return {
     contact_id: contact.id,
     address_book_ids: trueKeys(contact.addressBookIds),
     kind: contact.kind ?? null,
     name: displayName(contact.name),
-    emails: values(contact.emails, "address"),
-    phones: values(contact.phones, "number"),
-    organizations: values(contact.organizations, "name"),
+    emails: texts("emails", contact.emails),
+    phones: texts("phones", contact.phones),
+    organizations: texts("organizations", contact.organizations),
   };
 }
 
@@ -185,7 +145,7 @@ export const searchContacts = tool({
     return {
       items: page.ids.flatMap((contactId) => {
         const found = entry(list, contactId);
-        return found ? [summarizeCard(found)] : [];
+        return found ? [summarizeCard(expect(card, found))] : [];
       }),
       total: page.total ?? null,
       next_cursor: nextCursor(
@@ -203,22 +163,22 @@ export const getContact = tool({
   name: "pim_get_contact",
   effect: "read",
   description:
-    "Read one contact by ID: the summary fields, notes, and the whole JSContact card (RFC 9553) as `card`.",
+    "Read one contact by ID: the summary fields, titles, notes, addresses, birthday, and the whole JSContact card (RFC 9553) as `card`, which also holds the types (contexts, features) and labels of emails and phones. pim_update_contact names an entry by its value in emails, phones, organizations, titles, notes or addresses here. birthday is YYYY-MM-DD, or --MM-DD without a year; the year 1604 on a card from an iPhone means that no year is known. born_at is set instead when the card holds a moment of birth: it is in UTC, so the day at the place of birth can be the one before or after; ask the person before you name a birthday. birthday_other_calendar is set instead when the date is in a calendar other than the Gregorian one, such as the lunar date of { calendar: 'chinese', date: '1970-05-06' }; it is not that day of the Gregorian year, so do not use it as one.",
   input: { contact_id: id },
   async run(input, { jmap, signal }) {
-    requireShortId(input.contact_id);
-    const [result] = await jmap.call(
-      ["contacts"],
-      [["ContactCard/get", { ids: [input.contact_id] }]],
+    const { vCard: _raw, ...contact } = await loadCard(
+      jmap,
       signal,
+      input.contact_id,
     );
-    const found = entry(expect(getList, result).list, input.contact_id);
-    if (!found) throw new SafeError("NOT_FOUND");
-    const contact = expect(card, found);
     return {
-      ...summarizeCard(found),
-      notes: values(contact.notes, "note"),
-      card: found,
+      ...summarizeCard(contact),
+      titles: texts("titles", contact.titles),
+      notes: texts("notes", contact.notes),
+      addresses: texts("addresses", contact.addresses),
+      ...birthdaysOf(contact),
+      born_at: bornAt(contact),
+      card: contact,
     };
   },
 });

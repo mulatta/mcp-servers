@@ -19,6 +19,14 @@ const messages = {
     "The event has several locations, or one with more than a name, and a new location would drop them. Leave location out. Nothing was changed.",
   EXCEPTIONS_REFUSED:
     "Single dates of this recurring event were cancelled, changed or added. They would stay at the old time while the series moves, so a cancelled date would come back. Leave start, time_zone and all_day out. Nothing was changed.",
+  CONTACT_ENTRY_REFUSED:
+    "replaces has to equal one current value of its field exactly, as pim_get_contact shows it, and a value cannot be in the field twice. Read the contact again. If the card already holds the same value twice, change it in another client. Nothing was changed.",
+  CONTACT_NAME_REFUSED:
+    "The display name of this contact is not just its name parts in order, or nothing would be left of the name. Give the whole display name in name as well. Nothing was changed.",
+  CONTACT_VALUE_REPEATED:
+    "The card holds this value a second time, as a translation or as another display name, or it has a postal label on a line of its own that can belong to this address. The old value would stay there. Change the contact in another client. Nothing was changed.",
+  BIRTHDAY_REFUSED:
+    "The contact has several birthdays, one that is a moment or words instead of a date, one in a calendar other than the Gregorian one, or one with a birthplace that would be lost. Leave birthday out. Nothing was changed.",
   NOT_A_DRAFT:
     "The email is not a draft in the Drafts mailbox. Nothing was changed.",
   NOT_IN_TRASH:

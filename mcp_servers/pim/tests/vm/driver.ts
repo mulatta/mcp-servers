@@ -107,6 +107,20 @@ async function caldav(name: string, body?: string) {
   if (!response.ok && !(body === undefined && response.status === 404))
     throw new Error(`HTTP ${response.status} for ${name}.ics`);
 }
+async function carddav(name: string, lines?: string[]): Promise<string> {
+  const response = await fetch(
+    `${stalwart}/dav/card/${encodeURIComponent(user)}/default/${name}.vcf`,
+    lines
+      ? {
+          method: "PUT",
+          headers: { authorization, "content-type": "text/vcard" },
+          body: ["BEGIN:VCARD", ...lines, "END:VCARD", ""].join("\r\n"),
+        }
+      : { headers: { authorization } },
+  );
+  if (!response.ok) throw new Error(`HTTP ${response.status} for ${name}.vcf`);
+  return (await response.text()).replaceAll("\r\n ", "");
+}
 async function jmap(method: string, args: Result): Promise<Result> {
   const headers = { authorization, "content-type": "application/json" };
   const session = (await (
@@ -1672,17 +1686,38 @@ await step("events of other clients", async () => {
   for (const name of stored) await caldav(name);
 });
 
+// Stalwart 0.15 adds isOrdered to a name or an address that it writes anew.
+const unordered = (value: unknown): unknown =>
+  JSON.parse(
+    JSON.stringify(value ?? null, (key, inner) =>
+      key === "isOrdered" ? undefined : inner,
+    ),
+  );
+const sameFields = (left: Result, right: Result, fields: string[]) => {
+  for (const field of fields)
+    check(
+      isDeepStrictEqual(unordered(left[field]), unordered(right[field])),
+      `${field} stays: ${JSON.stringify(left[field])} is not ${JSON.stringify(right[field])}`,
+    );
+};
+
 await step("contacts", async () => {
   const books = (await call("pim_list_address_books")).items;
   check(books.length, "an address book");
   const { contact_id } = await call("pim_create_contact", {
     address_book_id: books[0].address_book_id,
     given_name: word,
+    middle_name: "King",
     surname: "Ada",
-    emails: ["ada@example.test"],
-    phones: ["+1 555 0100"],
+    emails: [{ value: "ada@example.test", types: ["work"], label: "Desk" }],
+    phones: [{ value: "+1 555 0100", types: ["private", "mobile"] }],
+    addresses: [
+      { value: { street: "1 Main St", country: "USA" }, types: ["private"] },
+    ],
     organization: "Example Org",
+    title: "Analyst",
     note: "From the VM",
+    birthday: "1990-05-06",
   });
   // Contact search matches whole name words; a hyphen would split the marker.
   await until("contact in the search index", async () => {
@@ -1691,22 +1726,55 @@ await step("contacts", async () => {
       ? true
       : undefined;
   });
-  const card = await call("pim_get_contact", { contact_id });
+  const { card, ...shown } = await call("pim_get_contact", { contact_id });
   check(
-    card.emails[0] === "ada@example.test" && card.notes[0] === "From the VM",
-    "details",
+    isDeepStrictEqual(
+      [shown.name, shown.titles, shown.notes, shown.addresses, shown.birthday],
+      [
+        `${word} King Ada`,
+        ["Analyst"],
+        ["From the VM"],
+        ["1 Main St, USA"],
+        "1990-05-06",
+      ],
+    ),
+    `details: ${JSON.stringify(shown)}`,
+  );
+  check(
+    isDeepStrictEqual(
+      [card.emails.k1, card.phones.k1],
+      [
+        {
+          address: "ada@example.test",
+          contexts: { work: true },
+          label: "Desk",
+        },
+        {
+          number: "+1 555 0100",
+          contexts: { private: true },
+          features: { mobile: true },
+        },
+      ],
+    ),
+    `types and labels: ${JSON.stringify(card)}`,
   );
   await call("pim_update_contact", {
     contact_id,
-    emails: ["ada2@example.test"],
-    organization: null,
+    emails: [{ replaces: "ada@example.test", value: "ada2@example.test" }],
+    organizations: [{ replaces: "Example Org", value: null }],
+    middle_name: null,
+    birthday: null,
   });
   const updated = await call("pim_get_contact", { contact_id });
   check(
-    updated.emails.join() === "ada2@example.test" &&
-      updated.organizations.length === 0,
-    "updated",
+    updated.name === `${word} Ada` &&
+      updated.emails.join() === "ada2@example.test" &&
+      updated.card.emails.k1.label === "Desk" &&
+      updated.organizations.length === 0 &&
+      updated.birthday === null,
+    `updated: ${JSON.stringify(updated)}`,
   );
+  sameFields(updated.card, card, ["phones", "titles", "notes"]);
   await call("pim_delete_contact", { contact_id });
   await refused("NOT_FOUND", "pim_get_contact", { contact_id });
 });
@@ -1727,7 +1795,7 @@ await step("contacts by date", async () => {
   const contact_ids = Object.keys(names);
   await call("pim_update_contact", {
     contact_id: contact_ids[0],
-    note: "changed",
+    notes: [{ value: "changed" }],
   });
   const named = (items: Result[]) =>
     items.flatMap(({ contact_id }) => names[contact_id] ?? []).join();
@@ -1764,6 +1832,343 @@ await step("contacts by date", async () => {
   );
   for (const contact_id of contact_ids)
     await call("pim_delete_contact", { contact_id });
+});
+
+async function storeCard(name: string, lines: string[]): Promise<string> {
+  await carddav(name, [...lines, `UID:${name}`]);
+  const { list } = await jmap("ContactCard/get", {
+    ids: null,
+    properties: ["id", "uid"],
+  });
+  return list.find((card: Result) => card.uid === name).id;
+}
+
+await step("two changes of one contact at once", async () => {
+  const contact_id = await storeCard(`${word}-twice`, [
+    "VERSION:3.0",
+    "FN:Ada",
+    "item1.TEL:+1 555 0100",
+    "item1.X-ABLabel:Boat",
+    "TITLE:Analyst",
+  ]);
+  let [number, title] = ["+1 555 0100", "Analyst"];
+  for (let round = 0; round < 6; round++) {
+    const change = (field: string, replaces: string, value: string) =>
+      call("pim_update_contact", {
+        contact_id,
+        [field]: [{ replaces, value }],
+      });
+    const [nextNumber, nextTitle] = [`+1 555 020${round}`, `Rank ${round}`];
+    await Promise.all([
+      change("phones", number, nextNumber),
+      change("titles", title, nextTitle),
+    ]);
+    [number, title] = [nextNumber, nextTitle];
+    const { card } = await call("pim_get_contact", { contact_id });
+    check(
+      JSON.stringify(card.phones).includes(number) &&
+        JSON.stringify(card.titles).includes(title),
+      `both changes stay: ${JSON.stringify([card.phones, card.titles])}`,
+    );
+  }
+  await call("pim_delete_contact", { contact_id });
+});
+
+await step("a contact that a phone wrote", async () => {
+  const photo = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgM=";
+  const store = (name: string) =>
+    storeCard(name, [
+      "VERSION:3.0",
+      "N:Lovelace;Ada;King;Dr.;",
+      "FN:Dr. Ada King Lovelace",
+      "X-PHONETIC-FIRST-NAME:Eida",
+      "ORG:Example Org;Engines",
+      "ORG:Second Org",
+      "EMAIL;type=INTERNET;type=HOME;type=pref:home@example.test",
+      ...Array.from({ length: 10 }, (_, index) => [
+        `item${index}.EMAIL;type=INTERNET:e${index}@example.test`,
+        `item${index}.X-ABLabel:Label ${index}`,
+      ]).flat(),
+      "TEL;type=CELL;type=VOICE;type=pref:+1 555 0100",
+      "TEL;type=HOME:+1 555 0101",
+      "item20.ADR:;;2 Side St;Shelbyville;IL;12346;USA",
+      "item20.X-ABLabel:Cabin",
+      "BDAY;value=date:1815-12-10",
+      "NOTE:First",
+      "NOTE:Second",
+      `PHOTO;ENCODING=b;TYPE=JPEG:${photo}`,
+    ]);
+  const labelsOf = (vcard: string) =>
+    Object.fromEntries(
+      [...vcard.matchAll(/^(item\d+)\.X-ABLabel:(.*)$/gim)].map((line) => [
+        line[1],
+        line[2],
+      ]),
+    );
+
+  const contact_id = await store(`${word}-phone`);
+  const vcard = await carddav(`${word}-phone`);
+  const { card: before } = await call("pim_get_contact", { contact_id });
+  await call("pim_update_contact", {
+    contact_id,
+    phones: [{ replaces: "+1 555 0100", value: "+1 555 0199" }],
+    surname: "Byron",
+    name: "Dr. Ada King Byron",
+    organizations: [{ replaces: "Example Org", value: "New Org" }],
+    notes: [{ replaces: "First", value: "Changed" }],
+  });
+  const { card: after } = await call("pim_get_contact", { contact_id });
+  sameFields(after, before, ["emails", "addresses", "anniversaries", "media"]);
+  check(
+    isDeepStrictEqual(
+      [after.phones, after.organizations, after.notes],
+      [
+        {
+          ...before.phones,
+          k1: { ...before.phones.k1, number: "+1 555 0199" },
+        },
+        {
+          ...before.organizations,
+          k1: { ...before.organizations.k1, name: "New Org" },
+        },
+        { ...before.notes, k1: { note: "Changed" } },
+      ],
+    ),
+    `one entry of each field changed: ${JSON.stringify(after)}`,
+  );
+  const kinds = (card: Result) =>
+    card.name.components.map((part: Result) => `${part.kind}=${part.value}`);
+  check(
+    kinds(after).join() === "surname=Byron,given=Ada,given2=King,title=Dr.",
+    `the other name parts stay: ${JSON.stringify(after.name)}`,
+  );
+  const changed = await carddav(`${word}-phone`);
+  check(
+    isDeepStrictEqual(labelsOf(changed), labelsOf(vcard)) &&
+      Object.keys(labelsOf(changed)).length === 11 &&
+      changed.includes(photo) &&
+      changed.includes("X-PHONETIC-FIRST-NAME:Eida"),
+    `the phone finds its labels and photo: ${changed}`,
+  );
+
+  await call("pim_update_contact", {
+    contact_id,
+    emails: [
+      { replaces: "e3@example.test", value: null },
+      { value: "new@example.test", types: ["work"] },
+    ],
+  });
+  const { card: fewer } = await call("pim_get_contact", { contact_id });
+  const kept = Object.entries(before.emails as Result).filter(
+    ([, email]) => email.address !== "e3@example.test",
+  );
+  check(
+    kept.length === 10 &&
+      isDeepStrictEqual(fewer.emails, {
+        ...Object.fromEntries(kept),
+        k12: { address: "new@example.test", contexts: { work: true } },
+      }),
+    `only that email is gone: ${JSON.stringify(fewer.emails)}`,
+  );
+  sameFields(fewer, after, ["addresses", "phones", "notes", "name"]);
+  await refused("CONTACT_ENTRY_REFUSED", "pim_update_contact", {
+    contact_id,
+    emails: [{ replaces: "e3@example.test", value: "x@example.test" }],
+  });
+  await call("pim_update_contact", { contact_id, name: "The Countess" });
+  await refused("CONTACT_NAME_REFUSED", "pim_update_contact", {
+    contact_id,
+    surname: "Noel",
+  });
+  await call("pim_delete_contact", { contact_id });
+
+  const other = await store(`${word}-raw`);
+  const raw = async (patch: Result) => {
+    await jmap("ContactCard/set", { update: { [other]: patch } });
+    return (await jmap("ContactCard/get", { ids: [other] })).list[0].emails;
+  };
+  const shifted = await raw({ "notes/k1/note": "Changed" });
+  check(
+    !isDeepStrictEqual(shifted, before.emails) &&
+      !("Cabin" in labelsOf(await carddav(`${word}-raw`))),
+    `Stalwart 0.15 mixes up labels by itself: ${JSON.stringify(shifted)}`,
+  );
+  await raw({ "emails/k1": null });
+  const emptied = await carddav(`${word}-raw`);
+  check(
+    /EMAIL[^:\r\n]*:\r?$/m.test(emptied) && !/EMAIL[^:\r\n]*:\r?$/m.test(vcard),
+    `Stalwart 0.15 leaves an empty line for null: ${emptied}`,
+  );
+  await call("pim_delete_contact", { contact_id: other });
+});
+
+await step("values that a card holds in another form", async () => {
+  const name = `${word}-forms`;
+  const contact_id = await storeCard(name, [
+    "VERSION:3.0",
+    "N:Lovelace;Ada;;;",
+    "FN:Ada Lovelace",
+    "ADR;TYPE=HOME:;;10 Old St;;;;",
+    "ADR;TYPE=WORK:;;30 Work St;;;;",
+    "LABEL;TYPE=HOME:10 Old St",
+    "TEL;VALUE=uri:tel:+12025550101",
+    "TEL;VALUE=uri:tel:+12025550103",
+    "BDAY:1990-05-06T00:30:00+09:00",
+  ]);
+  const shown = await call("pim_get_contact", { contact_id });
+  check(
+    shown.birthday === null && shown.born_at === "1990-05-05T15:30:00Z",
+    `a moment of birth: ${JSON.stringify([shown.birthday, shown.born_at])}`,
+  );
+  check(
+    (await carddav(name)).includes("BDAY:1990-05-06T00:30:00+09:00\r\n"),
+    "the card holds the offset before a change",
+  );
+  await refused("BIRTHDAY_REFUSED", "pim_update_contact", {
+    contact_id,
+    birthday: "1990-05-06",
+  });
+  const address = { replaces: "10 Old St", value: { street: "20 New St" } };
+  await refused("CONTACT_VALUE_REPEATED", "pim_update_contact", {
+    contact_id,
+    addresses: [address],
+  });
+  await call("pim_update_contact", {
+    contact_id,
+    phones: [
+      { replaces: "tel:+12025550101", value: "+1 202 555 0102" },
+      { replaces: "tel:+12025550103", value: "tel:+12025550104" },
+    ],
+    addresses: [{ replaces: "30 Work St", value: { street: "40 Work St" } }],
+  });
+  const vcard = await carddav(name);
+  check(
+    /^TEL(?![^:]*VALUE)[^:]*:\+1 202 555 0102\r?$/im.test(vcard) &&
+      /^TEL[^:]*VALUE=URI[^:]*:tel:\+12025550104\r?$/im.test(vcard) &&
+      vcard.includes("LABEL;TYPE=HOME:10 Old St") &&
+      vcard.includes("40 Work St") &&
+      !vcard.includes("30 Work St"),
+    `the phone finds the new values: ${vcard}`,
+  );
+  check(
+    /^BDAY;PROP-ID=k1:1990-05-05T15:30:00Z\r?$/m.test(vcard),
+    `Stalwart 0.15 drops the offset of a birthday: ${vcard}`,
+  );
+  await call("pim_delete_contact", { contact_id });
+
+  const lunar = await storeCard(`${word}-lunar`, [
+    "VERSION:4.0",
+    "FN:Ada Lovelace",
+    "BDAY;CALSCALE=CHINESE:19700506",
+    "NOTE:First",
+  ]);
+  const born = await call("pim_get_contact", { contact_id: lunar });
+  check(
+    born.birthday === null &&
+      isDeepStrictEqual(born.birthday_other_calendar, {
+        calendar: "chinese",
+        date: "1970-05-06",
+      }),
+    `a lunar birthday: ${JSON.stringify(born)}`,
+  );
+  for (const birthday of ["1970-06-09", null])
+    await refused("BIRTHDAY_REFUSED", "pim_update_contact", {
+      contact_id: lunar,
+      birthday,
+    });
+  await call("pim_update_contact", {
+    contact_id: lunar,
+    notes: [{ replaces: "First", value: "Changed" }],
+  });
+  const lunarLine = /^BDAY(?=[^:]*;CALSCALE=CHINESE)[^:]*:19700506\r?$/im;
+  const keptLunar = await carddav(`${word}-lunar`);
+  check(
+    lunarLine.test(keptLunar) && keptLunar.includes("Changed"),
+    `another change keeps the lunar calendar: ${keptLunar}`,
+  );
+  await jmap("ContactCard/set", {
+    update: { [lunar]: { "notes/k1/note": "Raw" } },
+  });
+  const lostLunar = await carddav(`${word}-lunar`);
+  check(
+    !lunarLine.test(lostLunar) && lostLunar.includes("Raw"),
+    `Stalwart 0.15 drops the calendar of a date by itself: ${lostLunar}`,
+  );
+  await call("pim_delete_contact", { contact_id: lunar });
+
+  const translated = await storeCard(`${word}-translated`, [
+    "VERSION:4.0",
+    "N;ALTID=1;LANGUAGE=en:Lovelace;Ada;;;",
+    "N;ALTID=1;LANGUAGE=ko:러브레이스;에이다;;;",
+    "FN;ALTID=1;LANGUAGE=en:Ada Lovelace",
+    "FN;ALTID=1;LANGUAGE=ko:에이다 러브레이스",
+    "ADR;ALTID=1;LANGUAGE=en:;;1 Main St;Seoul;;;",
+    "ADR;ALTID=1;LANGUAGE=ko:;;1 큰길;서울;;;",
+    "NOTE:First",
+  ]);
+  for (const change of [
+    { addresses: [{ replaces: "1 Main St, Seoul", value: null }] },
+    { surname: "Byron" },
+  ])
+    await refused("CONTACT_VALUE_REPEATED", "pim_update_contact", {
+      contact_id: translated,
+      ...change,
+    });
+  await call("pim_update_contact", {
+    contact_id: translated,
+    notes: [{ replaces: "First", value: "Changed" }],
+  });
+  const kept = await carddav(`${word}-translated`);
+  check(
+    ["1 큰길", "1 Main St", "에이다 러브레이스", "Changed"].every((text) =>
+      kept.includes(text),
+    ),
+    `another change keeps the translations: ${kept}`,
+  );
+  await call("pim_delete_contact", { contact_id: translated });
+});
+
+await step("a value that moves to another field", async () => {
+  const email = `${word}@moved.example.org`;
+  const search = async (filter: Result) =>
+    (await call("pim_search_contacts", filter)).items.map(
+      ({ contact_id }: Result) => contact_id,
+    );
+  const indexed = (contact_id: string, filter: Result) =>
+    until("the contact in the search index", async () =>
+      (await search(filter)).includes(contact_id) ? true : undefined,
+    );
+  const store = async (name: string) => {
+    const contact_id = await storeCard(name, [
+      "VERSION:4.0",
+      `FN:${name}`,
+      `NOTE:${email}`,
+    ]);
+    await indexed(contact_id, { text: email });
+    return contact_id;
+  };
+  const contact_id = await store(`${word}-moved`);
+  await call("pim_update_contact", {
+    contact_id,
+    emails: [{ value: email }],
+    notes: [{ replaces: email, value: null }],
+  });
+  const later = await store(`${word}-later`);
+  check(
+    !(await search({ email })).includes(contact_id),
+    "Stalwart 0.15 does not index a value that moved in one call",
+  );
+  await call("pim_update_contact", {
+    contact_id: later,
+    notes: [{ replaces: email, value: null }],
+  });
+  await call("pim_update_contact", {
+    contact_id: later,
+    emails: [{ value: email }],
+  });
+  await indexed(later, { email });
+  for (const id of [contact_id, later])
+    await call("pim_delete_contact", { contact_id: id });
 });
 
 await step("the ID of an occurrence elsewhere", async () => {
@@ -1832,7 +2237,7 @@ await step("the ID of an occurrence elsewhere", async () => {
     ["pim_create_contact", { address_book_id: book, name }],
     ["pim_search_contacts", { address_book_id: book }],
     ["pim_get_contact", { contact_id: contact }],
-    ["pim_update_contact", { contact_id: contact, note: name }],
+    ["pim_update_contact", { contact_id: contact, notes: [{ value: name }] }],
     ["pim_get_sieve_script", { script_id: occurrence(script_id) }],
     ["pim_activate_sieve_script", { script_id: occurrence(script_id) }],
     [

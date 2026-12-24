@@ -57,14 +57,18 @@ allowed by name. It:
    long email and a word in brackets at the start of a subject. It searches
    imported mail in every order and with every filter. It gives IDs that
    Stalwart takes for an email or a mailbox that they do not name, and checks
-   that nothing changes. It sorts contacts by both dates. It gives the ID of an
-   occurrence to each tool that takes the ID of a calendar, an address book, a
-   contact or a script, and checks that nothing changes. It also checks that
-   Stalwart 0.15 does not find a PDF by `hasAttachment`, ignores `ifInState` for
-   events and contacts, looks for a word in one language only, wraps a large
-   `minSize` around, and sorts no contacts without a filter. When an upgrade
-   makes one of these checks fail, the server can use the feature or drop its
-   workaround;
+   that nothing changes. It sorts contacts by both dates. It stores a contact
+   over CardDAV as a phone writes it, with custom labels, several organizations
+   and a photo, and checks over CardDAV what a change leaves. Other stored
+   contacts have a postal label, phone URIs, a moment of birth, a lunar birthday
+   and translations. It moves an email address from the notes to the emails of a
+   contact and searches for it. It gives the ID of an occurrence to each tool
+   that takes the ID of a calendar, an address book, a contact or a script, and
+   checks that nothing changes. It also checks that Stalwart 0.15 does not find
+   a PDF by `hasAttachment`, ignores `ifInState` for events and contacts, looks
+   for a word in one language only, wraps a large `minSize` around, and sorts no
+   contacts without a filter. When an upgrade makes one of these checks fail,
+   the server can use the feature or drop its workaround;
 1. checks that the second account received the mail;
 1. purges the second account and checks that Stalwart deletes mail that is in
    Trash or Junk, also when it is in the Inbox too;

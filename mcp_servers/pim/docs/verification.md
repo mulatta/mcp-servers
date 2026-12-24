@@ -1,5 +1,37 @@
 # Verification record
 
+## 2026-12-25: VM test of contacts
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes against
+Stalwart 0.15.5, with every tool allowed by name:
+
+- a contact stored over CardDAV as a phone writes it, with 11 emails, 10 of them
+  with a custom label, keeps every label, the photo, the other organization, the
+  other note and the other parts of its name when one phone number, organization,
+  note and surname change, and when one email is removed. The labels were read
+  over CardDAV;
+- a change sent straight to Stalwart moves the labels of such a contact to other
+  emails;
+- a change of an address that has a `LABEL` line or a translation, and of a
+  translated name, is refused. Another change of the same card keeps the
+  translations. A work address changes beside a `LABEL` line of the home address,
+  and the line stays;
+- a phone stored as a URI becomes a plain number without `VALUE=URI`, or another
+  URI with it. This was read over CardDAV;
+- a birthday with a time and an offset is shown as `born_at`, not as a day.
+  `1990-05-06T00:30:00+09:00` is `1990-05-05T15:30:00Z` in the vCard after a
+  change of other fields;
+- a new number and a new title sent at the same moment both stay, six times in a row;
+- a birthday with `CALSCALE=CHINESE` is shown with its calendar and keeps it over
+  CardDAV after a change of a note, which a change sent straight to Stalwart does
+  not;
+- an email address that moves from a note to the emails in one call is not found
+  by `email`, and in two calls it is.
+
+Not shown: how an iPhone displays a card after such a change, and a change by
+another client between the read and the write of a contact, which Stalwart 0.15
+does not detect.
+
 ## 2026-12-25: VM test of spam reports
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes against

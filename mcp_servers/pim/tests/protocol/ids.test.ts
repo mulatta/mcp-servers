@@ -58,7 +58,7 @@ test.each<[string, Record<string, unknown>]>([
   ["pim_search_contacts", { address_book_id: occurrence }],
   ["pim_create_contact", { address_book_id: occurrence, name: "x" }],
   ["pim_get_contact", { contact_id: occurrence }],
-  ["pim_update_contact", { contact_id: occurrence, note: "x" }],
+  ["pim_update_contact", { contact_id: occurrence, notes: [{ value: "x" }] }],
   ["pim_delete_contact", { contact_id: occurrence }],
   ["pim_get_sieve_script", { script_id: occurrence }],
   ["pim_activate_sieve_script", { script_id: occurrence }],

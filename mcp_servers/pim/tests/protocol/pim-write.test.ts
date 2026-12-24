@@ -352,11 +352,17 @@ describe("contact", () => {
     const result = await env.call("pim_create_contact", {
       address_book_id: "b1",
       given_name: "Ada",
+      middle_name: "King",
       surname: "Example",
-      emails: ["ada@example.test"],
-      phones: ["+82 10 0000 0000"],
+      emails: [{ value: "ada@example.test", types: ["work"] }],
+      phones: [
+        { value: "+82 10 0000 0000", types: ["private", "mobile"], label: "x" },
+      ],
+      addresses: [{ value: { street: "1 Main St", country: "USA" } }],
       organization: "Example Org",
+      title: "Analyst",
       note: "Met at a conference",
+      birthday: "1990-05-06",
     });
     expect(result.structured).toMatchObject({
       contact_id: "k9",
@@ -369,16 +375,36 @@ describe("contact", () => {
       kind: "individual",
       addressBookIds: { b1: true },
       name: {
-        full: "Ada Example",
+        full: "Ada King Example",
         components: [
-          { "@type": "NameComponent", kind: "given", value: "Ada" },
-          { "@type": "NameComponent", kind: "surname", value: "Example" },
+          { kind: "given", value: "Ada" },
+          { kind: "given2", value: "King" },
+          { kind: "surname", value: "Example" },
         ],
       },
-      emails: { e1: { "@type": "EmailAddress", address: "ada@example.test" } },
-      phones: { p1: { "@type": "Phone", number: "+82 10 0000 0000" } },
-      organizations: { o1: { "@type": "Organization", name: "Example Org" } },
-      notes: { n1: { "@type": "Note", note: "Met at a conference" } },
+      emails: { k1: { address: "ada@example.test", contexts: { work: true } } },
+      phones: {
+        k1: {
+          number: "+82 10 0000 0000",
+          contexts: { private: true },
+          features: { mobile: true },
+          label: "x",
+        },
+      },
+      addresses: {
+        k1: {
+          components: [
+            { kind: "name", value: "1 Main St" },
+            { kind: "country", value: "USA" },
+          ],
+        },
+      },
+      organizations: { k1: { name: "Example Org" } },
+      titles: { k1: { kind: "title", name: "Analyst" } },
+      notes: { k1: { note: "Met at a conference" } },
+      anniversaries: {
+        k1: { kind: "birth", date: { year: 1990, month: 5, day: 6 } },
+      },
     });
   });
 
@@ -396,21 +422,9 @@ describe("contact", () => {
     });
   });
 
-  test("updates replace the given fields and deletes are confirmed", async () => {
-    env = await connected({
-      tools: ["pim_update_contact", "pim_delete_contact"],
-    });
-    env.stalwart.jmap = answer({
-      "ContactCard/set": { updated: { k1: null }, destroyed: ["k1"] },
-    });
-    await env.call("pim_update_contact", {
-      contact_id: "k1",
-      emails: [],
-      organization: null,
-    });
-    expect(setArgs("ContactCard/set").update).toEqual({
-      k1: { emails: null, organizations: null },
-    });
+  test("a deletion is confirmed", async () => {
+    env = await connected({ tools: ["pim_delete_contact"] });
+    env.stalwart.jmap = answer({ "ContactCard/set": { destroyed: ["k1"] } });
     expect(
       (await env.call("pim_delete_contact", { contact_id: "k1" })).structured,
     ).toEqual({ deleted: "k1" });
