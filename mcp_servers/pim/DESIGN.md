@@ -167,7 +167,8 @@ accepted submission is not a sent mail.
   reply for a refusal. Queued is not delivered: another mail server can still
   refuse the message later, and the tool description says so.
 - When every recipient is refused, the call is an error and the message is back
-  in Drafts.
+  in Drafts. The error names the refused addresses, also those in Bcc: the caller
+  owns the draft and can read them there, and without them nobody could correct it.
 - When some are refused, the call succeeds and names them.
 - A stored draft is sent under the identity that has its From address, whatever the
   case of the letters. When there is none, the call is refused and asks for
