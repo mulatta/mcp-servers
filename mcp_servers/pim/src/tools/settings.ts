@@ -2,7 +2,15 @@ import { z } from "zod";
 import { SafeError } from "../errors.ts";
 import type { Call } from "../jmap/client.ts";
 import { tool, type ToolContext } from "./define.ts";
-import { entry, expect, getList, id, stateList, utcDate } from "./schema.ts";
+import {
+  changesSomething,
+  entry,
+  expect,
+  getList,
+  id,
+  stateList,
+  utcDate,
+} from "./schema.ts";
 import { created, inReadState, single } from "./set.ts";
 
 const vacation = z.object({
@@ -390,7 +398,7 @@ export const setVacation = tool({
     subject: shorterThan(512).nullable().optional(),
     text_body: shorterThan(2048).nullable().optional(),
   },
-  check: (input) => Object.values(input).some((value) => value !== undefined),
+  check: changesSomething(),
   idempotent: true,
   run: (input, context) =>
     inReadState(context.attempt, async () => {

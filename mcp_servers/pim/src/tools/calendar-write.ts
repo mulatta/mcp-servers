@@ -4,7 +4,7 @@ import type { Jmap } from "../jmap/client.ts";
 import { loadEvent } from "./calendar.ts";
 import { tool } from "./define.ts";
 import type { EventFields } from "./event-properties.ts";
-import { id } from "./schema.ts";
+import { changesSomething, id } from "./schema.ts";
 import { created, single } from "./set.ts";
 
 const localDateTime = z
@@ -32,6 +32,9 @@ const wholeDays = (input: {
 }) =>
   (input.start === undefined || input.start.endsWith("T00:00:00")) &&
   (input.duration === undefined || /^P\d[^T]*$/.test(input.duration));
+const wholeDaysRule =
+  "all_day needs a start at T00:00:00 and a duration of whole days, such as P1D";
+const noZoneRule = "Leave time_zone out of an all_day event";
 
 const locations = (name: string | null | undefined) =>
   name ? { l1: { "@type": "Location", name } } : null;
@@ -53,8 +56,12 @@ export const createEvent = tool({
     description: text.optional(),
     location: z.string().min(1).max(1000).optional(),
   },
-  check: (input) =>
-    input.all_day ? wholeDays(input) && !input.time_zone : !!input.time_zone,
+  check(input) {
+    if (!input.all_day)
+      return input.time_zone ? undefined : "Give time_zone, or set all_day";
+    if (!wholeDays(input)) return wholeDaysRule;
+    return input.time_zone ? noZoneRule : undefined;
+  },
   async run(input, { jmap, signal, attempt }) {
     const uid = crypto.randomUUID();
     const event: EventFields = {
@@ -115,11 +122,11 @@ export const updateEvent = tool({
     description: text.nullable().optional(),
     location: z.string().min(1).max(1000).nullable().optional(),
   },
-  check: (input) =>
-    Object.entries(input).some(
-      ([key, value]) => key !== "event_id" && value !== undefined,
-    ) &&
-    (input.all_day !== true || wholeDays(input)),
+  check(input) {
+    if (input.all_day && !wholeDays(input)) return wholeDaysRule;
+    if (input.all_day && input.time_zone) return noZoneRule;
+    return changesSomething("event_id")(input);
+  },
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
     const stored = await loadWritable(jmap, signal, input.event_id);

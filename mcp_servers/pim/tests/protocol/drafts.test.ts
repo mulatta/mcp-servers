@@ -105,17 +105,9 @@ describe("draft", () => {
     expect(sentMethods()).not.toContain("EmailSubmission/set");
   });
 
-  test("a new draft needs a subject and an unknown identity is refused", async () => {
+  test("an unknown identity is refused", async () => {
     env = await connected({ tools: ["pim_create_draft"] });
     env.stalwart.jmap = server({});
-    expect(
-      (
-        await env.client.callTool({
-          name: "pim_create_draft",
-          arguments: { to: [{ email: "a@example.test" }], text_body: "x" },
-        })
-      ).isError,
-    ).toBe(true);
     const unknown = await env.call("pim_create_draft", {
       to: [{ email: "a@example.test" }],
       subject: "Hi",

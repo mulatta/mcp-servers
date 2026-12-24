@@ -134,7 +134,10 @@ export const searchEvents = tool({
   },
   check: (input) => {
     const span = Date.parse(input.before) - Date.parse(input.after);
-    return span > 0 && span <= yearMs;
+    if (span <= 0) return "before must be later than after";
+    return span > yearMs
+      ? "after and before can be at most 365 days apart"
+      : undefined;
   },
   async run(input, { jmap, signal }) {
     const position = decodeCursor("pim_search_events", input);

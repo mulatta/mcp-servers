@@ -277,7 +277,9 @@ pass only descriptions and error messages to the model.
 Failures return `isError: true` with a text block holding JSON
 `{ "code", "message" }`. Raw upstream errors are never returned, except the SMTP
 reply for a refused recipient. Requests running past 30 seconds return `TIMEOUT`
-(writes: `WRITE_OUTCOME_UNKNOWN` once sent).
+(writes: `WRITE_OUTCOME_UNKNOWN` once sent). An input that breaks a rule of the
+tool is refused before anything is sent, with a plain text that names the rule
+instead of the JSON.
 
 The sending tools and `pim_update_draft` add `details` when they know how far
 the call came: `applied` lists the steps that applied, `stopped_at` names the

@@ -18,7 +18,6 @@ several and never the owner of the data.
 The agent sees only tool descriptions, results and error messages. Anything it
 must know to call a tool safely is therefore in one of those three. An input
 that the server refuses gets an error that names the broken rule.
-**Not built yet.**
 
 ## Shape
 

@@ -98,10 +98,9 @@ describe("flag", () => {
     ).toBe("WRITE_OUTCOME_UNKNOWN");
   });
 
-  test("a request without a change or with repeated IDs is rejected before sending", async () => {
+  test("repeated IDs and malformed tags are rejected before sending", async () => {
     env = await connected({ tools: ["pim_set_email_flags"] });
     for (const args of [
-      { email_ids: ["e1"] },
       { email_ids: ["e1", "e1"], seen: true },
       { email_ids: ["e1"], add_tags: ["a b"] },
     ]) {

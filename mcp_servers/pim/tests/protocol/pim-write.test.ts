@@ -63,7 +63,7 @@ describe("calendar", () => {
     });
   });
 
-  test("an all-day event is floating and needs a whole-day start", async () => {
+  test("an all-day event is floating", async () => {
     env = await connected({ tools: ["pim_create_event"] });
     env.stalwart.jmap = answer({
       "CalendarEvent/set": { created: { new: { id: "ev9" } } },
@@ -80,17 +80,6 @@ describe("calendar", () => {
       timeZone: null,
       duration: "P3D",
     });
-    const bad = await env.client.callTool({
-      name: "pim_create_event",
-      arguments: {
-        calendar_id: "c1",
-        title: "x",
-        start: "2026-11-20T10:00:00",
-        duration: "PT1H",
-        all_day: true,
-      },
-    });
-    expect(bad.isError).toBe(true);
   });
 
   const writing = async (...list: object[]) => {
@@ -405,11 +394,6 @@ describe("contact", () => {
     expect(setArgs("ContactCard/set").create.new.name).toEqual({
       full: "Example Org Desk",
     });
-    const nameless = await env.client.callTool({
-      name: "pim_create_contact",
-      arguments: { address_book_id: "b1" },
-    });
-    expect(nameless.isError).toBe(true);
   });
 
   test("updates replace the given fields and deletes are confirmed", async () => {

@@ -14,6 +14,13 @@ export function expect<T extends z.ZodType>(
   return parsed.data;
 }
 
+export const changesSomething = (target?: string) => (input: object) =>
+  Object.entries(input).some(
+    ([key, value]) => key !== target && value !== undefined,
+  )
+    ? undefined
+    : "Give at least one field to change";
+
 /** RFC 3339 date-time with any offset, sent as a JMAP UTCDate. */
 export const utcDate = z.iso
   .datetime({ offset: true })
