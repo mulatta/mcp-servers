@@ -10,6 +10,8 @@ any other client. The server speaks MCP over stdio or authenticated HTTP.
   group; drafting and sending are separate groups.
 - The password can do whatever the account can, so the write groups are the
   only restriction this server adds.
+- [DESIGN.md](DESIGN.md) describes the target: scope, the rules of the tools and
+  what is left out. It marks what is not built yet.
 - [docs/upstream.md](docs/upstream.md) records the Stalwart behaviour the server depends
   on, including where Stalwart 0.15 departs from the JMAP specifications.
 - [docs/development.md](docs/development.md) covers the development shell, the protocol

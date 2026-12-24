@@ -1,0 +1,245 @@
+# PIM MCP design
+
+This file describes the PIM server as it should be: what it covers, the rules
+its tools keep, and what it leaves out and why. [README.md](README.md) describes
+how to run and call the server as it is today. [docs/upstream.md](docs/upstream.md)
+records how Stalwart behaves.
+
+**Not built yet** marks a behaviour that the code does not have. The change that
+builds the behaviour removes the mark.
+
+## Purpose
+
+An agent reads and changes one person's mail, calendars, contacts, tasks and
+mail filters on one Stalwart server. The person uses the same account from a
+phone and a webmail client at the same time, so the server is one client among
+several and never the owner of the data.
+
+The agent sees only tool descriptions, results and error messages. Anything it
+must know to call a tool safely is therefore in one of those three. An input
+that the server refuses gets an error that names the broken rule.
+**Not built yet.**
+
+## Shape
+
+| Part | Does |
+| --- | --- |
+| `src/server.ts`, `src/http.ts` | Serve MCP over stdio or HTTP, apply the deadline and turn errors into results |
+| `src/config.ts` | Parses the environment, including the allowed tools |
+| `src/jmap/client.ts` | Sends JMAP requests to one origin and one account, and maps method errors |
+| `src/tools/` | One definition per tool: input, effect, description and the JMAP calls it makes |
+
+The server keeps no mail, no queue and no file. Its only state is the cached
+JMAP session and whether Stalwart refused the password. A restart loses nothing.
+Cancelling one call leaves the others running, even when they wait for the same
+session. **Not built yet** for the shared session.
+
+Every tool works on the account's own data.
+
+## Permission
+
+Stalwart does not narrow what the password can do, so the list of allowed tools
+is the only limit on the agent. All of this section is **not built yet**.
+
+- **The unit is the tool.** `PIM_TOOLS` names the allowed tools, one by one. A
+  tool that is not named is neither listed nor callable. Without the setting,
+  every tool that only reads is allowed.
+- **A name never grants more later.** There are no groups, no patterns and no
+  word for every tool. An unknown name stops the start. With the setting, an
+  update cannot add a tool to a running server. Without it, an update adds each
+  new tool that only reads.
+- **A tool has one effect, whatever its input.** The operator can then decide by
+  the name alone. A tool whose input could give it a second effect refuses that
+  input, or is split.
+
+| Effect | Means | Examples |
+| --- | --- | --- |
+| `read` | Changes nothing | `pim_search_emails` |
+| `change` | Changes the account, deletes nothing for good and sends nothing | `pim_move_emails`, `pim_create_draft` |
+| `destroy` | Deletes something for good | `pim_destroy_emails`, `pim_delete_event` |
+| `send` | Mail can reach other people, now or later | `pim_send_email`, `pim_set_vacation`, `pim_activate_sieve_script` |
+
+Activating a Sieve script has the effect `send`, because a script can forward
+mail. Saving one has the effect `change`: it takes no input that activates the
+script, and it refuses to overwrite the active one. An agent can therefore
+propose a filter that a person activates.
+
+Checking a Sieve script has the effect `read`. Stalwart checks only source that
+was uploaded, so the tool uploads it as a temporary blob. No script refers to
+the blob, no client lists it, and it expires after an hour.
+
+## Scope
+
+| Area | Read | Write |
+| --- | --- | --- |
+| Mail | Search, one email, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, trash, permanent deletion, drafts, sending |
+| Mail, **not built yet** | Sort order, more filters, attachment contents | HTML bodies, attachments, reply to all, forwarding, reporting spam and taking a report back |
+| Calendar | Calendars, events in a time range, one event | Create, change and delete events without participants |
+| Calendar, **not built yet** | Reminders | Recurring events, reminders, creating and renaming a calendar |
+| Contacts | Address books, search, one card | Create, change and delete a card |
+| Contacts, **not built yet** | Sort by date | Postal addresses, birthdays, titles, labels, groups, moving a card, creating and renaming an address book |
+| Tasks, **not built yet** | List by due date and progress, one task | Create, change, complete and delete a task |
+| Filters | Sieve scripts, checking a script, the vacation reply | Save, activate and delete scripts, set the vacation reply |
+
+## Rules for every write
+
+1. **A write is sent once.** The server never repeats a write whose outcome it
+   does not know.
+1. **Success means that the effect happened.** A tool confirms the effect that
+   its name promises, not that Stalwart accepted the request. **Not built yet**
+   for [sending](#sending).
+1. **"Nothing was changed" is a fact.** A tool says so only when Stalwart
+   confirmed that no part of the call applied. When a call has several steps and
+   a later one failed, the error says which steps applied and names the IDs. A
+   call on a list of emails succeeds when at least one changed, and the result
+   names the ones that did not. **Not built yet** for calls with several steps.
+1. **Nothing disappears silently.** When a write would drop content or switch
+   something off that the caller did not name, the tool refuses or reports it.
+   **Not built yet** for [drafts](#drafts), for [the active
+   script](#the-active-script), for an event with more than one location, and
+   for the parts of a contact that the tools do not take, such as labels, middle
+   names and further organizations.
+1. **A check and the write after it see the same data.** Another client can
+   change the account between the two. For emails and the vacation reply, a tool
+   that reads before it writes passes the state it read as `ifInState`. When
+   that state is old, Stalwart changes nothing, and the tool reads and checks
+   once more. A second refusal is an error that says to call again. Stalwart
+   0.15 ignores `ifInState` for events, contacts and submissions, so a change
+   made between the check and the write goes unnoticed there. **Not built yet.**
+
+## Rules by area
+
+### The active script
+
+Stalwart runs at most one Sieve script per account for incoming mail, and the
+vacation reply is one of them. The reply and the person's filters therefore
+exclude each other.
+
+| Active before | Call | Active after |
+| --- | --- | --- |
+| Nothing | Turn the reply on | The reply |
+| A filter script | Turn the reply on | The reply. The result names the script that stopped |
+| The reply | Activate a filter script | The script. The result says that the reply stopped |
+| The reply | Turn the reply off | Nothing. The earlier filter script does not come back |
+| A filter script | Activate another one | The other one. The result names the script that stopped |
+| The reply | Deactivate filtering | Nothing. The result says that the reply stopped |
+| Anything | Activate the reply's own script by its ID | Unchanged. The call is refused and names `pim_set_vacation` |
+
+The server does not bring the earlier script back, because it keeps no state
+that could tell it which one that was. The caller can, with the ID from the
+result. The script list marks the script that belongs to the reply. The marks,
+the names in the results and the refusal are **not built yet**.
+
+`pim_set_vacation` reads the reply first and always sends whether it is on,
+together with its text. When the reply has no text, turning it on is refused and
+the error asks for the text. Stalwart 0.15 otherwise turns the reply off when
+only its text changes, and it stops delivering mail when a reply is turned on
+before it has any content. **Not built yet.**
+
+### Sending
+
+Stalwart accepts a submission even when it refuses every recipient, so an
+accepted submission is not a sent mail.
+
+- The result lists each recipient as queued or refused, with the server's SMTP
+  reply for a refusal. Queued is not delivered: another mail server can still
+  refuse the message later, and the tool description says so.
+- When every recipient is refused, the call is an error and the message is back
+  in Drafts.
+- When some are refused, the call succeeds and names them.
+- Stalwart files the message in Sent as part of the submission. Filing it
+  afterwards would leave a sent message in Drafts if the server stopped in
+  between, and the agent could then send it twice.
+
+All but the last are **not built yet**.
+
+### Drafts
+
+An email cannot be edited in JMAP. Changing a draft stores a new email and
+deletes the old one, and three rules follow. All are **not built yet**.
+
+- The new draft keeps the sender, the thread and the tags of the old one unless
+  the caller changes them.
+- A draft that holds something the tool cannot carry over, such as an
+  attachment, is refused and stays as it is.
+- The old draft is deleted only after the new one is stored.
+
+### Events
+
+- **Any ID from a search works.** Stalwart gives every search result an ID of
+  its own, even for an event that does not recur. The server finds the stored
+  event behind an ID. A write to one occurrence of a recurring event is refused,
+  and the error names the ID of the series. **Not built yet.**
+- **A read shows the rule and the people.** Recurrence rules come from the
+  stored event, because Stalwart leaves them out of an occurrence. Participants
+  carry their address. **Not built yet.**
+- **No write sends mail.** Every event write tells Stalwart not to send
+  scheduling messages, and an event with participants is refused. A participants
+  field that the server cannot read counts as participants. **Not built yet**
+  for the unreadable field.
+
+### Tasks
+
+Stalwart has no JMAP interface for tasks. A task is a calendar entry of type
+`Task`, stored beside the events.
+
+- Event tools neither return nor change tasks. Today they show a task as an
+  event. **Not built yet.**
+- Tasks have tools of their own, so they are allowed apart from events.
+  **Not built yet.**
+- Stalwart cannot filter or sort by type, due date or progress, so the server
+  does both after it reads the entries. **Not built yet.**
+
+### Search
+
+- Results have a stated order. For mail and contacts, the caller can choose
+  another one that Stalwart can sort by. Contacts sort by the date they were
+  created or changed, because Stalwart refuses to sort them by name. Events are
+  always sorted by start. **Not built yet** for the choice and for contacts.
+- Filters are named inputs that all have to match. There is no input for a raw
+  JMAP filter, because a wrong one fails in ways that an agent cannot correct.
+  Some combinations also give different results on different search stores.
+- A filter that gives wrong answers is not offered. Stalwart 0.15 does not count
+  a PDF or an image as an attachment in searches, so the `has_attachment` input
+  goes away until the server runs a version that does. The result field of the
+  same name is right and stays. **Not built yet.**
+
+### Spam
+
+Moving an email into Junk teaches Stalwart that it is spam. Moving it out, to
+anywhere but Trash, teaches the opposite. Reporting spam and taking a report
+back are therefore tools of their own with the effect `change`, and the
+descriptions of the move tools say that they teach Stalwart. **Not built yet.**
+
+## Out of scope
+
+| Left out | Why | Look again when |
+| --- | --- | --- |
+| Events with participants, and answering invitations | Inviting is sending mail, which must not be a side effect of a calendar change. Saving without telling the people leaves them with an old copy | Someone needs it. It then gets a tool of its own with the effect `send` |
+| Changing one occurrence of a recurring event | Stalwart 0.15 refuses it, and the way around it rewrites the overrides of the whole series | The server runs Stalwart 1.x, which supports it |
+| Data that other people share, and sharing | The password belongs to one person, and the name of a tool does not say whose data it changes. That needs a setting for the allowed accounts | The account has shared calendars that the agent needs |
+| Deleting calendars and address books | It is rare, a wrong one is hard to undo, and the webmail client does it | An agent has to clean up what it created |
+| Push and change tracking | A client calls a tool and waits for the answer. The server has nowhere to keep a position | A client needs to react to new mail |
+| Server administration, such as spam rules and block lists | It needs administrator rights, which a server for one person's data must not hold | Never in this server |
+
+## How the server knows Stalwart
+
+Stalwart departs from the JMAP documents, and it ignores a property name that it
+does not know. A wrong name reads as a missing value. Types cannot find a wrong
+belief about the server, so knowledge of Stalwart has one direction:
+
+1. The VM test runs each behaviour that a tool depends on against the real
+   server. **Not built yet** for the behaviours that this file marks.
+1. [docs/upstream.md](docs/upstream.md) records each departure, with the version that has
+   it and the version that fixes it. **Not built yet** for the fixing version.
+1. The fake server in the protocol tests answers with shapes that the VM test
+   has seen, never with shapes taken from a specification. **Not built yet.**
+
+Names of event properties are one list, copied from the parser that the deployed
+version uses. Requests and answers both use that list. **Not built yet.**
+
+A type is worth its lines when it makes a known fault impossible to write. The
+vacation reply is one: a reply that is on always has its text.
+**Not built yet.** Separate types for each kind of ID are not worth it. JMAP
+puts IDs into object keys and path strings, where TypeScript no longer tells
+them apart.
