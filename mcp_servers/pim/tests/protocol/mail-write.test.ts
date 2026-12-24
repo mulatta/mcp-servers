@@ -14,6 +14,7 @@ const mailboxes = {
       { id: "inbox", role: "inbox", name: "Inbox" },
       { id: "trash", role: "trash", name: "Trash" },
       { id: "junk", role: "junk", name: "Junk" },
+      { id: "m3", role: null, name: "Bills" },
       { id: "drafts", role: "drafts", name: "Drafts" },
       { id: "sent", role: "sent", name: "Sent" },
     ],
@@ -184,6 +185,34 @@ describe("organize", () => {
     },
   );
 
+  test("add asks for the role of the one mailbox it writes to", async () => {
+    env = await connected({ tools: ["pim_add_emails_to_mailbox"] });
+    env.stalwart.jmap = (calls) =>
+      calls.map(([name, args, id]) =>
+        name === "Mailbox/get"
+          ? [
+              name,
+              {
+                list: args.ids
+                  ? [{ id: "trash", role: "trash" }]
+                  : [{ id: "inbox", role: "inbox" }],
+                notFound: [],
+              },
+              id,
+            ]
+          : [name, { updated: { e1: null } }, id],
+      );
+    const add = async (mailbox_id: string) =>
+      (
+        await env.call("pim_add_emails_to_mailbox", {
+          email_ids: ["e1"],
+          mailbox_id,
+        })
+      ).error?.code;
+    expect(await add("trash")).toBe("TRASH_REFUSED");
+    expect(await add("atrash")).toBe("NOT_FOUND");
+  });
+
   test("mailboxes are created, renamed and deleted only when empty", async () => {
     env = await connected({
       tools: ["pim_create_mailbox", "pim_update_mailbox", "pim_delete_mailbox"],
@@ -291,6 +320,20 @@ describe("delete", () => {
       failed: [{ id: "gone", code: "NOT_FOUND" }],
     });
     expect(mail.ids).toEqual(["e3"]);
+  });
+
+  test("destroy refuses an ID that Stalwart answers under another spelling", async () => {
+    const mail = await start();
+    env.stalwart.jmap = (calls) =>
+      mail.handle(
+        calls.map(([name, args, id]) => [
+          name,
+          name === "Email/get" ? { ...args, ids: ["e1", "e3"] } : args,
+          id,
+        ]),
+      );
+    expect((await destroy("e1", "ae3")).error?.code).toBe("NOT_IN_TRASH");
+    expect(mail.ids).toEqual(["e1", "e2", "e3"]);
   });
 
   test("destroy goes on when new mail arrives after the check", async () => {

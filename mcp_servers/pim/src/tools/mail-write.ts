@@ -128,8 +128,14 @@ export const addEmailsToMailbox = tool({
   input: { email_ids: emailIds, mailbox_id: id },
   idempotent: true,
   async run(input, context) {
-    const byRole = await roles(context.jmap, context.signal);
-    if ([byRole.get("trash"), byRole.get("junk")].includes(input.mailbox_id))
+    const [result] = await context.jmap.call(
+      ["mail"],
+      [["Mailbox/get", { ids: [input.mailbox_id], properties: ["role"] }]],
+      context.signal,
+    );
+    const box = entry(expect(mailboxRoles, result).list, input.mailbox_id);
+    if (!box) throw new SafeError("NOT_FOUND");
+    if (box.role === "trash" || box.role === "junk")
       throw new SafeError("TRASH_REFUSED");
     return patchEmails(
       "updated",
@@ -287,20 +293,23 @@ export const destroyEmails = tool({
         signal,
       );
       const { state, list } = expect(stateList, current);
-      for (const emailId of input.email_ids) {
-        const found = entry(list, emailId);
-        if (!found) continue; // The server reports it as not found.
+      // Stalwart reads several spellings of an ID as the same email but answers with one.
+      for (const found of list) {
         const boxes = trueKeys(expect(placed, found).mailboxIds);
         if (!boxes.length || boxes.some((box) => !disposable.has(box)))
           throw new SafeError("NOT_IN_TRASH");
       }
+      const checked = input.email_ids.filter((emailId) => entry(list, emailId));
+      const missing = input.email_ids.filter((id) => !checked.includes(id));
+      if (!checked.length) throw new SafeError("NOT_FOUND");
       const [result] = await jmap.call(
         ["mail"],
-        [["Email/set", { ifInState: state, destroy: input.email_ids }]],
+        [["Email/set", { ifInState: state, destroy: checked }]],
         signal,
         { attempt },
       );
-      const { done, failed } = outcome(result, "destroyed", input.email_ids);
-      return { destroyed: done, failed };
+      const { done, failed } = outcome(result, "destroyed", checked);
+      const absent = missing.map((id) => ({ id, code: "NOT_FOUND" as const }));
+      return { destroyed: done, failed: [...failed, ...absent] };
     }),
 });
