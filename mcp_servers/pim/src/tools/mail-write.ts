@@ -38,6 +38,9 @@ export function requireRole(byRole: Map<string, string>, role: string) {
   return found;
 }
 
+const tagPointer = (tag: string) =>
+  `keywords/${tagPrefix}${tag.replaceAll("/", "~1")}`;
+
 const patchAll = (ids: string[], patch: Record<string, unknown>) =>
   Object.fromEntries(ids.map((emailId) => [emailId, patch]));
 
@@ -64,10 +67,8 @@ export const setEmailFlags = tool({
     if (input.seen !== undefined) patch["keywords/$seen"] = input.seen || null;
     if (input.flagged !== undefined)
       patch["keywords/$flagged"] = input.flagged || null;
-    for (const tag of input.add_tags ?? [])
-      patch[`keywords/${tagPrefix}${tag}`] = true;
-    for (const tag of input.remove_tags ?? [])
-      patch[`keywords/${tagPrefix}${tag}`] = null;
+    for (const tag of input.add_tags ?? []) patch[tagPointer(tag)] = true;
+    for (const tag of input.remove_tags ?? []) patch[tagPointer(tag)] = null;
     const [result] = await jmap.call(
       ["mail"],
       [["Email/set", { update: patchAll(input.email_ids, patch) }]],

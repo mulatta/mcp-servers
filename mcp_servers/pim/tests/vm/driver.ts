@@ -231,6 +231,15 @@ await step("flags and tags", async () => {
     (await call("pim_get_email", { email_id: mailId })).tags.length === 0,
     "tag removed",
   );
+  const tags = async () =>
+    (await call("pim_get_email", { email_id: mailId })).tags.join();
+  const tag = (change: Record<string, string[]>) =>
+    call("pim_set_email_flags", { email_ids: [mailId], ...change });
+  await tag({ add_tags: ["work", "work/urgent"] });
+  check((await tags()) === "work,work/urgent", `with a slash: ${await tags()}`);
+  await tag({ remove_tags: ["work/urgent"] });
+  check((await tags()) === "work", `only that tag removed: ${await tags()}`);
+  await tag({ remove_tags: ["work"] });
 });
 
 await step("mailboxes and filing", async () => {

@@ -45,6 +45,22 @@ describe("flag", () => {
     expect(args.update).toEqual({ e1: patch, e2: patch });
   });
 
+  test("a slash in a tag is part of its name", async () => {
+    env = await connected({ tools: ["pim_set_email_flags"] });
+    env.stalwart.jmap = answer({ "Email/set": { updated: { e1: null } } });
+    await env.call("pim_set_email_flags", {
+      email_ids: ["e1"],
+      add_tags: ["work/urgent"],
+      remove_tags: ["work/later"],
+    });
+    expect(writes(0)[0]![1].update).toEqual({
+      e1: {
+        "keywords/$label:work~1urgent": true,
+        "keywords/$label:work~1later": null,
+      },
+    });
+  });
+
   test("partial failures are listed; total failure is an error", async () => {
     env = await connected({ tools: ["pim_set_email_flags"] });
     env.stalwart.jmap = answer({
