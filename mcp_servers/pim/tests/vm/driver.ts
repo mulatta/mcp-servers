@@ -4444,7 +4444,38 @@ await step("events of other clients", async () => {
     flown.sort().join() === "DTSTART;VALUE=DATE:20300408,DURATION:P1D",
     `only a date is left: ${flown.join()}`,
   );
-
+  const night = "TZID=America/New_York:20301103T";
+  for (const [name, ...lines] of [
+    ["kept-start", `DTSTART;${night}013000`, "DURATION:PT1H"],
+    ["kept-end", `DTSTART;${night}003000`, `DTEND;${night}013000`],
+    ["same-end", ...hour("20300409").slice(0, 1), "DTEND:20300409T010000Z"],
+  ] as const) {
+    await store(name, ["VEVENT", ...lines]);
+    const event_id = await idOf(name);
+    const start = "2030-04-09T08:00:00";
+    await refused("TIME_REFUSED", "pim_update_event", { event_id, start });
+    await refused("TIME_REFUSED", "pim_update_event", {
+      event_id,
+      start,
+      duration: "PT2H",
+      all_day: false,
+    });
+    await call("pim_update_event", {
+      event_id,
+      start,
+      duration: "PT2H",
+      time_zone: "Europe/Paris",
+    });
+    const times = (await calendarFile(`${marker}-${name}`)).filter((line) =>
+      /^(DTSTART|DTEND|DURATION)/.test(line),
+    );
+    check(
+      times.sort().join() ===
+        "DTSTART;TZID=Europe/Paris:20300409T080000,DURATION:PT2H",
+      `${name} has one start and one end: ${times.join()}`,
+    );
+    check((await listed(name)).length === 1, `${name} is found by its date`);
+  }
   const early = "TZID=America/New_York:203003";
   await store("cancelled", [
     "VEVENT",

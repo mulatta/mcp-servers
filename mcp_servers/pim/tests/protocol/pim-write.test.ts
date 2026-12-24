@@ -860,6 +860,67 @@ describe("calendar", () => {
     expect(setArgs("CalendarEvent/set").update.ev1).toEqual(later);
   });
 
+  test.each(["dtstart", "dtend"])(
+    "replaces a %s that only the calendar file has",
+    async (name) => {
+      const sorted = ["x-sort-order", {}, "unknown", "12"];
+      const line = [name, { tzid: "x" }, "unknown", "20301103T013000"];
+      await writing({
+        ...stored,
+        iCalendar: { name: "vevent", properties: [line, sorted] },
+      });
+      const event_id = "ev1";
+      const start = "2030-11-05T08:00:00";
+      const time_zone = "Asia/Seoul";
+      for (const change of [
+        { start },
+        { duration: "PT2H" },
+        { start, duration: "PT2H" },
+        { start, time_zone },
+        { start, duration: "PT2H", all_day: false },
+      ]) {
+        const error = await refusal("pim_update_event", {
+          event_id,
+          ...change,
+        });
+        expect(error?.code).toBe("TIME_REFUSED");
+        expect(error?.message).toContain("start, duration and time_zone");
+      }
+      expect(methods()).not.toContain("CalendarEvent/set");
+      await env.call("pim_update_event", {
+        event_id,
+        start,
+        duration: "PT2H",
+        time_zone,
+      });
+      expect(setArgs("CalendarEvent/set").update.ev1).toEqual({
+        start,
+        duration: "PT2H",
+        timeZone: time_zone,
+        "iCalendar/properties": [sorted],
+      });
+      env.stalwart.jmapRequests.length = 0;
+      await env.call("pim_update_event", { event_id, title: "Moved" });
+      expect(setArgs("CalendarEvent/set").update.ev1).toEqual({
+        title: "Moved",
+      });
+      for (const [times, sent] of [
+        [{ start, duration: "PT2H", time_zone: null }, { timeZone: null }],
+        [
+          { start: "2030-11-05T00:00:00", duration: "P1D", all_day: true },
+          { timeZone: null, showWithoutTime: true },
+        ],
+      ] as const) {
+        env.stalwart.jmapRequests.length = 0;
+        await env.call("pim_update_event", { event_id, ...times });
+        expect(setArgs("CalendarEvent/set").update.ev1).toMatchObject({
+          ...sent,
+          "iCalendar/properties": [sorted],
+        });
+      }
+    },
+  );
+
   const nightBefore = {
     start: "2030-11-02T01:30:00",
     timeZone: "America/New_York",

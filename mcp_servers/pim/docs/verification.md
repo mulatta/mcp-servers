@@ -1,5 +1,15 @@
 # Verification record
 
+## 2026-12-25: VM test of events that other clients stored
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes with
+Stalwart 0.15.5. New checks:
+
+- an event whose file has a start or an end that Stalwart cannot read gets one start
+  and one end.
+
+Not tested: how phones show the changed events.
+
 ## 2026-12-25: VM test of tasks
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes with

@@ -207,6 +207,20 @@ export const updateEvent = tool({
     )
       throw new SafeError("ALL_DAY_REFUSED");
     const rule = stored.recurrenceRule;
+    const kept = stored.iCalendar?.properties ?? [];
+    const readable = kept.filter(
+      ([name]) => name !== "dtstart" && name !== "dtend",
+    );
+    const replacesTimes =
+      input.start &&
+      input.duration &&
+      (input.time_zone !== undefined || input.all_day);
+    if (
+      readable.length < kept.length &&
+      (moves || given(input.duration)) &&
+      !replacesTimes
+    )
+      throw new SafeError("TIME_REFUSED");
     const start = input.start ?? stored.start;
     const times = {
       start: start ?? "",
@@ -256,6 +270,8 @@ export const updateEvent = tool({
     const patch: EventFields & Record<`iCalendar/${string}`, unknown> = {
       ...reminded?.patch,
     };
+    if (replacesTimes && readable.length < kept.length)
+      patch["iCalendar/properties"] = readable;
     if (input.calendar_id !== undefined)
       patch.calendarIds = { [input.calendar_id]: true };
     if (input.title !== undefined) patch.title = input.title;

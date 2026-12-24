@@ -20,7 +20,7 @@ const messages = {
   ALL_DAY_REFUSED:
     "An all-day event starts at T00:00:00, lasts whole days and has no time_zone, and this change would break that. Give a start and a duration that fit, or set all_day to false together with a time_zone. Nothing was changed.",
   TIME_REFUSED:
-    "The event would start or end at a local time that comes twice or never, because the clocks of its time_zone change, or it has such a start already. The mail server would lose the event. Give the start in UTC, together with time_zone Etc/UTC. If the event has no start in pim_get_event, only the calendar app that wrote it can move it. Nothing was changed.",
+    "The event would start or end at a local time that comes twice or never, because the clocks of its time_zone change, or its calendar file has a start or an end that the mail server cannot read. The mail server would lose the event. Give the start in UTC, together with time_zone Etc/UTC. If pim_get_event shows no start or no duration, give start, duration and time_zone in one call. Nothing was changed.",
   LOCATION_REFUSED:
     "The event has several locations, or one with more than a name, and a new location would drop them. Leave location out. Nothing was changed.",
   EXCEPTIONS_REFUSED:
