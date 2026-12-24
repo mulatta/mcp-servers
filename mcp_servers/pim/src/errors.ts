@@ -71,6 +71,8 @@ const messages = {
     "One of the edits does not fit, so nothing was changed. details.edit is its place in edits, counted from 0, and details.found is how often the body in details.body has old after the edits before it. It has to be once. Take in more words around the change when it is there several times. When it is not in the html, it can be split there by formatting or a line break, or stand only in an address or a description: read the HTML with pim_get_email and include_html, and give one edit for each body with in.",
   HTML_BODY_REQUIRED:
     "The draft has an HTML body, which would still show the old text. Call again with html_body as the HTML version of the new text, or with html_body null to remove the HTML and its formatting, or give edits in place of text_body to change only some words. Nothing was changed.",
+  NOBODY_TO_ANSWER:
+    "The email names nobody but this account, so reply_all has nobody to answer. Give to. Nothing was changed.",
   ATTACHMENTS_REQUIRED:
     "The draft has an attached email. The mail server can store it in the new draft only as a file of the type application/octet-stream whose name ends in .eml. To accept that, call again with attachments as the whole list, naming each part to keep with the email_id of this draft and its blob_id. Without a part in the list, it is removed. Nothing was changed.",
   WRITE_REJECTED:

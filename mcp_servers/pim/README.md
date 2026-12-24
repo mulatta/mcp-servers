@@ -243,11 +243,11 @@ tools under [Read tools](#read-tools) have the effect `read`. The others are:
 | `pim_report_not_spam` | `change` | Moves from Junk or Trash to the Inbox, marks as not spam and teaches the spam filter |
 | `pim_trash_emails` | `change` | Teaches the spam filter nothing |
 | `pim_destroy_emails` | `destroy` | Only mail solely in Trash or Junk. Stalwart keeps a copy of mail that taught the spam filter |
-| `pim_create_draft` | `change` | Text, HTML and attachments |
+| `pim_create_draft` | `change` | Text, HTML, attachments and replies |
 | `pim_update_draft` | `change` | Changes only what the call names, also single words. Refuses a draft with parts or headers that it would lose |
 | `pim_delete_draft` | `destroy` | |
 | `pim_send_draft` | `send` | Refuses a draft whose earlier send has no confirmed end |
-| `pim_send_email` | `send` | Text, HTML and attachments |
+| `pim_send_email` | `send` | Text, HTML, attachments and replies |
 | `pim_save_sieve_script` | `change` | Activates nothing and refuses to overwrite the active script |
 | `pim_activate_sieve_script` | `send` | A script can forward mail |
 | `pim_delete_sieve_script` | `destroy` | Never the active script |
@@ -355,6 +355,16 @@ pass only descriptions and error messages to the model.
   either in Sent, or it stays a draft with the mark and is refused with
   `SEND_UNFINISHED` until `pim_update_draft` replaces it. Other
   clients do not know the keyword and can still send the draft.
+- **Reply to all.** With `reply_to_email_id` and `reply_all`, `pim_create_draft` and
+  `pim_send_email` answer the addresses in `Reply-To`, or else the sender, together
+  with everybody in To, and copy everybody in Cc. `to` may be left out then and only
+  then. The identities of the account are left out, and each address is there once,
+  whatever its case. People in `to`, `cc` and `bcc` are added and stay in the field
+  that the call gives. A reply to an email in Sent goes to its To and Cc again, and
+  never to its `Reply-To` or Bcc. In any other mailbox, `Reply-To` counts also when the
+  sender is an address of the account, as in mail from a contact form. When nobody is left, the call is refused with
+  `NOBODY_TO_ANSWER`. An address of the account that is no identity counts as another
+  person.
 - **The original is marked.** After a reply is sent, the email that it answers gets
   `$answered`, which `pim_get_email` shows as `flags.answered`. The result holds
   `original` with a `status`: `marked` with the `email_ids`, `not_found`, or `failed`
@@ -472,6 +482,7 @@ draft may still have the keyword. After a failed `delete_old_draft`,
 | `DRAFT_CONTENT_REFUSED` | The draft has several headers of one name, a named group of addresses, a header that the tool would lose, parts other than one text, one HTML version of it and attachments, or a body to keep that Stalwart cannot read. Nothing was changed. |
 | `EDIT_REFUSED` | The `old` of an edit is not exactly once in a body. `details` has the place of the `edit` in the list, counted from 0, the `body`, and how often it was `found`. Nothing was changed. |
 | `HTML_BODY_REQUIRED` | The draft has an HTML body, which would still show the old text. Beside `text_body`, pass `html_body`, or `null` to remove the HTML, or pass `edits` instead. Nothing was changed. |
+| `NOBODY_TO_ANSWER` | The email to answer names nobody but the account. Pass `to`. Nothing was changed. |
 | `ATTACHMENTS_REQUIRED` | The draft has an attached email, which the new draft can only hold as a file with a name in `.eml`. Pass `attachments` as the whole list. Nothing was changed. |
 | `SEND_UNFINISHED` | Another call is sending the draft, or an earlier send of it has no confirmed end. Look in Sent and ask the owner. `pim_update_draft` makes a new draft that can be sent. Nothing was changed. |
 | `NOT_IN_TRASH` | An email to destroy is not solely in Trash or Junk. Nothing was changed. |

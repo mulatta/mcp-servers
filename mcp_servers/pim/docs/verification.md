@@ -1,5 +1,14 @@
 # Verification record
 
+## 2026-12-25: reply to all
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. The original
+named the account in other letters, a group, the sender again in Cc, and a second Cc
+header. The draft had each other person once, and one of them in Bcc where the call
+put them. Replies to an email with `Reply-To`, to one in the Inbox from the account
+itself with a `Reply-To`, and to one in Sent went to the second account. An address in
+the `Reply-To` of an email in Sent was left out. An email of the account to itself was refused.
+
 ## 2026-12-25: the original of a reply
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. A reply that

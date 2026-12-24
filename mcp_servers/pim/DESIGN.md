@@ -93,8 +93,8 @@ the blob, no client lists it, and it expires after
 
 | Area | Read | Write |
 | --- | --- | --- |
-| Mail | Search, one email, the contents of an attachment, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, reporting spam and taking a report back, trash, permanent deletion, drafts and sending with HTML and attachments |
-| Mail, **not built yet** | | Reply to all, forwarding |
+| Mail | Search, one email, the contents of an attachment, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, reporting spam and taking a report back, trash, permanent deletion, drafts, replies to one person or to all, and sending with HTML and attachments |
+| Mail, **not built yet** | | Forwarding |
 | Calendar | Calendars, events in a time range, one event | Create, change and delete events without participants, create, rename and colour a calendar |
 | Calendar, **not built yet** | Reminders | Recurring events, reminders |
 | Contacts | Address books, search, one card, the members of a group | Create, change, move and delete a card, create a group, add and remove members, create and rename an address book |
@@ -273,6 +273,22 @@ accepted submission is not a sent mail.
 - Stalwart files the message in Sent as part of the submission. Filing it
   afterwards would leave a sent message in Drafts if the server stopped in
   between, and the agent could then send it twice.
+
+### Replies
+
+- A reply to all goes to `Reply-To`, or else the sender, and to everybody in To, with
+  a copy to everybody in Cc. It never adds the people in Bcc, because the others do not
+  know of them.
+- The identities of the account are left out. When nobody is left, the call is
+  refused, because an email to the account itself answers nobody.
+- When the original is in Sent, only its To and Cc get the reply. Its `Reply-To` names
+  where the others should answer, and that address was no recipient of the original.
+  The mailbox decides and not the sender, because a contact form writes to the Inbox
+  from the address of the account, and its `Reply-To` is the person who asks.
+- An address stands in one field only, compared as Stalwart compares it. The field that
+  the caller chose wins, so the caller can move a person from Cc to Bcc.
+- `to` may be left out only for a reply to all. Everywhere else the caller names the
+  recipients, so that a call without them fails before it writes.
 
 ### Drafts
 

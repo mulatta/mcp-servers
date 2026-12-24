@@ -153,3 +153,164 @@ describe("the original of a sent email", () => {
     expect(mail.email("r1").keywords).toEqual({ $seen: true });
   });
 });
+
+describe("reply_all", () => {
+  const person = (email: string, name: string | null = null) => ({
+    name,
+    email,
+  });
+  const addressed = (headers: Record<string, unknown[][]>): Email => ({
+    ...received,
+    ...Object.fromEntries(
+      ["From", "Reply-To", "To", "Cc"].map((name) => [
+        `header:${name}:asAddresses:all`,
+        headers[name] ?? [],
+      ]),
+    ),
+  });
+  const team = addressed({
+    From: [[person("boss@example.test", "Boss")]],
+    To: [[person("Tester@Example.test"), person("a@example.test", "A")]],
+    Cc: [[person("b@example.test"), person("A@example.test")]],
+  });
+  const answer = (email: Email, more: Record<string, unknown> = {}) => {
+    const args = {
+      text_body: "Yes.",
+      reply_to_email_id: "r1",
+      reply_all: true,
+      ...more,
+    };
+    return start([email]).then(async (mail) => {
+      const { structured, error } = await env.call("pim_create_draft", args);
+      const draft = structured && mail.email(structured.email_id);
+      const emails = (list: unknown) =>
+        (list as { email: string }[]).map(({ email }) => email);
+      return {
+        code: error?.code,
+        ids: mail.ids,
+        draft,
+        to: draft && emails(draft.to),
+        cc: draft && emails(draft.cc),
+        bcc: draft && emails(draft.bcc),
+      };
+    });
+  };
+
+  test("answers the sender and everybody else once, without the account", async () => {
+    const { draft } = await answer(team);
+    expect(draft).toMatchObject({
+      to: [person("boss@example.test", "Boss"), person("a@example.test", "A")],
+      cc: [person("b@example.test")],
+      bcc: [],
+      subject: "Re: Lunch?",
+      inReplyTo: ["r1@example.test"],
+    });
+  });
+
+  test("answers Reply-To instead of the sender", async () => {
+    const list = {
+      ...team,
+      ...{
+        "header:Reply-To:asAddresses:all": [[person("list@example.test")]],
+      },
+    };
+    expect((await answer(list)).to).toEqual([
+      "list@example.test",
+      "a@example.test",
+    ]);
+  });
+
+  test("goes to the same people again after an email of the account", async () => {
+    const own = addressed({
+      From: [[person("Tester@example.test")]],
+      "Reply-To": [[person("support@example.test")]],
+      To: [[person("a@example.test")]],
+      Cc: [[person("b@example.test")]],
+    });
+    expect(await answer({ ...own, mailboxIds: { sent: true } })).toMatchObject({
+      to: ["a@example.test"],
+      cc: ["b@example.test"],
+    });
+  });
+
+  test("answers Reply-To of a contact form that writes as the account", async () => {
+    const form = addressed({
+      From: [[person("tester@example.test")]],
+      "Reply-To": [[person("customer@example.test")]],
+      To: [[person("tester@example.test")]],
+      Cc: [[person("staff@example.test")]],
+    });
+    expect(await answer(form)).toMatchObject({
+      to: ["customer@example.test"],
+      cc: ["staff@example.test"],
+    });
+  });
+
+  test("adds the people that the caller names, where the caller puts them", async () => {
+    expect(
+      await answer(team, {
+        to: [{ email: "new@example.test" }],
+        cc: [{ email: "A@Example.test" }, { email: "tester@example.test" }],
+        bcc: [{ email: "b@example.test" }],
+      }),
+    ).toMatchObject({
+      to: ["new@example.test", "boss@example.test"],
+      cc: ["A@Example.test", "tester@example.test"],
+      bcc: ["b@example.test"],
+    });
+  });
+
+  test("reads every header of one name and skips names without an address", async () => {
+    const twice = addressed({
+      From: [[person("boss@example.test")]],
+      Cc: [
+        [person("a@example.test")],
+        [
+          { name: "undisclosed", email: null } as never,
+          person("b@example.test"),
+        ],
+      ],
+    });
+    expect((await answer(twice)).cc).toEqual([
+      "a@example.test",
+      "b@example.test",
+    ]);
+  });
+
+  test("is refused when nobody but the account is left", async () => {
+    const note = addressed({
+      From: [[person("tester@example.test")]],
+      To: [[person("TESTER@example.test")]],
+    });
+    expect(await answer(note)).toMatchObject({
+      code: "NOBODY_TO_ANSWER",
+      ids: ["r1"],
+    });
+    await env.stop();
+    expect(
+      await answer(note, { to: [{ email: "a@example.test" }] }),
+    ).toMatchObject({ to: ["a@example.test"] });
+  });
+
+  test("lists everybody that a sent reply goes to", async () => {
+    const mail = await start([team]);
+    mail.deliveryStatus = {
+      "boss@example.test": queued,
+      "a@example.test": queued,
+      "b@example.test": refused,
+    };
+    const { structured } = await env.call("pim_send_email", {
+      text_body: "Yes.",
+      reply_to_email_id: "r1",
+      reply_all: true,
+    });
+    expect(structured).toMatchObject({
+      recipients: [
+        { email: "boss@example.test", status: "queued" },
+        { email: "a@example.test", status: "queued" },
+        { email: "b@example.test", status: "refused" },
+      ],
+      original: { status: "marked" },
+    });
+  });
+});

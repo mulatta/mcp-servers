@@ -547,17 +547,20 @@ await step("line breaks in the headers of others", async () => {
   await jmap("Email/set", { destroy: [...made, email_id] });
 });
 
-const receive = (name: string) =>
+const receive = (
+  name: string,
+  people = [`From: ${friend}`, `To: ${self}`],
+  mailbox = roles.inbox!,
+) =>
   importEmail(
     [
-      `From: ${friend}`,
-      `To: ${self}`,
+      ...people,
       `Subject: ${marker} ${name}`,
       `Message-ID: <${marker}.${name}@example.org>`,
       "",
       "Hello.",
     ].join("\r\n"),
-    roles.inbox!,
+    mailbox,
   );
 await step("the original of a reply", async () => {
   const answered = async (email_id: string) =>
@@ -615,6 +618,59 @@ await step("the original of a reply", async () => {
     byHeader.ids?.length === 0,
     `Stalwart does not find a Message-ID: ${JSON.stringify(byHeader)}`,
   );
+});
+
+await step("reply to all", async () => {
+  const emails = (people: Result[]) => people.map(({ email }) => email).join();
+  const reply = { text_body: "Hello all.", reply_all: true };
+  const others = [1, 2, 3, 4].map((n) => `copied-${n}-${self}`);
+  const many = await receive("many", [
+    `From: ${friend}`,
+    `To: Me <${self.toUpperCase()}>, Team: ${others[0]};`,
+    `Cc: ${others[1]}, ${friend.toUpperCase()}`,
+    `Cc: ${others[2]}`,
+  ]);
+  const { email_id } = await call("pim_create_draft", {
+    ...reply,
+    reply_to_email_id: many,
+    bcc: [{ email: others[2] }, { email: others[3] }],
+  });
+  const draft = await call("pim_get_email", { email_id });
+  check(
+    emails(draft.to) === [friend, others[0]].join() &&
+      emails(draft.cc) === others[1] &&
+      emails(draft.bcc) === [others[2], others[3]].join(),
+    `everybody once: ${JSON.stringify([draft.to, draft.cc, draft.bcc])}`,
+  );
+  await call("pim_delete_draft", { email_id });
+
+  const list = await receive("listed", [
+    `From: ${others[0]}`,
+    `To: ${self}`,
+    `Reply-To: ${friend}`,
+  ]);
+  const form = await receive("form", [
+    `From: ${self}`,
+    `To: ${self}`,
+    `Reply-To: ${friend}`,
+  ]);
+  const own = await receive(
+    "own",
+    [`From: ${self}`, `To: ${friend}`, `Reply-To: ${others[1]}`],
+    roles.sent!,
+  );
+  for (const reply_to_email_id of [list, form, mailId, own]) {
+    const sent = await call("pim_send_email", { ...reply, reply_to_email_id });
+    check(
+      emails(sent.recipients) === friend && sent.original.status === "marked",
+      `the reply goes to the other account: ${JSON.stringify(sent)}`,
+    );
+  }
+  const note = await receive("note", [`From: ${self}`, `To: ${self}`]);
+  await refused("NOBODY_TO_ANSWER", "pim_create_draft", {
+    ...reply,
+    reply_to_email_id: note,
+  });
 });
 
 await step("a draft is sent once", async () => {

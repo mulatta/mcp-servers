@@ -23,6 +23,7 @@ import {
   draftPartProperties,
 } from "./draft-content.ts";
 import { edited, edits, editsNote } from "./edits.ts";
+import { correspondentProperties, everybody } from "./everybody.ts";
 import { findEmails, foundEmails } from "./ids.ts";
 import { findRoles, foundRoles, requireRole } from "./mail-write.ts";
 import { sendMark } from "./mail.ts";
@@ -79,6 +80,12 @@ const compose = {
   reply_to_email_id: id.optional(),
 };
 type Compose = z.infer<z.ZodObject<typeof compose>>;
+const composeNew = {
+  ...compose,
+  to: compose.to.optional(),
+  reply_all: z.boolean().optional(),
+};
+type ComposeNew = z.infer<z.ZodObject<typeof composeNew>>;
 const change = {
   ...compose,
   to: compose.to.optional(),
@@ -97,11 +104,16 @@ function changeRule(input: Change) {
     changesSomething("email_id")(input) ?? attachmentsRule(input.attachments)
   );
 }
-// A reply takes its subject from the original; anything else needs one.
-const composeRule = (input: Compose) =>
-  input.subject === undefined && input.reply_to_email_id === undefined
-    ? "Give subject or reply_to_email_id"
-    : attachmentsRule(input.attachments);
+function composeNewRule(input: ComposeNew) {
+  if (input.reply_all && !input.reply_to_email_id)
+    return "reply_all needs reply_to_email_id";
+  if (!input.to && !input.reply_all)
+    return "Give to, or reply_all with reply_to_email_id";
+  // A reply takes its subject from the original; anything else needs one.
+  if (input.subject === undefined && !input.reply_to_email_id)
+    return "Give subject or reply_to_email_id";
+  return attachmentsRule(input.attachments);
+}
 
 const roles = ["drafts", "sent"];
 const identities = z.object({
@@ -189,6 +201,7 @@ async function prepare(
     drafts: requireRole(byRole, "drafts"),
     sent: requireRole(byRole, "sent"),
     identities: expect(identities, who).list,
+    raw: found,
     email: (emailId: string) => expect(stored, found(emailId)),
     headers: (emailId: string) => headersOf(found(emailId)),
     content: (emailId: string, keepsTo: boolean) =>
@@ -296,24 +309,46 @@ function draftBody(
   };
 }
 
+async function composed(input: ComposeNew, { jmap, signal }: ToolContext) {
+  const attachments = await attach(jmap, signal, input.attachments);
+  const { reply_to_email_id: answered, reply_all } = input;
+  const prepared = await prepare(
+    jmap,
+    signal,
+    answered ? [answered] : [],
+    reply_all ? correspondentProperties : [],
+  );
+  const own = prepared.identities.map(({ email }) => email);
+  const people =
+    answered && reply_all
+      ? everybody(
+          prepared.raw(answered),
+          prepared.email(answered).mailboxIds?.[prepared.sent] === true,
+          own,
+          input,
+        )
+      : { to: input.to ?? [] };
+  return {
+    prepared,
+    ...draftBody(prepared, { ...input, ...people }, attachments),
+  };
+}
+
 const contentNote = `text_body is plain text. html_body is the same message as HTML and goes beside it: most mail clients show the HTML, the others the text. ${attachmentsNote}`;
 const replyNote =
   "With reply_to_email_id the draft threads under that email and takes 'Re: <subject>' unless subject is given.";
+const replyAllNote =
+  "to may be left out only with reply_all, which needs reply_to_email_id. reply_all answers Reply-To, or else the sender, together with everybody in To, and copies everybody in Cc. The identities of this account are left out, and each address gets the email once. People in to, cc and bcc are added and stay where you put them. When the original is in Sent, the reply goes to its To and Cc again, and its Reply-To is ignored. Nobody from the Bcc of the original is added.";
 
 export const createDraft = tool({
   name: "pim_create_draft",
   effect: "change",
-  description: `Save a new draft in the Drafts mailbox; nothing is sent. From is the identity (identity_id, default the first from pim_list_identities). ${contentNote} ${replyNote} Not idempotent: on WRITE_OUTCOME_UNKNOWN, search Drafts before retrying.`,
-  input: compose,
-  check: composeRule,
-  async run(input, { jmap, signal, attempt }) {
-    const attachments = await attach(jmap, signal, input.attachments);
-    const prepared = await prepare(
-      jmap,
-      signal,
-      input.reply_to_email_id ? [input.reply_to_email_id] : [],
-    );
-    const { email } = draftBody(prepared, input, attachments);
+  description: `Save a new draft in the Drafts mailbox; nothing is sent. From is the identity (identity_id, default the first from pim_list_identities). ${contentNote} ${replyNote} ${replyAllNote} pim_get_email shows whom the draft goes to. Not idempotent: on WRITE_OUTCOME_UNKNOWN, search Drafts before retrying.`,
+  input: composeNew,
+  check: composeNewRule,
+  async run(input, context) {
+    const { jmap, signal, attempt } = context;
+    const { email } = await composed(input, context);
     const [result] = await jmap.call(
       ["mail"],
       [["Email/set", { create: { draft: email } }]],
@@ -730,21 +765,14 @@ export const sendDraft = tool({
 export const sendEmail = tool({
   name: "pim_send_email",
   effect: "send",
-  description: `Compose an email and send it in one step; it is stored in Sent. ${contentNote} ${replyNote} If the server stores the email but refuses to send it, it stays in Drafts as details.email_id: send that draft instead of repeating this call. ${sendNote}`,
-  input: compose,
-  check: composeRule,
+  description: `Compose an email and send it in one step; it is stored in Sent. ${contentNote} ${replyNote} ${replyAllNote} If the server stores the email but refuses to send it, it stays in Drafts as details.email_id: send that draft instead of repeating this call. ${sendNote}`,
+  input: composeNew,
+  check: composeNewRule,
   async run(input, context) {
-    const { jmap, signal } = context;
-    const attachments = await attach(jmap, signal, input.attachments);
-    const prepared = await prepare(
-      jmap,
-      signal,
-      input.reply_to_email_id ? [input.reply_to_email_id] : [],
-    );
-    const { identity, email } = draftBody(prepared, input, attachments);
+    const { prepared, identity, email } = await composed(input, context);
     const sent = await submit(context, prepared, {
       identityId: identity.id,
-      addresses: addressesOf(input),
+      addresses: addressesOf(email),
       email: {
         create: { ...email, keywords: { ...email.keywords, [sendMark]: true } },
       },

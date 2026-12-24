@@ -16,6 +16,31 @@ test.each<[string, Record<string, unknown>, string]>([
   ["pim_set_email_flags", { email_ids: ["e1"] }, "Give seen, flagged, "],
   ["pim_update_mailbox", { mailbox_id: "m1" }, "Give name or parent_id"],
   ["pim_create_draft", { to, text_body: "x" }, "Give subject or reply_to_"],
+  [
+    "pim_create_draft",
+    { subject: "x", text_body: "x" },
+    "Give to, or reply_all with reply_to_email_id",
+  ],
+  [
+    "pim_send_email",
+    { cc: to, text_body: "x", reply_to_email_id: "e1" },
+    "Give to, or reply_all with reply_to_email_id",
+  ],
+  [
+    "pim_send_email",
+    { to, subject: "x", text_body: "x", reply_all: true },
+    "reply_all needs reply_to_email_id",
+  ],
+  [
+    "pim_update_draft",
+    {
+      email_id: "d1",
+      text_body: "x",
+      reply_to_email_id: "e1",
+      reply_all: true,
+    },
+    "reply_all",
+  ],
   ["pim_update_draft", { email_id: "d1" }, "Give at least one field"],
   ["pim_update_draft", { email_id: "d1", edits: [] }, "Too small"],
   ...[{ text_body: "x" }, { html_body: "x" }, { html_body: null }].map(

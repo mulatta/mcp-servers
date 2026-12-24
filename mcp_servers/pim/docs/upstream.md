@@ -342,6 +342,8 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   `Email/get` decodes the headers of a received email, so its values can hold a break
   that the raw header did not show. This server puts a space in place of each run of
   line breaks and control characters.
+- `header:Cc:asAddresses:all` returns one list for each Cc header, and the people of a
+  named group are in it like the others. A reply to all reads the original this way.
 - `Email/set` compares `ifInState` once, before it reads the emails to delete
   (`crates/jmap/src/email/set.rs`), so a change after that moment goes
   unnoticed.
