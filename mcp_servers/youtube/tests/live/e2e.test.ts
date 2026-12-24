@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
   all,
   cdpUrl,
@@ -73,7 +74,7 @@ describe.skipIf(!writes)("live end to end", () => {
     for (const channel of await subscriptions())
       await live.ok("youtube_unsubscribe", { channel_id: channel });
     if (!(await until(empty, 90))) return false;
-    await Bun.sleep(20_000);
+    await sleep(20_000);
     return empty();
   }
 

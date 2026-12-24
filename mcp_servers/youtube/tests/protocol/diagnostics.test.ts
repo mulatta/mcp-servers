@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { DiagnosticCollector } from "../integration/diagnostics.ts";
 import { serialize } from "../../src/observability/logger.ts";
 import { worker } from "../fixtures/log-process.ts";

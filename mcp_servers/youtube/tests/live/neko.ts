@@ -1,3 +1,10 @@
+import { spawn } from "node:child_process";
+import { createSocket } from "node:dgram";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
+import { text } from "node:stream/consumers";
+import { setTimeout as sleep } from "node:timers/promises";
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import type { LiveEnv } from "./env.ts";
 
@@ -173,6 +180,34 @@ export function runArgs(neko: Neko): string[] {
   ];
 }
 
+/** Binds a loopback TCP port, or any free one for port 0. */
+export async function holdTcp(port = 0) {
+  const server = createServer();
+  server.listen(port, "127.0.0.1");
+  await once(server, "listening");
+  return {
+    port: (server.address() as AddressInfo).port,
+    close: async () => {
+      server.close();
+      await once(server, "close");
+    },
+  };
+}
+
+/** Binds a loopback UDP port, or any free one for port 0. */
+export async function holdUdp(port = 0) {
+  const socket = createSocket("udp4");
+  socket.bind(port, "127.0.0.1");
+  await once(socket, "listening");
+  return {
+    port: socket.address().port,
+    close: async () => {
+      socket.close();
+      await once(socket, "close");
+    },
+  };
+}
+
 /** Configured ports another process already holds on loopback. */
 export async function busyPorts(neko: Neko): Promise<string[]> {
   const ports = {
@@ -183,15 +218,10 @@ export async function busyPorts(neko: Neko): Promise<string[]> {
   const busy: string[] = [];
   for (const [key, port] of Object.entries(ports)) {
     try {
-      Bun.listen({
-        hostname: "127.0.0.1",
-        port,
-        socket: { data() {} },
-      }).stop(true);
+      await (await holdTcp(port)).close();
       // WebRTC media also listens on UDP, where kernel sockets such as a
       // WireGuard listener hold ports a TCP probe cannot see.
-      if (port === neko.mediaPort)
-        (await Bun.udpSocket({ hostname: "127.0.0.1", port })).close();
+      if (port === neko.mediaPort) await (await holdUdp(port)).close();
     } catch {
       busy.push(key);
     }
@@ -200,16 +230,14 @@ export async function busyPorts(neko: Neko): Promise<string[]> {
 }
 
 async function podman(args: string[], quiet = true) {
-  const child = Bun.spawn(["podman", ...args], {
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: quiet ? "pipe" : "inherit",
+  const child = spawn("podman", args, {
+    stdio: ["ignore", "pipe", quiet ? "ignore" : "inherit"],
   });
-  const [code, stdout] = await Promise.all([
-    child.exited,
-    new Response(child.stdout).text(),
+  const [[code], stdout] = await Promise.all([
+    once(child, "close"),
+    text(child.stdout!),
   ]);
-  return { code, stdout: stdout.trim() };
+  return { code: code as number | null, stdout: stdout.trim() };
 }
 
 export async function running(neko: Neko) {
@@ -238,8 +266,7 @@ export async function up(neko: Neko) {
   await chmod(neko.dataDir, 0o700);
   for (const [name, content] of Object.entries(nekoFiles()))
     await writeFile(`${dir}/${name}`, content, { mode: 0o644 });
-  const secrets = Bun.file(`${dir}/neko.env`);
-  if (!(await secrets.exists()))
+  if (!existsSync(`${dir}/neko.env`))
     await writeFile(
       `${dir}/neko.env`,
       `NEKO_MEMBER_MULTIUSER_USER_PASSWORD=${password()}\nNEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD=${password()}\n`,
@@ -271,7 +298,7 @@ export async function devtools(cdpUrl: string, seconds = 0) {
     } catch {
       // Not up yet.
     }
-    if (Date.now() < deadline) await Bun.sleep(1000);
+    if (Date.now() < deadline) await sleep(1000);
   } while (Date.now() < deadline);
   return "";
 }

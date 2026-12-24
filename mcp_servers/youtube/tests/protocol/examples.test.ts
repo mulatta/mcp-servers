@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import examples from "../../examples/results.json";
+import { expect, test } from "vitest";
+import examples from "../../examples/results.json" with { type: "json" };
 import { resultSchema } from "../../src/youtube/normalize.ts";
 import { toolNames } from "../../src/server.ts";
 

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { Paginator } from "../../src/pagination.ts";
 import { libraryServer } from "../fixtures/library-server.ts";
 
@@ -6,7 +6,7 @@ const signal = () => new AbortController().signal;
 const name = "youtube_get_watch_later";
 
 test("100 upstream items with limit 20 retain leftovers, order, duplicates and replay", async () => {
-  const f = libraryServer({ pages: [100, 3] });
+  const f = await libraryServer({ pages: [100, 3] });
   const pager = new Paginator(f.sessions);
   try {
     let result = await pager.read(name, { limit: 20 }, signal());
@@ -42,7 +42,7 @@ test("100 upstream items with limit 20 retain leftovers, order, duplicates and r
 });
 
 test("cursor arguments, missing state and restart are distinguished", async () => {
-  const f = libraryServer({ pages: [4] });
+  const f = await libraryServer({ pages: [4] });
   const pager = new Paginator(f.sessions);
   try {
     const { next_cursor: cursor } = await pager.read(
@@ -73,7 +73,7 @@ test("cursor arguments, missing state and restart are distinguished", async () =
 });
 
 test("empty intermediate pages can be followed without dropping later items", async () => {
-  const f = libraryServer({ pages: [1, 0, 0, 1] });
+  const f = await libraryServer({ pages: [1, 0, 0, 1] });
   const pager = new Paginator(f.sessions);
   try {
     const result = await pager.read(name, { limit: 2 }, signal());

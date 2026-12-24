@@ -1,4 +1,5 @@
-import { afterEach, expect, test } from "bun:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { afterEach, expect, test } from "vitest";
 import { request } from "node:http";
 import { startHttp } from "../../src/http.ts";
 import { readToolNames, type Reader } from "../../src/server.ts";
@@ -255,6 +256,6 @@ test("a client disconnect aborts the in-flight read", async () => {
   await response;
   const timedOut = Symbol();
   expect(
-    await Promise.race([aborted, Bun.sleep(2_000).then(() => timedOut)]),
+    await Promise.race([aborted, sleep(2_000).then(() => timedOut)]),
   ).not.toBe(timedOut);
 });

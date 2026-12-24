@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "vitest";
 import { connected, type Connected } from "../fixtures/client.ts";
 
 let env: Connected;

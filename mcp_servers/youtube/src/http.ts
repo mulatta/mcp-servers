@@ -5,6 +5,7 @@ import { createServer, type Reader } from "./server.ts";
 import type { Logger } from "./observability/logger.ts";
 import type { WriteGroup } from "./config.ts";
 import type { Writer } from "./writer.ts";
+import { serve } from "./serve.ts";
 
 export const endpoint = "/mcp";
 const tokenPattern = /^[\x21-\x7e]{32,}$/;
@@ -95,13 +96,13 @@ export async function startHttp(reader: Reader, options: HttpOptions) {
     }
   };
 
-  const server = Bun.serve({
+  const server = await serve({
     hostname: options.hostname,
     port: options.port,
-    // Bun.serve has no keep-alive switch. A client that never closes
-    // half-closed keep-alive sockets exhausted the relay in front of this
-    // server, and stateless JSON answers gain nothing from reuse, so every
-    // response, including rejections, ends its connection.
+    // A client that never closes half-closed keep-alive sockets exhausted
+    // the relay in front of this server, and stateless JSON answers gain
+    // nothing from reuse, so every response, including rejections, ends its
+    // connection.
     async fetch(request) {
       const response = await answer(request);
       const headers = new Headers(response.headers);
@@ -119,7 +120,7 @@ export async function startHttp(reader: Reader, options: HttpOptions) {
   return {
     url: new URL(`http://${host}:${server.port}${endpoint}`),
     async stop() {
-      await server.stop(true);
+      await server.stop();
     },
   };
 }

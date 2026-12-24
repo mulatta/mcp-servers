@@ -1,6 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { liveEnv } from "../live/env.ts";
-import { busyPorts, image, nekoFiles, runArgs } from "../live/neko.ts";
+import {
+  busyPorts,
+  holdTcp,
+  holdUdp,
+  image,
+  nekoFiles,
+  runArgs,
+} from "../live/neko.ts";
 
 const { neko } = liveEnv({
   HOME: "/home/tester",
@@ -80,15 +87,11 @@ describe("test browser container", () => {
 async function freePorts(count: number) {
   const ports: number[] = [];
   while (ports.length < count) {
-    const tcp = Bun.listen({
-      hostname: "127.0.0.1",
-      port: 0,
-      socket: { data() {} },
-    });
+    const tcp = await holdTcp();
     const port = tcp.port;
-    tcp.stop(true);
+    await tcp.close();
     try {
-      (await Bun.udpSocket({ hostname: "127.0.0.1", port })).close();
+      await (await holdUdp(port)).close();
       if (!ports.includes(port)) ports.push(port);
     } catch {
       // Held over UDP; try another.
@@ -110,11 +113,7 @@ async function nekoOn(held: { key: string; port: number }) {
 
 describe("port conflicts", () => {
   test("names every configured port another process holds", async () => {
-    const held = Bun.listen({
-      hostname: "127.0.0.1",
-      port: 0,
-      socket: { data() {} },
-    });
+    const held = await holdTcp();
     try {
       const neko = await nekoOn({
         key: "YOUTUBE_LIVE_NEKO_UI_PORT",
@@ -122,14 +121,14 @@ describe("port conflicts", () => {
       });
       expect(await busyPorts(neko)).toEqual(["YOUTUBE_LIVE_NEKO_UI_PORT"]);
     } finally {
-      held.stop(true);
+      await held.close();
     }
   });
 
   test("checks the media port over UDP too", async () => {
     // WebRTC media also listens on UDP, where kernel sockets such as a
     // WireGuard listener hold ports that a TCP probe cannot see.
-    const held = await Bun.udpSocket({ hostname: "127.0.0.1" });
+    const held = await holdUdp();
     try {
       const neko = await nekoOn({
         key: "YOUTUBE_LIVE_NEKO_MEDIA_PORT",
@@ -137,7 +136,7 @@ describe("port conflicts", () => {
       });
       expect(await busyPorts(neko)).toEqual(["YOUTUBE_LIVE_NEKO_MEDIA_PORT"]);
     } finally {
-      held.close();
+      await held.close();
     }
   });
 });

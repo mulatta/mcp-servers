@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { libraryServer } from "../fixtures/library-server.ts";
 import { observedMcp } from "../fixtures/observed-mcp.ts";
 import { resultSchema } from "../../src/youtube/normalize.ts";
@@ -6,7 +6,7 @@ import { resultSchema } from "../../src/youtube/normalize.ts";
 const tool = "youtube_get_watch_later";
 
 test("external cold, warm and same-cursor conditions match real protocol traffic", async () => {
-  const f = libraryServer({ pages: [4] });
+  const f = await libraryServer({ pages: [4] });
   try {
     for (let attempt = 0; attempt < 5; attempt++) {
       const m = await observedMcp(f);
@@ -94,4 +94,4 @@ test("external cold, warm and same-cursor conditions match real protocol traffic
   } finally {
     f.close();
   }
-}, 15000);
+});

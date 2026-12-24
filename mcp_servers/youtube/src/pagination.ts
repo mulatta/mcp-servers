@@ -22,10 +22,13 @@ export class Paginator {
   private now: () => number;
   private maxStates: number;
   private maxBytes: number;
+  private sessions: SessionProvider<YoutubeClient>;
   constructor(
-    private sessions: SessionProvider<YoutubeClient>,
+    sessions: SessionProvider<YoutubeClient>,
     options: { now?: () => number; maxStates?: number; maxBytes?: number } = {},
   ) {
+    this.sessions = sessions;
+
     this.now = options.now ?? Date.now;
     this.maxStates = options.maxStates ?? 128;
     this.maxBytes = options.maxBytes ?? 16 * 1024 * 1024;

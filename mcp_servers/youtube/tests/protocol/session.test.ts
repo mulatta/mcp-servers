@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { SessionProvider } from "../../src/auth/session.ts";
 import { SafeError } from "../../src/errors.ts";
 import { acquireCookies } from "../../src/auth/cdp.ts";
@@ -7,7 +7,7 @@ import { cdpFixture } from "../fixtures/cdp.ts";
 const signal = () => new AbortController().signal;
 
 test("lazy snapshot and concurrent refresh share one acquisition, maximum five minutes", async () => {
-  const f = cdpFixture();
+  const f = await cdpFixture();
   let now = 0;
   const provider = new SessionProvider(
     async (s) => ({
@@ -104,7 +104,7 @@ test("continuation auth failures refresh identity but never replay the page", as
 });
 
 test("cancelled acquisition closes CDP; one cancelled waiter cannot cancel others", async () => {
-  const f = cdpFixture({ stall: true });
+  const f = await cdpFixture({ stall: true });
   const provider = new SessionProvider(async (s) => ({
     accountId: "one",
     value: await acquireCookies(f.url, s),
@@ -114,14 +114,13 @@ test("cancelled acquisition closes CDP; one cancelled waiter cannot cancel other
   const first = provider.get(a.signal).catch(() => null);
   const second = provider.get(b.signal).catch(() => null);
   try {
-    await Bun.sleep(20);
+    await expect.poll(() => f.connections).toBe(1);
     a.abort();
     await first;
     expect(f.connections).toBe(1);
     b.abort();
     await second;
-    await Bun.sleep(10);
-    expect(f.connections).toBe(0);
+    await expect.poll(() => f.connections).toBe(0);
     expect(f.discoveries).toBe(1);
   } finally {
     a.abort();

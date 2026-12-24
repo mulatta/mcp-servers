@@ -76,11 +76,16 @@ export class Jmap {
   private fetch: typeof fetch;
   private logger: Logger | undefined;
 
+  private config: { origin: string };
+  private credentials: Password;
   constructor(
-    private config: { origin: string },
-    private credentials: Password,
+    config: { origin: string },
+    credentials: Password,
     options: { fetch?: typeof fetch; logger?: Logger | undefined } = {},
   ) {
+    this.config = config;
+    this.credentials = credentials;
+
     this.fetch = options.fetch ?? fetch;
     this.logger = options.logger;
   }

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../../src/server.ts";
@@ -25,7 +25,7 @@ async function connect(
   } = {},
 ) {
   const writes: Write[] = [];
-  const f = libraryServer({
+  const f = await libraryServer({
     onWrite: (path, body) => {
       writes.push({ path, body });
       return options.onWrite
@@ -224,7 +224,7 @@ test("a write that may have landed is reported as unknown, never as a plain fail
 
 test("a write cut off by the deadline after dispatch is unknown", async () => {
   const { call, writes } = await connect({
-    timeoutMs: 200,
+    timeoutMs: 1000,
     onWrite: () => new Promise<Response>(() => {}),
   });
   expect(

@@ -1,16 +1,18 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cdpFixture, cookie } from "../fixtures/cdp.ts";
 import { accountPage } from "../fixtures/account.ts";
+import { spawnNode } from "../fixtures/spawn.ts";
+import { serve } from "../../src/serve.ts";
 
 for (const malformed of [false, true])
   test(`auth subprocess leaves no secrets on stdout, stderr, or disk (malformed=${malformed})`, async () => {
     const cwd = await mkdtemp(join(tmpdir(), "youtube-auth-"));
     const secret = crypto.randomUUID();
-    const browser = cdpFixture({ cookies: [cookie({ value: secret })] });
-    const upstream = Bun.serve({
+    const browser = await cdpFixture({ cookies: [cookie({ value: secret })] });
+    const upstream = await serve({
       hostname: "127.0.0.1",
       port: 0,
       fetch() {
@@ -29,15 +31,10 @@ for (const malformed of [false, true])
       },
     });
     try {
-      const proc = Bun.spawn(
-        [
-          process.execPath,
-          new URL("../fixtures/auth-worker.ts", import.meta.url).pathname,
-        ],
+      const proc = spawnNode(
+        [new URL("../fixtures/auth-worker.ts", import.meta.url).pathname],
         {
           cwd,
-          stdout: "pipe",
-          stderr: "pipe",
           env: {
             ...process.env,
             HOME: cwd,
@@ -51,8 +48,8 @@ for (const malformed of [false, true])
         },
       );
       const [stdout, stderr, exit] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
+        proc.stdout,
+        proc.stderr,
         proc.exited,
       ]);
       expect(exit).toBe(0);
@@ -68,24 +65,11 @@ for (const malformed of [false, true])
       const output = JSON.parse(stdout);
       if (malformed) expect(output.isError).toBe(true);
       else expect(output.account_id).toBe("UCaaaaaaaaaaaaaaaaaaaaaa");
-      const entries = await readdir(cwd, {
-        recursive: true,
-        withFileTypes: true,
-      });
-      for (const entry of entries) {
-        if (entry.isDirectory()) continue;
-        const path = join(entry.parentPath, entry.name);
-        // Bun may cache compiled source, but no runtime credentials may reach disk.
-        expect(path.startsWith(join(cwd, "cache", "bun") + "/")).toBe(true);
-        expect(entry.name.endsWith(".pile")).toBe(true);
-        expect((await readFile(path)).includes(Buffer.from(secret))).toBe(
-          false,
-        );
-      }
+      expect(await readdir(cwd)).toEqual([]);
       expect(browser.forbidden).toBe(false);
     } finally {
       browser.close();
-      upstream.stop(true);
+      upstream.stop();
       await rm(cwd, { recursive: true, force: true });
     }
   });

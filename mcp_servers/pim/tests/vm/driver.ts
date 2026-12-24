@@ -2,6 +2,7 @@
 // VM test, and on the live server's test account (tests/live/run.ts).
 // It exercises every tool, read and write, removes what it made, and
 // prints step names and codes only.
+import { setTimeout as sleep } from "node:timers/promises";
 import { readFileSync } from "node:fs";
 
 const url = new URL(process.env.PIM_VM_URL ?? "http://127.0.0.1:8766/mcp");
@@ -11,8 +12,10 @@ const friend = process.env.PIM_VM_FRIEND!;
 
 type Result = Record<string, any>;
 class ToolError extends Error {
-  constructor(readonly code: string) {
+  readonly code: string;
+  constructor(code: string) {
     super(code);
+    this.code = code;
   }
 }
 
@@ -73,7 +76,7 @@ async function until<T>(
   for (let i = 0; i < 60; i++) {
     const value = await probe();
     if (value !== undefined) return value;
-    await Bun.sleep(500);
+    await sleep(500);
   }
   throw new Error(`timed out waiting for ${what}`);
 }

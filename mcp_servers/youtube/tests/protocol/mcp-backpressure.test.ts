@@ -1,17 +1,18 @@
-import { expect, test } from "bun:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { expect, test } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { PipeMcp } from "../fixtures/pipe-mcp.ts";
 import { libraryServer } from "../fixtures/library-server.ts";
 import { readToolNames } from "../../src/server.ts";
 
 async function until(check: () => boolean) {
-  for (let i = 0; i < 100 && !check(); i++) await Bun.sleep(5);
+  for (let i = 0; i < 1000 && !check(); i++) await sleep(5);
   expect(check()).toBe(true);
 }
 
 for (const broken of [false, true])
   test(`MCP reads, deadlines and cancellation survive unavailable stderr (broken=${broken})`, async () => {
-    const f = libraryServer();
+    const f = await libraryServer();
     const transport = new PipeMcp(f, broken);
     const client = new Client({ name: "backpressure-test", version: "1" });
     const call = () =>
@@ -20,7 +21,7 @@ for (const broken of [false, true])
         arguments: { limit: 1 },
       });
     try {
-      await client.connect(transport, { timeout: 3000 });
+      await client.connect(transport, { timeout: 10_000 });
       expect((await client.listTools()).tools).toHaveLength(
         readToolNames.length,
       );
@@ -53,4 +54,4 @@ for (const broken of [false, true])
       await client.close();
       f.close();
     }
-  }, 10000);
+  });

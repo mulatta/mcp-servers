@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { Paginator } from "../../src/pagination.ts";
 import { libraryServer } from "../fixtures/library-server.ts";
 
@@ -6,7 +6,7 @@ const signal = () => new AbortController().signal;
 const name = "youtube_get_watch_later";
 
 test("cursor lifetime is five minutes even if session remains current", async () => {
-  const f = libraryServer({ pages: [4] });
+  const f = await libraryServer({ pages: [4] });
   let now = 0;
   const pager = new Paginator(f.sessions, { now: () => now });
   try {
@@ -22,7 +22,7 @@ test("cursor lifetime is five minutes even if session remains current", async ()
 });
 
 test("state count uses LRU and accounts for buffered and cached bytes", async () => {
-  const f = libraryServer({ pages: [10] });
+  const f = await libraryServer({ pages: [10] });
   const pager = new Paginator(f.sessions, { maxStates: 3, maxBytes: 20_000 });
   try {
     const a = await pager.read(name, { limit: 1 }, signal());
@@ -45,7 +45,7 @@ test("state count uses LRU and accounts for buffered and cached bytes", async ()
 });
 
 test("default cap retains at most 128 cursor states", async () => {
-  const f = libraryServer({ pages: [2] });
+  const f = await libraryServer({ pages: [2] });
   const pager = new Paginator(f.sessions);
   try {
     for (let i = 0; i < 130; i++)
@@ -58,7 +58,7 @@ test("default cap retains at most 128 cursor states", async () => {
 });
 
 test("three additional upstream requests per page leave a usable cursor", async () => {
-  const f = libraryServer({ pages: [0, 0, 0, 0, 1] });
+  const f = await libraryServer({ pages: [0, 0, 0, 0, 1] });
   const pager = new Paginator(f.sessions);
   try {
     const a = await pager.read(name, { limit: 1 }, signal());
@@ -78,7 +78,7 @@ test("three additional upstream requests per page leave a usable cursor", async 
 });
 
 test("auth refresh discards cursors without replay and invalidation releases state", async () => {
-  const f = libraryServer({ pages: [1, 1] });
+  const f = await libraryServer({ pages: [1, 1] });
   const pager = new Paginator(f.sessions);
   try {
     const a = await pager.read(name, { limit: 1 }, signal());
@@ -98,7 +98,7 @@ test("auth refresh discards cursors without replay and invalidation releases sta
 });
 
 test("account-change lock remains authoritative for previously issued cursors", async () => {
-  const f = libraryServer({ pages: [2] });
+  const f = await libraryServer({ pages: [2] });
   const pager = new Paginator(f.sessions);
   try {
     const first = await pager.read(name, { limit: 1 }, signal());
@@ -116,7 +116,7 @@ test("account-change lock remains authoritative for previously issued cursors", 
 });
 
 test("cancellation prevents later pages and cached continuation replay", async () => {
-  const f = libraryServer({ pages: [1, 1] });
+  const f = await libraryServer({ pages: [1, 1] });
   const pager = new Paginator(f.sessions);
   try {
     const a = await pager.read(name, { limit: 1 }, signal());

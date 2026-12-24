@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { worker } from "../fixtures/log-process.ts";
 
 for (const reason of ["eof", "signals"] as const)
@@ -57,4 +57,4 @@ for (const broken of [false, true])
       w.child.kill("SIGKILL");
       await w.exited;
     }
-  }, 10000);
+  });

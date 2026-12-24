@@ -5,7 +5,7 @@ import type { libraryServer } from "./library-server.ts";
 import { DiagnosticCollector } from "../integration/diagnostics.ts";
 
 export async function observedMcp(
-  fixture: ReturnType<typeof libraryServer>,
+  fixture: Awaited<ReturnType<typeof libraryServer>>,
   level: LogLevel = "info",
 ) {
   const transport = new StdioClientTransport({
@@ -28,7 +28,7 @@ export async function observedMcp(
   });
   const client = new Client({ name: "observed-fixture", version: "1" });
   try {
-    await client.connect(transport, { timeout: 3000 });
+    await client.connect(transport, { timeout: 10_000 });
   } catch (error) {
     await client.close();
     throw error;

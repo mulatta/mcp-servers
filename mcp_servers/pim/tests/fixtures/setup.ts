@@ -9,8 +9,8 @@ import {
 } from "./stalwart.ts";
 
 /** A fake Stalwart and a JMAP client signed in to it with a password. */
-export function signedIn(options: { logger?: Logger } = {}) {
-  const stalwart = startStalwart();
+export async function signedIn(options: { logger?: Logger } = {}) {
+  const stalwart = await startStalwart();
   stalwart.passwords.add(`${username}:${password}`);
   const config = { origin: stalwart.origin, username };
   const credentials = new Password(username, password, options);
@@ -23,6 +23,6 @@ export function signedIn(options: { logger?: Logger } = {}) {
     stop: () => stalwart.stop(),
   };
 }
-export type SignedIn = ReturnType<typeof signedIn> & {
+export type SignedIn = Awaited<ReturnType<typeof signedIn>> & {
   stalwart: FakeStalwart;
 };

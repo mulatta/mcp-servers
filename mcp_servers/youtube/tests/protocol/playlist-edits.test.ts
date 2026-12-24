@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../../src/server.ts";
@@ -17,7 +17,7 @@ async function connect(
   options: { pages?: number[]; onWrite?: () => Response } = {},
 ) {
   const writes: Write[] = [];
-  const f = libraryServer({
+  const f = await libraryServer({
     pages: options.pages ?? [3, 3],
     onWrite: (path, body) => {
       writes.push({ path, body });

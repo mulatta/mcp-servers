@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../../src/server.ts";
@@ -6,6 +6,7 @@ import { createBackend } from "../../src/reader.ts";
 import { playlistDetails } from "../../src/youtube/normalize.ts";
 import { accountPage } from "../fixtures/account.ts";
 import { cdpFixture, cookie } from "../fixtures/cdp.ts";
+import { serve } from "../../src/serve.ts";
 
 const playlist = "PLfixture0001";
 const cleanups: (() => Promise<unknown> | unknown)[] = [];
@@ -124,10 +125,10 @@ async function connect(
     page({ privacy: ["Unlisted"], description: "d" }),
 ) {
   const browses: Record<string, unknown>[] = [];
-  const browser = cdpFixture({
+  const browser = await cdpFixture({
     cookies: [cookie({ value: "fixture-secret" })],
   });
-  const upstream = Bun.serve({
+  const upstream = await serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
@@ -156,7 +157,7 @@ async function connect(
     await client.close();
     await server.close();
     browser.close();
-    upstream.stop(true);
+    upstream.stop();
   });
   return { client, browses };
 }

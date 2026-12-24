@@ -1,15 +1,15 @@
 {
   lib,
-  stdenvNoCC,
-  bun,
-  bun2nixLib,
+  buildNpmPackage,
+  importNpmLock,
   makeWrapper,
+  nodejs,
 }:
 
 let
   root = ../mcp_servers/youtube;
 in
-stdenvNoCC.mkDerivation {
+buildNpmPackage {
   pname = "youtube-mcp";
   version = "0.0.0";
 
@@ -17,49 +17,33 @@ stdenvNoCC.mkDerivation {
     inherit root;
     fileset = lib.fileset.unions [
       (root + "/package.json")
-      (root + "/bun.lock")
+      (root + "/package-lock.json")
       (root + "/tsconfig.json")
+      (root + "/tsconfig.build.json")
       (root + "/src")
       (root + "/tests")
       (root + "/examples")
     ];
   };
 
-  nativeBuildInputs = [
-    bun2nixLib.hook
-    makeWrapper
-  ];
+  nativeBuildInputs = [ makeWrapper ];
 
-  bunDeps = bun2nixLib.fetchBunDeps {
-    bunNix = root + "/bun.nix";
-  };
-
-  dontUseBunBuild = true;
-  dontUseBunInstall = true;
-
-  buildPhase = ''
-    runHook preBuild
-    bun build src/index.ts --target=bun --outfile dist/youtube-mcp.js
-    runHook postBuild
-  '';
+  npmDeps = importNpmLock { npmRoot = root; };
+  inherit (importNpmLock) npmConfigHook;
 
   doCheck = true;
   checkPhase = ''
     runHook preCheck
-    bun test tests/protocol
+    npm test
     runHook postCheck
   '';
 
-  # Diagnostics were verified against bun's stdio pipes, so run on bun rather than node.
-  installPhase = ''
-    runHook preInstall
-    install -Dm644 dist/youtube-mcp.js $out/lib/youtube-mcp/youtube-mcp.js
-    makeWrapper ${lib.getExe bun} $out/bin/youtube-mcp \
-      --add-flags "$out/lib/youtube-mcp/youtube-mcp.js"
-    runHook postInstall
+  postInstall = ''
+    makeWrapper ${lib.getExe nodejs} $out/bin/youtube-mcp \
+      --add-flags "$out/lib/node_modules/youtube-mcp/dist/index.js"
   '';
 
-  # Listing tools needs no browser session, so it proves the bundle loads offline.
+  # Listing tools needs no browser session, so it proves the package loads offline.
   doInstallCheck = true;
   installCheckPhase = ''
     runHook preInstallCheck
@@ -75,6 +59,6 @@ stdenvNoCC.mkDerivation {
   meta = {
     description = "Read-only MCP server for a personal YouTube library";
     mainProgram = "youtube-mcp";
-    inherit (bun.meta) platforms;
+    inherit (nodejs.meta) platforms;
   };
 }

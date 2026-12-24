@@ -1,4 +1,4 @@
-import { expect } from "bun:test";
+import { expect } from "vitest";
 
 // The SDK's HTTP client declarations do not compile under exactOptionalPropertyTypes,
 // so tests speak JSON-RPC directly, as any stateless Streamable HTTP client would.

@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 /** Evaluates expressions in one page target over its DevTools socket. */
 async function page(url: string) {
   const socket = new WebSocket(url);
@@ -56,7 +58,7 @@ export async function watch(cdpUrl: string, video: string, seconds = 15) {
       const deadline = Date.now() + 120_000;
       while (((await tab.evaluate<number>(position)) ?? -1) < seconds) {
         if (Date.now() > deadline) throw new Error("the video did not play");
-        await Bun.sleep(1000);
+        await sleep(1000);
       }
     } finally {
       tab.close();

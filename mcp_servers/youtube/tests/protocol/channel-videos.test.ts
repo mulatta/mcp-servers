@@ -1,13 +1,14 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import channelVideos from "../fixtures/library/channel-videos.json";
+import channelVideos from "../fixtures/library/channel-videos.json" with { type: "json" };
 import { accountPage } from "../fixtures/account.ts";
 import { normalize } from "../../src/youtube/normalize.ts";
 import { YoutubeClient } from "../../src/youtube/client.ts";
 import { createServer, type ReadInput } from "../../src/server.ts";
 import { libraryServer } from "../fixtures/library-server.ts";
 import { Paginator } from "../../src/pagination.ts";
+import { serve } from "../../src/serve.ts";
 
 const channel = "UCfixture000000000000001";
 
@@ -41,7 +42,7 @@ test("channel uploads normalize renderers and lockups with publish labels", () =
 
 test("channel uploads browse the channel's Videos tab", async () => {
   const bodies: Record<string, unknown>[] = [];
-  const server = Bun.serve({
+  const server = await serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
@@ -71,12 +72,12 @@ test("channel uploads browse the channel's Videos tab", async () => {
       params: "EgZ2aWRlb3PyBgQKAjoA",
     });
   } finally {
-    server.stop(true);
+    server.stop();
   }
 });
 
 async function connect() {
-  const f = libraryServer();
+  const f = await libraryServer();
   const calls: ReadInput[] = [];
   const pager = new Paginator(f.sessions);
   const server = createServer((name, input, signal) => {
@@ -203,7 +204,7 @@ test("a selected channel tab without an endpoint cannot be identified", () => {
 
 // Observed live for made-up channel IDs: HTTP 200 with an ERROR alert and no contents.
 test("an unknown channel ID reports CHANNEL_UNAVAILABLE", async () => {
-  const server = Bun.serve({
+  const server = await serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
@@ -239,7 +240,7 @@ test("an unknown channel ID reports CHANNEL_UNAVAILABLE", async () => {
       ),
     ).rejects.toMatchObject({ code: "CHANNEL_UNAVAILABLE" });
   } finally {
-    server.stop(true);
+    server.stop();
   }
 });
 

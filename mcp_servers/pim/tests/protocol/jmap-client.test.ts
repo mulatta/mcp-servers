@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "vitest";
 import { SafeError } from "../../src/errors.ts";
 import { using, type Attempt } from "../../src/jmap/client.ts";
 import { accountId, session, username } from "../fixtures/stalwart.ts";

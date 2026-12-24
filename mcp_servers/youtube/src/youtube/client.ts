@@ -97,7 +97,10 @@ const lists: Record<
 };
 
 export class YoutubeClient {
-  private constructor(private client: Innertube) {}
+  private client: Innertube;
+  private constructor(client: Innertube) {
+    this.client = client;
+  }
 
   static async connect(
     cookie: string,

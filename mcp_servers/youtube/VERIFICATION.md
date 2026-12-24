@@ -37,6 +37,17 @@ public through an update),
 dislike, 5xx answers or refusals of live writes, a reverse proxy
 in front of HTTP, and accounts or layouts other than this one.
 
+## Node.js instead of Bun: 2026-12-24
+
+The server moved from Bun to Node.js 24, built with npm. `npm test`: 298 tests in
+51 files pass, also inside the Nix package build, and the NixOS VM test of the
+HTTP service passes. With the owner's approval, the read-only smoke check then ran on Node.js
+against the signed-in browser. Eight read tools answered.
+`youtube_get_watch_history` failed with `UPSTREAM_CHANGED`, as it did on Bun the
+same day: YouTube now sends Shorts in the history as
+`LOCKUP_CONTENT_TYPE_SHORT`, which the normalizer does not know yet. Writes have
+not been checked live on Node.js; every live entry below ran on Bun.
+
 ## End to end on the test account: 2026-11-11
 
 `bun run live:test --writes` ran the restructured suite against the test

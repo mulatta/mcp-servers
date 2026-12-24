@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { Paginator } from "../../src/pagination.ts";
 import { withRequest } from "../../src/observability/trace.ts";
 import { resultSchema } from "../../src/youtube/normalize.ts";
@@ -7,7 +7,7 @@ import { captureDiagnostics } from "../fixtures/diagnostic-capture.ts";
 
 test("buffer and replay traces do not invent upstream reads or reveal cursors", async () => {
   let now = 0;
-  const f = libraryServer({ pages: [4], now: () => now });
+  const f = await libraryServer({ pages: [4], now: () => now });
   const pages = new Paginator(f.sessions, { now: () => now });
   const c = captureDiagnostics();
   const call = async (cursor?: string) =>
@@ -62,7 +62,7 @@ test("buffer and replay traces do not invent upstream reads or reveal cursors", 
 });
 
 test("concurrent cursor computation records a waiter, not duplicated upstream work", async () => {
-  const f = libraryServer({ pages: [1, 1] });
+  const f = await libraryServer({ pages: [1, 1] });
   const pages = new Paginator(f.sessions);
   const c = captureDiagnostics();
   const call = async (cursor?: string) =>

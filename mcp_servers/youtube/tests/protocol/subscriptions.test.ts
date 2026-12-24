@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import channels from "../fixtures/library/channels.json";
+import { expect, test } from "vitest";
+import channels from "../fixtures/library/channels.json" with { type: "json" };
 import { normalize } from "../../src/youtube/normalize.ts";
 import { SafeError } from "../../src/errors.ts";
 

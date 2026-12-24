@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { expect, test } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../../src/server.ts";
@@ -55,7 +56,7 @@ for (const outcome of ["ok", "error", "timeout", "cancelled"] as const)
       if (outcome === "timeout")
         expect(JSON.stringify(response)).toContain("TIMEOUT");
       release();
-      await Bun.sleep(5);
+      await sleep(5);
       const records = await c.finish();
       const summaries = records.filter(
         (record) => record.event === "request.end",

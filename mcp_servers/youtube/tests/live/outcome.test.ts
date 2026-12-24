@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../../src/server.ts";
@@ -38,7 +39,7 @@ describe.skipIf(!writes)("live uncertain write outcomes", () => {
         throw new Error("answer dropped after YouTube processed the write");
       }
       // Longer than the 3 s deadline below, after YouTube has the write.
-      if (isWrite && fault === "slow") await Bun.sleep(6000);
+      if (isWrite && fault === "slow") await sleep(6000);
       return response;
     };
     const backend = createBackend({ cdpUrl, network });
