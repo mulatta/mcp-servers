@@ -10,6 +10,7 @@ afterEach(() => env.stop());
 
 const to = [{ email: "a@example.test" }];
 const event = { calendar_id: "c1", title: "x", duration: "PT1H" };
+const seoul = { time_zone: "Asia/Seoul" };
 const day = "2026-11-20T00:00:00";
 
 test.each<[string, Record<string, unknown>, string]>([
@@ -113,13 +114,35 @@ test.each<[string, Record<string, unknown>, string]>([
   ["pim_set_vacation", {}, "Give at least one field"],
   [
     "pim_search_events",
-    { after: "2026-02-01T00:00:00Z", before: "2026-01-01T00:00:00Z" },
+    {
+      after: "2026-02-01T00:00:00Z",
+      before: "2026-01-01T00:00:00Z",
+      ...seoul,
+    },
     "before must be later than after",
   ],
   [
     "pim_search_events",
-    { after: "2026-01-01T00:00:00Z", before: "2027-01-01T00:00:01Z" },
+    {
+      after: "2026-01-01T00:00:00Z",
+      before: "2027-01-01T00:00:01Z",
+      ...seoul,
+    },
     "at most 365 days",
+  ],
+  [
+    "pim_search_events",
+    { after: "2026-01-01T00:00:00Z", before: "2026-01-02T00:00:00Z" },
+    "Give time_zone, the time zone in which the person lives. The operator can set a default in PIM_TIME_ZONE",
+  ],
+  [
+    "pim_search_events",
+    {
+      after: "2026-01-01T00:00:00Z",
+      before: "2026-01-02T00:00:00Z",
+      time_zone: "+09:00",
+    },
+    "unknown IANA time zone",
   ],
   [
     "pim_create_event",

@@ -382,6 +382,19 @@ deletes the old one, and three rules follow.
   refused when the event has several, or one with more than a name. Moving a
   series to another time is refused when single dates of it were cancelled,
   changed or added, because Stalwart leaves those dates at the old time.
+- **A day belongs to the person.** The same date begins at another moment in each time
+  zone. Where the person lives is a fact about the account, so the operator sets it in
+  `PIM_TIME_ZONE` and an agent need not know it. The tool descriptions name the zone, and
+  a call gives another one when the person is elsewhere. Without both, a search is
+  refused. A guess, such as UTC, would leave out the all-day events of a morning in Seoul
+  without a sign. The offset in the range is no answer either, since an agent can
+  give any range in UTC.
+- **The server decides which events are in a range.** Stalwart shows an occurrence
+  without a time zone like one in UTC, and it gets the end wrong when the clocks change
+  or when a series ends in another zone than it starts in. It therefore only chooses
+  the candidates, from a wider range. The server works out the start and the end of
+  each one from the stored event and drops those outside. A date that was changed alone
+  has the length that Stalwart shows for it.
 - **A time zone is one that Stalwart stores.** Stalwart drops a zone that it does
   not know, and the event then has no zone at all. The event tools take a name with
   a region, or UTC, and send the one spelling that Node.js has for it. `Asia/Kolkata`

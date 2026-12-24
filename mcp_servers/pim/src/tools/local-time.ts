@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const dayMs = 24 * 60 * 60 * 1000;
+
 const clocks = new Map<string, Intl.DateTimeFormat>();
 function clockOf(zone: string): Intl.DateTimeFormat {
   const known = clocks.get(zone);
@@ -36,3 +38,64 @@ export const timeZone = z
 export const localDateTime = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/, "YYYY-MM-DDTHH:MM:SS");
+
+function offsetAt(instant: number, zone: string): number {
+  if (Number.isNaN(new Date(instant).valueOf())) return NaN;
+  const shown = clockOf(zone).format(instant);
+  const [found, sign, hours = 0, minutes = 0, seconds = 0] =
+    /GMT(?:([+-])(\d\d):(\d\d)(?::(\d\d))?)?$/.exec(shown) ?? [];
+  if (!found) return NaN;
+  const size = Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
+  return (sign === "-" ? -size : size) * 1000;
+}
+
+function instants(local: string, zone: string): number[] {
+  const wall = Date.parse(`${local}Z`);
+  const offsets = [wall - dayMs, wall + dayMs]
+    .map((instant) => offsetAt(instant, zone))
+    .filter((offset) => offsetAt(wall - offset, zone) === offset);
+  return [...new Set(offsets)].map((offset) => wall - offset);
+}
+
+type Zone = string | null | undefined;
+const known = (zone: Zone) => (zone && isTimeZone(zone) ? zone : "UTC");
+
+export const toLocal = (instant: number, zone: Zone) =>
+  new Date(instant + offsetAt(instant, known(zone)))
+    .toISOString()
+    .replace(".000Z", "");
+
+export function toSeconds(duration: string): number | null {
+  const match =
+    /^(-?)P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(
+      duration,
+    );
+  if (!match) return null;
+  const seconds = [604_800, 86_400, 3600, 60, 1].reduce(
+    (sum, unit, index) => sum + unit * Number(match[index + 2] ?? 0),
+    0,
+  );
+  return match[1] ? -seconds : seconds;
+}
+
+/**
+ * The moment of a local time. One without a time zone counts as UTC, and one
+ * that the clocks skip or repeat has the offset before the change (RFC 5545 3.3.5).
+ */
+export function toInstant(local: string, zone: Zone): number {
+  const wall = Date.parse(`${local}Z`);
+  return (
+    instants(local, known(zone))[0] ??
+    wall - offsetAt(wall - dayMs, known(zone))
+  );
+}
+
+/** The end of a duration after a local start: its days are local, its hours exact (RFC 5545 3.3.6). */
+export function endInstant(start: string, duration: string, zone: Zone) {
+  const days = (toSeconds(duration.split("T")[0]!) ?? NaN) * 1000;
+  const hours = (toSeconds(duration) ?? NaN) * 1000 - days;
+  const day = new Date(Date.parse(`${start}Z`) + days);
+  const local = Number.isNaN(day.valueOf()) ? "" : day.toISOString();
+  const end = toInstant(local.replace(".000Z", ""), zone) + hours;
+  return Number.isNaN(new Date(end).valueOf()) ? null : end;
+}

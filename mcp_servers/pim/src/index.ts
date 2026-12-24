@@ -5,6 +5,7 @@ import {
   ConfigError,
   readLogLevel,
   readServer,
+  readTimeZone,
   readTools,
   readTransport,
   type ServerConfig,
@@ -74,10 +75,12 @@ export async function start(options: { timeoutMs?: number } = {}) {
     let token = "";
     let password: string;
     let tools: readonly Tool[];
+    let timeZone: string | undefined;
     try {
       server = readServer();
       password = await readPassword(server.passwordFile);
       tools = readTools();
+      timeZone = readTimeZone();
       transport = readTransport();
       if (transport.kind === "http")
         token = await readToken(transport.tokenFile);
@@ -117,12 +120,18 @@ export async function start(options: { timeoutMs?: number } = {}) {
         logger: diagnostics,
         timeoutMs: options.timeoutMs,
         tools,
+        timeZone,
       }).catch(refuse);
       close = () => http.stop();
       diagnostics.emit(started);
       return;
     }
-    const mcp = createServer(jmap, { ...options, logger: diagnostics, tools });
+    const mcp = createServer(jmap, {
+      ...options,
+      logger: diagnostics,
+      tools,
+      timeZone,
+    });
     close = () => mcp.close();
     mcp.server.onclose = () => {
       void stop("transport_closed");

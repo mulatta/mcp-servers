@@ -98,6 +98,7 @@
               settings = {
                 inherit (pimTest) tokenFile username passwordFile;
                 serverUrl = "http://127.0.0.1:8080";
+                timeZone = "Asia/Seoul";
                 tools = [
                   "pim_list_mailboxes"
                   "pim_search_emails"

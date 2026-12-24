@@ -52,6 +52,7 @@ const http = await startHttp(jmap, {
   token,
   allowedHosts: ["127.0.0.1"],
   tools,
+  timeZone: "Asia/Seoul",
   timeoutMs: 60_000,
 });
 try {

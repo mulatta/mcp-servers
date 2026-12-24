@@ -6,7 +6,25 @@
 Stalwart 0.15.5. New checks:
 
 - a time zone in small letters is stored in its right spelling, and an offset and an
-  abbreviation are refused.
+  abbreviation are refused;
+- a search at 08:00 in Seoul finds the all-day event of that day before an event at
+  08:10, and ranges around midnight in Seoul, New York and Santiago hold the right
+  dates, also on a night whose midnight the clocks skip. Without `time_zone`, the search
+  takes the zone that the flakelet module sets;
+- ranges of half an hour hold a series in UTC and one without a time zone, each seen
+  from Seoul, the second date of a flight from New York to Los Angeles, and an event
+  during which the clocks change, and the ranges beside them do not;
+- one date of an all-day series with times of its own has its own time zone, and
+  Stalwart shows the all-day date beside it;
+- a date that a phone moved to three hours in New York time in a series of Seoul lasts
+  three hours, and two dates of one series at the same start keep their two lengths;
+- one date of a series with times that alone is all-day has the day of the person, in a
+  series in UTC and in one in New York;
+- an end in the file is exact over a weekend on which the clocks change, and an event
+  that ends at its start is found at that moment only;
+- a search for words that one date of a series has finds its other dates too;
+- pages of one event hold each event of a range once, and a range of a year is
+  answered.
 
 The zone rule was also compared with calcard 0.3.2 alone: it reads all 1671
 accepted spellings of the names that Node.js and the time zone database have. This

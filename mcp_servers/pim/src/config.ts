@@ -1,5 +1,6 @@
 import type { Tool } from "./tools/define.ts";
 import { tools } from "./tools/index.ts";
+import { timeZone } from "./tools/local-time.ts";
 
 export type LogLevel = "error" | "warn" | "info" | "debug";
 type Env = Record<string, string | undefined>;
@@ -21,7 +22,8 @@ export type ConfigCode =
   | "INVALID_ACCOUNT"
   | "INVALID_TRANSPORT"
   | "INVALID_HTTP_CONFIG"
-  | "INVALID_TOOLS";
+  | "INVALID_TOOLS"
+  | "INVALID_TIME_ZONE";
 
 export class ConfigError extends Error {
   readonly code: ConfigCode;
@@ -109,4 +111,11 @@ export function readTools(env: Env = process.env): readonly Tool[] {
   const allowed = tools.filter((tool) => names.includes(tool.name));
   if (allowed.length !== names.length) throw new ConfigError("INVALID_TOOLS");
   return allowed;
+}
+
+export function readTimeZone(env: Env = process.env): string | undefined {
+  if (!env.PIM_TIME_ZONE) return undefined;
+  const zone = timeZone.safeParse(env.PIM_TIME_ZONE);
+  if (!zone.success) throw new ConfigError("INVALID_TIME_ZONE");
+  return zone.data;
 }

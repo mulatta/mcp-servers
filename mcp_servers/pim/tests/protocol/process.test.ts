@@ -102,10 +102,26 @@ test("stdio serves only the allowed tools and logs only safe fields", async () =
   );
 });
 
+test("the tools name the configured time zone", async () => {
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [entry],
+    env: env({ PIM_TIME_ZONE: "asia/seoul" }),
+    stderr: "ignore",
+  });
+  const client = new Client({ name: "process", version: "0" });
+  await client.connect(transport);
+  const { tools } = await client.listTools();
+  await client.close();
+  const search = tools.find(({ name }) => name === "pim_search_events");
+  expect(search?.description).toContain("which is Asia/Seoul");
+});
+
 test("invalid configuration exits before serving", async () => {
   for (const [extra, code] of [
     [{ PIM_SERVER_URL: "http://mail.example.test" }, "INVALID_SERVER"],
     [{ PIM_TOOLS: "pim_send_mail" }, "INVALID_TOOLS"],
+    [{ PIM_TIME_ZONE: "+09:00" }, "INVALID_TIME_ZONE"],
     [{ PIM_PASSWORD_FILE: join(dir, "missing") }, "INVALID_ACCOUNT"],
     [
       {

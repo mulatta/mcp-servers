@@ -45,6 +45,11 @@
       default = [ ];
       description = "Names of the tools to allow, reads included; an unknown name stops the start. Empty allows every tool that only reads.";
     };
+    timeZone = {
+      type = types.option types.string;
+      default = null;
+      description = "Time zone in which the owner of the account lives, such as Asia/Seoul. An agent then need not give it; without it, a search for events asks for time_zone.";
+    };
     logLevel = {
       type = types.enum "logLevel" [
         "error"
@@ -122,7 +127,8 @@
           PIM_HTTP_TOKEN_FILE = "%d/token";
           PIM_LOG_LEVEL = options.logLevel;
           PIM_TOOLS = lib.concatStringsSep "," options.tools;
-        };
+        }
+        // lib.optionalAttrs (options.timeZone != null) { PIM_TIME_ZONE = options.timeZone; };
         serviceConfig = hardening // {
           ExecStart = lib.getExe package;
           # systemd copies both at start: a new password takes a restart.

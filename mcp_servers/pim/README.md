@@ -26,6 +26,7 @@ HTTP.
 | `PIM_USERNAME` | required | Login name of the account |
 | `PIM_PASSWORD_FILE` | required | File holding the server's password on one line |
 | `PIM_TOOLS` | unset (every read tool) | Names of the allowed tools, see [Allowed tools](#allowed-tools) |
+| `PIM_TIME_ZONE` | unset | Time zone in which the person lives, such as `Asia/Seoul`. Tools use it when a call gives no `time_zone` |
 | `PIM_LOG_LEVEL` | `info` | `error`, `warn`, `info` or `debug` |
 | `PIM_TRANSPORT` | `stdio` | `stdio` or `http` |
 | `PIM_HTTP_PORT` | required for HTTP | TCP port, 1–65535 |
@@ -38,10 +39,11 @@ HTTP.
 or control characters.
 
 Any invalid value logs `config.invalid` with a fixed code (`INVALID_LOG_LEVEL`,
-`INVALID_SERVER`, `INVALID_ACCOUNT`, `INVALID_TRANSPORT`, `INVALID_HTTP_CONFIG`, `INVALID_TOOLS`)
+`INVALID_SERVER`, `INVALID_ACCOUNT`, `INVALID_TRANSPORT`, `INVALID_HTTP_CONFIG`, `INVALID_TOOLS`,
+`INVALID_TIME_ZONE`)
 and exits 1 before serving. The flakelet module exposes the same settings as
 `serverUrl`, `username`, `passwordFile`, `listenAddress`, `port`,
-`allowedHosts`, `tokenFile`, `logLevel` and `tools`; it loads both files with
+`allowedHosts`, `tokenFile`, `logLevel`, `tools` and `timeZone`; it loads both files with
 systemd's `LoadCredential=`.
 
 ## Signing in
@@ -115,7 +117,7 @@ in front.
 | `pim_get_thread` | A conversation's summaries, oldest first | `thread_id` |
 | `pim_list_identities` | Addresses the account may send as | None |
 | `pim_list_calendars` | Calendars and the default one | None |
-| `pim_search_events` | Event occurrences in a time range | `after`, `before` |
+| `pim_search_events` | Event occurrences in a time range | `after`, `before`, and `time_zone` without `PIM_TIME_ZONE` |
 | `pim_get_event` | One event with description, recurrence rule, organizer and participants | `event_id` |
 | `pim_list_address_books` | Address books and the default one | None |
 | `pim_search_contacts` | Contact summaries, newest created first unless `sort` and `order` say otherwise | None |
@@ -183,14 +185,24 @@ is the next position bound to the inputs, not a snapshot.
   bytes of the file, while `pim_get_email` counts a text in UTF-8.
 - `pim_search_events` needs both ends of a range at most 365 days apart and
   lists each occurrence of a recurring event with its own `event_id`; the
-  series is `base_event_id`. `utc_start` and `utc_end` are computed by Stalwart.
+  series is `base_event_id`. The server works out `utc_start` and `utc_end`.
   Events that do not recur have a `base_event_id` there too, and either ID works
   in every event tool.
-- An all-day event from another client can show `all_day` false with `time_zone`
-  `Etc/UTC`. It starts at `T00:00:00` and lasts whole days.
-- Tasks are stored beside events, and the event tools leave them out. A page of
+- `time_zone` in `pim_search_events` is the time zone in which the person lives. An
+  all-day event has none of its own, so this zone says when its day begins and ends.
+  Without it, `PIM_TIME_ZONE` counts, and the description of the tool names that zone. A
+  call is refused when neither is there, because the offset in `after` does not say
+  where the person is. Give the input when the person is elsewhere.
+- An all-day event has `all_day` true and `time_zone` null, starts at `T00:00:00` and
+  lasts whole days. `utc_start` is its midnight in the given zone, and null in
+  `pim_get_event`, which takes no zone.
+- `text` in `pim_search_events` matches a series as a whole. An occurrence is also
+  listed when only another date of its series has the words.
+- Stalwart searches a wider range than the one asked for, and it stores tasks beside
+  events. The server leaves out what is outside the range, and the tasks. A page of
   `pim_search_events` can therefore hold fewer events than `limit`, or none, and
-  `total` can count tasks. Follow `next_cursor` to the end.
+  `total` is the number before that. Follow `next_cursor` to the end. Each page is
+  sorted by start, but the pages can overlap by some hours.
 - Contact search matches whole words; name search covers given names, middle
   names and surnames, not display names. `kind` `group` lists the group cards.
   `sort` takes `created` or `updated`, and `order` takes `desc`, the default, or
