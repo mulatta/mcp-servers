@@ -26,7 +26,11 @@ export async function connected(
       isError: result.isError === true,
       structured: result.structuredContent as Record<string, any> | undefined,
       error: result.isError
-        ? (JSON.parse(text) as { code: string; message: string })
+        ? (JSON.parse(text) as {
+            code: string;
+            message: string;
+            details?: Record<string, unknown>;
+          })
         : undefined,
     };
   };

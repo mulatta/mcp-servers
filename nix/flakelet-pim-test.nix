@@ -18,6 +18,7 @@ let
   # reserved .test domain would leave the account without identities.
   address = "${username}@example.org";
   friend = "friend@example.org";
+  nobody = "nobody-here@example.org";
   # Kanidm rejects weak passwords.
   unixPassword = "Quill-orbit-basalt-7392";
   # Each person's own sign-in to Kanidm, needed to issue and revoke the
@@ -389,7 +390,7 @@ in
     with subtest("every tool against Stalwart"):
         output = machine.succeed(
             f"PIM_VM_STALWART=http://127.0.0.1:8080 PIM_VM_USER=${username} PIM_VM_PASS={phone_secret} "
-            "PIM_VM_TOKEN_FILE=${tokenFile} PIM_VM_ADDRESS=${address} PIM_VM_FRIEND=${friend} "
+            "PIM_VM_TOKEN_FILE=${tokenFile} PIM_VM_ADDRESS=${address} PIM_VM_FRIEND=${friend} PIM_VM_NOBODY=${nobody} "
             "${driver}/bin/pim-mcp-vm-driver 2>&1",
             timeout=600,
         )
@@ -397,28 +398,25 @@ in
         assert "all steps passed" in output
 
     with subtest("sent mail reached the other account"):
-        def jmap_as_friend(request):
-            return json.loads(machine.succeed(
-                f"curl -sf -u 'friend:{friend_secret}' -H 'Content-Type: application/json' "
-                f"-X POST http://127.0.0.1:8080/jmap/ -d '{json.dumps(request)}'"
-            ))
-        session = json.loads(machine.succeed(f"curl -sf -u 'friend:{friend_secret}' http://127.0.0.1:8080/jmap/session"))
-        account = session["primaryAccounts"]["urn:ietf:params:jmap:mail"]
-        query = {"using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
-                 "methodCalls": [["Email/query", {"accountId": account}, "0"]]}
-        # Nothing else writes to this account: the composed message and the
-        # draft sent later.
+        expected = {"hello", "draft", "partly refused"}
         for _ in range(60):
-            ids = jmap_as_friend(query)["methodResponses"][0][1]["ids"]
-            if len(ids) >= 2:
+            _, (_, mail) = jmap(
+                "friend", friend_secret,
+                ["Email/query", {}],
+                ["Email/get", {
+                    "#ids": {"resultOf": "0", "name": "Email/query", "path": "/ids"},
+                    "properties": ["subject"],
+                }],
+            )
+            arrived = {email["subject"].split(" ", 1)[-1] for email in mail["list"]}
+            if expected <= arrived:
                 break
             machine.sleep(1)
-        assert len(ids) >= 2, ids
+        assert expected <= arrived, arrived
 
     with subtest("Stalwart purges mail in Trash or Junk that is also elsewhere"):
         def friend_mail(method, arguments):
-            request = {**query, "methodCalls": [[method, {"accountId": account, **arguments}, "0"]]}
-            return jmap_as_friend(request)["methodResponses"][0][1]
+            return jmap("friend", friend_secret, [method, arguments])[0][1]
 
         boxes = {box["role"]: box["id"] for box in friend_mail("Mailbox/get", {"ids": None})["list"]}
         made = friend_mail("Email/set", {"create": {
@@ -437,7 +435,7 @@ in
 
     with subtest("nothing secret reaches the journal"):
         journal = machine.succeed("journalctl -u pim-mcp.service -o cat")
-        for secret in ["${token}", pim_secret, "${address}", "pim-vm-", bind_token]:
+        for secret in ["${token}", pim_secret, "${address}", "${friend}", "${nobody}", "pim-vm-", bind_token]:
             assert secret not in journal, secret
         assert '"event":"server.start"' in journal
 

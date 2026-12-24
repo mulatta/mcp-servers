@@ -99,6 +99,28 @@ them.
   whole email, wherever else it is (`crates/email/src/message/delete.rs`). The VM
   test shortens the wait and starts the purge to show this.
 
+## Sending
+
+Shown by the VM test, except where the source of 0.15.5 is named.
+
+- `EmailSubmission/set` creates a submission even when every recipient is
+  refused, and `onSuccessUpdateEmail` then applies as well. The
+  `deliveryStatus` of the submission holds the outcome: `delivered` is `no` with
+  the SMTP reply for a refused address. For an accepted one, the source gives
+  `queued`, `yes` or `unknown` (`crates/jmap/src/submission/get.rs`).
+- `EmailSubmission/get` accepts the creation ID (`#send`) of a submission made in
+  the same request. When the submission was not created, the source answers that
+  get with the error `invalidResultReference`
+  (`crates/jmap-proto/src/references/resolve.rs`), so this server reads the
+  refusal of the submission first.
+- `onSuccessUpdateEmail` answers with a second response, an `Email/set` with the
+  call ID of the submission.
+- Stalwart sends to the addresses in To, Cc and Bcc in lower case, without
+  spaces and once each. It leaves out an address whose domain has no public
+  suffix, without an error and without an entry in `deliveryStatus`. When no
+  address is left, it refuses the submission with `noRecipients`
+  (`crates/jmap/src/submission/set.rs`).
+
 ## Calendars and scheduling
 
 - `CalendarEvent/set` takes `sendSchedulingMessages`, default `false` over JMAP

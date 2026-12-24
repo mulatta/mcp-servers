@@ -60,7 +60,7 @@ export function createServer(jmap: Jmap, options: ServerOptions) {
               error.code === "TIMEOUT" ||
               error.code === "UPSTREAM_UNAVAILABLE";
             throw write && attempt.dispatched && interrupted
-              ? new SafeError("WRITE_OUTCOME_UNKNOWN")
+              ? new SafeError("WRITE_OUTCOME_UNKNOWN", attempt.details)
               : error;
           });
           options.logger?.emit({
