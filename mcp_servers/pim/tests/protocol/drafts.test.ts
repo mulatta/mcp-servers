@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { connected, type Connected } from "../fixtures/client.ts";
 import { captureLogs } from "../fixtures/log.ts";
+import {
+  Mail,
+  mailServer,
+  type Answers,
+  type Email,
+} from "../fixtures/mail.ts";
 import type { MethodCall } from "../fixtures/stalwart.ts";
 
 let env: Connected;
@@ -9,12 +15,6 @@ const calls = () =>
   env.stalwart.jmapRequests.flatMap((request) => request.calls);
 const sentMethods = () => calls().map(([name]) => name);
 
-const boxes = [
-  { id: "inbox", role: "inbox" },
-  { id: "drafts", role: "drafts" },
-  { id: "sent", role: "sent" },
-];
-const identities = [{ id: "i1", name: "Tester", email: "tester@example.test" }];
 const original = {
   id: "o1",
   subject: "Lunch?",
@@ -35,56 +35,45 @@ const copiedDraft = {
   bcc: [{ name: null, email: "dropped@host.invalid" }],
 };
 
-type Answers = Record<
-  string,
-  (args: Record<string, unknown>) => Record<string, unknown>[]
->;
-/** A JMAP handler with fixed reads and per-method answers for writes. */
-function server(writes: Answers) {
-  return (requestCalls: MethodCall[]) =>
-    requestCalls.flatMap(([name, args, id]): MethodCall[] => {
-      if (name === "Mailbox/get") return [[name, { list: boxes }, id]];
-      if (name === "Identity/get")
-        return [[name, { list: identities, notFound: [] }, id]];
-      if (name === "Email/get") {
-        const ids = args.ids as string[];
-        const properties = ["id", ...(args.properties as string[])];
-        const known = [original, draft, copiedDraft]
-          .filter((email) => ids.includes(email.id))
-          .map((email) =>
-            Object.fromEntries(
-              Object.entries(email).filter(([key]) => properties.includes(key)),
-            ),
-          );
-        return [
-          [
-            name,
-            {
-              list: known,
-              notFound: ids.filter((x) => !known.some((e) => e.id === x)),
-            },
-            id,
-          ],
-        ];
-      }
-      if (
-        name === "EmailSubmission/get" &&
-        !requestCalls.some(
-          ([method, args]) =>
-            method === "EmailSubmission/set" &&
-            writes[method]?.(args)[0]?.created,
-        )
-      )
-        return [["error", { type: "invalidResultReference" }, id]];
-      const answers = writes[name];
-      if (!answers) return [["error", { type: "unknownMethod" }, id]];
-      return answers(args).map((answer, index): MethodCall => [
-        index === 0 ? name : "Email/set",
-        answer,
-        id,
-      ]);
-    });
-}
+const server = (writes: Answers) =>
+  mailServer(writes, { state: "m1", emails: [original, draft, copiedDraft] });
+
+const headers = (...names: string[]) =>
+  [
+    "From",
+    "To",
+    "Cc",
+    "Bcc",
+    "Subject",
+    "In-Reply-To",
+    "References",
+    "Message-ID",
+    "Date",
+    "MIME-Version",
+    "Content-Type",
+    "Content-Transfer-Encoding",
+    ...names,
+  ].map((name) => ({ name, value: " synthetic" }));
+const part = (type: string, more: Record<string, unknown> = {}) => ({
+  partId: type.startsWith("multipart/") ? null : "1",
+  name: null,
+  type,
+  disposition: null,
+  ...more,
+});
+const webmailDraft: Email = {
+  id: "d4",
+  mailboxIds: { drafts: true, folder: true },
+  keywords: { $draft: true, $flagged: true, "$label:work": true, later: true },
+  from: [{ name: "Tester at work", email: "work@example.test" }],
+  to: [{ name: null, email: "friend@example.test" }],
+  cc: [{ name: "Copied", email: "copied@example.test" }],
+  bcc: [{ name: "Hidden", email: "hidden@example.test" }],
+  inReplyTo: ["parent@example.test"],
+  references: ["root@example.test", "parent@example.test"],
+  headers: headers(),
+  bodyStructure: part("text/plain"),
+};
 
 describe("draft", () => {
   test("creates a draft in Drafts from the identity, as a reply", async () => {
@@ -137,24 +126,6 @@ describe("draft", () => {
     expect(sentMethods()).not.toContain("Email/set");
   });
 
-  test("updating replaces the draft in one request", async () => {
-    env = await connected({ tools: ["pim_update_draft"] });
-    env.stalwart.jmap = server({
-      "Email/set": () => [
-        { created: { draft: { id: "d2" } }, destroyed: ["d1"] },
-      ],
-    });
-    const result = await env.call("pim_update_draft", {
-      email_id: "d1",
-      to: [{ email: "a@example.test" }],
-      subject: "Hi",
-      text_body: "v2",
-    });
-    expect(result.structured).toEqual({ email_id: "d2", replaced: "d1" });
-    const set = calls().find(([name]) => name === "Email/set")![1];
-    expect(set.destroy).toEqual(["d1"]);
-  });
-
   test("only drafts in Drafts may be changed or deleted", async () => {
     env = await connected({ tools: ["pim_delete_draft", "pim_update_draft"] });
     env.stalwart.jmap = server({ "Email/set": () => [{ destroyed: ["d1"] }] });
@@ -175,6 +146,253 @@ describe("draft", () => {
     expect(
       (await env.call("pim_delete_draft", { email_id: "d1" })).structured,
     ).toEqual({ deleted: "d1" });
+  });
+});
+
+describe("changing a draft", () => {
+  const change = {
+    email_id: "d4",
+    to: [{ email: "a@example.test" }],
+    subject: "Re: Lunch?",
+    text_body: "v2",
+  };
+  const start = async (mail: Mail, timeoutMs?: number) => {
+    env = await connected({
+      tools: ["pim_update_draft"],
+      ...(timeoutMs ? { timeoutMs } : {}),
+    });
+    env.stalwart.jmap = mail.handle;
+  };
+  const update = (more: Record<string, unknown> = {}) =>
+    env.call("pim_update_draft", { ...change, ...more });
+
+  test("keeps what the caller does not name", async () => {
+    const mail = new Mail(webmailDraft);
+    await start(mail);
+    const { structured } = await update();
+    expect(structured).toEqual({
+      email_id: expect.any(String),
+      replaced: "d4",
+    });
+    expect(mail.ids).toEqual([structured?.email_id]);
+    const { id, headers, bodyStructure, ...kept } = webmailDraft;
+    expect(mail.email(structured?.email_id)).toMatchObject({
+      ...kept,
+      to: [{ name: null, email: "a@example.test" }],
+      subject: "Re: Lunch?",
+      bodyValues: { body: { value: "v2" } },
+    });
+  });
+
+  test("takes the sender, the copies and the thread that the caller names", async () => {
+    const mail = new Mail(webmailDraft, original);
+    await start(mail);
+    const { structured } = await update({
+      cc: [],
+      bcc: [{ email: "b@example.test" }],
+      identity_id: "i1",
+      reply_to_email_id: "o1",
+    });
+    expect(mail.email(structured?.email_id)).toMatchObject({
+      from: [{ name: "Tester", email: "tester@example.test" }],
+      cc: [],
+      bcc: [{ name: null, email: "b@example.test" }],
+      inReplyTo: ["orig@example.test"],
+      references: ["root@example.test", "orig@example.test"],
+    });
+  });
+
+  test.each([
+    [
+      "an attachment",
+      {
+        bodyStructure: part("multipart/mixed", {
+          subParts: [
+            part("text/plain"),
+            part("application/pdf", { name: "a.pdf" }),
+          ],
+        }),
+      },
+    ],
+    [
+      "an attached text file",
+      {
+        bodyStructure: part("multipart/mixed", {
+          subParts: [
+            part("text/plain"),
+            part("text/plain", { disposition: "attachment" }),
+          ],
+        }),
+      },
+    ],
+    [
+      "an attached group of text parts",
+      {
+        bodyStructure: part("multipart/mixed", {
+          subParts: [
+            part("text/plain"),
+            part("multipart/mixed", {
+              disposition: "attachment",
+              subParts: [part("text/plain")],
+            }),
+          ],
+        }),
+      },
+    ],
+    [
+      "a named text part",
+      { bodyStructure: part("text/plain", { name: "notes.txt" }) },
+    ],
+    [
+      "an HTML part",
+      {
+        bodyStructure: part("multipart/alternative", {
+          subParts: [part("text/plain"), part("text/html")],
+        }),
+      },
+    ],
+    ["only HTML", { bodyStructure: part("text/html") }],
+    ["a reply address", { headers: headers("Reply-To") }],
+    ["a priority", { headers: headers("X-Priority") }],
+  ])("refuses a draft with %s", async (_what, content) => {
+    const mail = new Mail({ ...webmailDraft, ...content });
+    await start(mail);
+    expect((await update()).error?.code).toBe("DRAFT_CONTENT_REFUSED");
+    expect(sentMethods()).not.toContain("Email/set");
+  });
+
+  test("deletes nothing when the new draft is not stored", async () => {
+    const mail = new Mail(webmailDraft);
+    mail.refuse = (write) =>
+      write === "create"
+        ? { notCreated: { draft: { type: "overQuota" } } }
+        : undefined;
+    await start(mail);
+    const { error } = await update();
+    expect(error?.code).toBe("WRITE_REJECTED");
+    expect(error?.details).toBeUndefined();
+    expect(sentMethods().filter((name) => name === "Email/set")).toHaveLength(
+      1,
+    );
+    expect(mail.ids).toEqual(["d4"]);
+  });
+
+  test("reads once more when another client changed the draft", async () => {
+    const mail = new Mail(webmailDraft);
+    const keywords = { $draft: true, "$label:urgent": true };
+    let changes = 0;
+    mail.interfere = () => {
+      if (changes++ === 0) mail.change("d4", { keywords });
+    };
+    await start(mail);
+    const { structured } = await update();
+    expect(mail.ids).toEqual([structured?.email_id]);
+    expect(mail.email(structured?.email_id).keywords).toEqual(keywords);
+  });
+
+  test("changes nothing when the mail changes again and again", async () => {
+    const mail = new Mail(webmailDraft);
+    mail.interfere = () => mail.change("d4", {});
+    await start(mail);
+    const { error } = await update();
+    expect(error?.code).toBe("STATE_CHANGED");
+    expect(error?.details).toBeUndefined();
+    expect(mail.ids).toEqual(["d4"]);
+  });
+
+  test("reports a timeout, not an unknown outcome, when the second read hangs", async () => {
+    const mail = new Mail(webmailDraft);
+    mail.interfere = () => mail.change("d4", {});
+    await start(mail, 500);
+    env.stalwart.jmap = (requestCalls) =>
+      sentMethods().includes("Email/set") && requestCalls[0]![0] !== "Email/set"
+        ? new Promise(() => {})
+        : mail.handle(requestCalls);
+    const { error } = await update();
+    expect(error?.code).toBe("TIMEOUT");
+    expect(error?.details).toBeUndefined();
+    expect(methods("Email/set")).toHaveLength(1);
+    expect(mail.ids).toEqual(["d4"]);
+  });
+
+  test("deletes the old draft although new mail arrives", async () => {
+    const mail = new Mail(webmailDraft);
+    let arrived = 0;
+    mail.interfere = (write) => {
+      if (write === "destroy" && arrived++ === 0) mail.arrive();
+    };
+    await start(mail);
+    const { structured } = await update();
+    expect(structured?.replaced).toBe("d4");
+    expect(mail.ids).not.toContain("d4");
+  });
+
+  test.each([
+    ["tagged", { keywords: { $draft: true, "$label:urgent": true } }],
+    ["sent", { keywords: {}, mailboxIds: { sent: true } }],
+  ])(
+    "keeps an old draft that was %s in the meantime",
+    async (_what, changed) => {
+      const mail = new Mail(webmailDraft);
+      let changes = 0;
+      mail.interfere = (write) => {
+        if (write === "destroy" && changes++ === 0) mail.change("d4", changed);
+      };
+      await start(mail);
+      const { error } = await update();
+      expect(mail.ids).toEqual(["d4", error?.details?.email_id]);
+      expect(error).toMatchObject({
+        code: "PARTLY_APPLIED",
+        details: {
+          applied: ["store_draft"],
+          stopped_at: "delete_old_draft",
+          reason: "STATE_CHANGED",
+          old_email_id: "d4",
+        },
+      });
+    },
+  );
+
+  test("replaces a draft whose other headers only name the client", async () => {
+    const mail = new Mail({
+      ...webmailDraft,
+      headers: headers("User-Agent", "X-Bulwark-Signature"),
+    });
+    await start(mail);
+    const { structured } = await update();
+    expect(mail.ids).toEqual([structured?.email_id]);
+  });
+
+  test("names both drafts when the old one is not deleted", async () => {
+    const details = {
+      applied: ["store_draft"],
+      stopped_at: "delete_old_draft",
+      email_id: expect.stringMatching(/^new/),
+      old_email_id: "d4",
+    };
+    const mail = new Mail(webmailDraft);
+    mail.refuse = (write) =>
+      write === "destroy"
+        ? { notDestroyed: { d4: { type: "forbidden" } } }
+        : undefined;
+    await start(mail, 500);
+    expect((await update()).error).toMatchObject({
+      code: "PARTLY_APPLIED",
+      details: { ...details, reason: "WRITE_REJECTED" },
+    });
+    mail.refuse = (write) => (write === "destroy" ? {} : undefined);
+    expect((await update()).error).toMatchObject({
+      code: "WRITE_OUTCOME_UNKNOWN",
+      details,
+    });
+    env.stalwart.jmap = (requestCalls) =>
+      requestCalls[0]![1].destroy
+        ? new Promise(() => {})
+        : mail.handle(requestCalls);
+    expect((await update()).error).toMatchObject({
+      code: "WRITE_OUTCOME_UNKNOWN",
+      details,
+    });
   });
 });
 

@@ -121,6 +121,25 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   address is left, it refuses the submission with `noRecipients`
   (`crates/jmap/src/submission/set.rs`).
 
+## Drafts
+
+Shown by the VM test, except where the source of 0.15.5 is named.
+
+- `Email/set` with an old `ifInState` fails with `stateMismatch` and changes
+  nothing. The state covers all emails of the account, so new mail changes it.
+  The `newState` of the answer that stored a draft fits the next `Email/set`.
+- One `Email/set` that creates and destroys runs both parts, even when the create
+  is refused (`crates/jmap/src/email/set.rs`).
+- `headers` lists the headers of the email in their stored order, and
+  `bodyStructure` holds every part. A draft that this server stored, and a plain
+  one stored over JMAP by another client, have `Message-ID`, `Date`,
+  `MIME-Version`, `Content-Type` and `Content-Transfer-Encoding` besides the
+  fields that the client set. Stalwart adds those of the five that are missing.
+- Stalwart puts an email into a thread when a message ID and the subject without
+  its `Re:` match (`crates/email/src/message/ingest.rs`). A reply draft whose
+  subject changes therefore leaves its thread, and a draft that is not a reply
+  gets a new thread ID with each change.
+
 ## Calendars and scheduling
 
 - `CalendarEvent/set` takes `sendSchedulingMessages`, default `false` over JMAP
