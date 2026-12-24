@@ -1,5 +1,6 @@
 import { SessionProvider, type Snapshot } from "./auth/session.ts";
 import { SafeError } from "./errors.ts";
+import { matches } from "./filter.ts";
 import { stage, recordCache } from "./observability/trace.ts";
 import {
   cursorKey,
@@ -12,6 +13,7 @@ import {
   resultEnvelope,
   type ContinuationToken,
   type Item,
+  type Page,
   type Result,
 } from "./youtube/normalize.ts";
 
@@ -76,10 +78,28 @@ export class Paginator {
     return stage("pagination", () => this.readPage(request, signal));
   }
 
+  private async fetch(
+    request: ListRequest,
+    snapshot: Snapshot<YoutubeClient>,
+    signal: AbortSignal,
+    continuation?: ContinuationToken,
+  ): Promise<Page> {
+    const page = await snapshot.value.page(
+      request.source,
+      signal,
+      continuation,
+    );
+    const filter = "filter" in request ? request.filter : null;
+    return filter
+      ? { ...page, items: page.items.filter((item) => matches(filter, item)) }
+      : page;
+  }
+
   private async readPage(
     request: ListRequest,
     signal: AbortSignal,
   ): Promise<Result> {
+    const started = this.now();
     signal.throwIfAborted();
     this.sessions.assertAccountUnchanged();
     this.trim();
@@ -123,6 +143,7 @@ export class Paginator {
         if (!state.pending) {
           state.pending = this.compute(
             request,
+            started,
             key,
             snapshot,
             signal,
@@ -145,9 +166,10 @@ export class Paginator {
         return structuredClone(await state.pending);
       }
       recordCache("page_cache", "miss");
-      const page = await snapshot.value.page(request.source, signal);
+      const page = await this.fetch(request, snapshot, signal);
       return this.compute(
         request,
+        started,
         key,
         snapshot,
         signal,
@@ -159,6 +181,7 @@ export class Paginator {
 
   private async compute(
     request: ListRequest,
+    started: number,
     key: string,
     snapshot: Snapshot<YoutubeClient>,
     signal: AbortSignal,
@@ -167,20 +190,22 @@ export class Paginator {
   ): Promise<Result> {
     let buffer = [...original],
       continuation = initialContinuation;
+    const filtering = "filter" in request && request.filter !== null;
     // Avoid unbounded traversal through empty or filtered upstream pages.
     for (
       let extra = 0;
-      buffer.length < request.limit && continuation && extra < 3;
+      buffer.length < request.limit &&
+      continuation &&
+      (filtering
+        ? (extra === 0 && request.cursor !== null) ||
+          this.now() - started < 15_000
+        : extra < 3);
       extra++
     ) {
       signal.throwIfAborted();
       if (!this.sessions.isCurrent(snapshot))
         throw new SafeError("CURSOR_EXPIRED");
-      const page = await snapshot.value.page(
-        request.source,
-        signal,
-        continuation,
-      );
+      const page = await this.fetch(request, snapshot, signal, continuation);
       buffer.push(...page.items);
       continuation = page.continuation;
     }

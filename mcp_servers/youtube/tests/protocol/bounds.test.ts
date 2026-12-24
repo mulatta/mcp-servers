@@ -133,3 +133,108 @@ test("cancellation prevents later pages and cached continuation replay", async (
     f.close();
   }
 });
+
+test("a filtered call finds a match past the fourth page", async () => {
+  const f = await libraryServer({ pages: [1, 1, 1, 1, 1, 1] });
+  const pager = new Paginator(f.sessions);
+  try {
+    const found = await pager.read(
+      parse({ title_contains: "fixture 5", limit: 1 }),
+      signal(),
+    );
+    expect(found.items).toMatchObject([{ title: "Fixture 5" }]);
+    expect(found.has_more).toBe(false);
+    expect(f.reads).toBe(6);
+  } finally {
+    f.close();
+  }
+});
+
+test("a filter without a match reads the whole list and ends", async () => {
+  const f = await libraryServer({ pages: [2, 2, 2, 2, 2, 2] });
+  const pager = new Paginator(f.sessions);
+  try {
+    expect(
+      await pager.read(parse({ title_contains: "absent" }), signal()),
+    ).toMatchObject({ items: [], next_cursor: null, has_more: false });
+    expect(f.reads).toBe(6);
+  } finally {
+    f.close();
+  }
+});
+
+test("a filtered call starts no page 15 seconds after it began", async () => {
+  const f = await libraryServer({ pages: [1, 1, 1, 1, 1] });
+  const pager = new Paginator(f.sessions, { now: () => f.reads * 5_000 });
+  try {
+    const first = await pager.read(
+      parse({ title_contains: "fixture 4" }),
+      signal(),
+    );
+    expect(first).toMatchObject({ items: [], has_more: true });
+    expect(f.reads).toBe(3);
+    const second = await pager.read(
+      parse({ title_contains: "fixture 4", cursor: first.next_cursor! }),
+      signal(),
+    );
+    expect(second.items).toMatchObject([{ title: "Fixture 4" }]);
+    expect(second.has_more).toBe(false);
+  } finally {
+    f.close();
+  }
+});
+
+test("a filtered call whose time is gone reads one page and still advances", async () => {
+  const f = await libraryServer({ pages: [1, 1, 1] });
+  let now = 0;
+  const pager = new Paginator(f.sessions, { now: () => now });
+  const slow = (args: object) => {
+    const call = pager.read(
+      parse({ title_contains: "fixture 2", ...args }),
+      signal(),
+    );
+    now += 20_000;
+    return call;
+  };
+  try {
+    const first = await slow({});
+    expect(first).toMatchObject({ items: [], has_more: true });
+    expect(f.reads).toBe(1);
+    const second = await slow({ cursor: first.next_cursor });
+    expect(second).toMatchObject({ items: [], has_more: true });
+    expect(f.reads).toBe(2);
+    const third = await slow({ cursor: second.next_cursor });
+    expect(third.items).toMatchObject([{ title: "Fixture 2" }]);
+    expect(third.has_more).toBe(false);
+  } finally {
+    f.close();
+  }
+});
+
+test("a filtered read that lost a page continues without a gap or repeat", async () => {
+  const f = await libraryServer({ pages: [4, 4, 4, 4, 4] });
+  const pager = new Paginator(f.sessions);
+  const page = (cursor?: string) =>
+    pager.read(
+      parse({ title_contains: "1", limit: 2, ...(cursor ? { cursor } : {}) }),
+      signal(),
+    );
+  const titles = [];
+  try {
+    let result = await page();
+    titles.push(...result.items.map((x) => x.title));
+    f.failedRead = 4;
+    await expect(page(result.next_cursor!)).rejects.toMatchObject({
+      code: "UPSTREAM_UNAVAILABLE",
+    });
+    while (result.next_cursor) {
+      result = await page(result.next_cursor);
+      titles.push(...result.items.map((x) => x.title));
+    }
+    expect(titles).toEqual(
+      [1, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].map((n) => `Fixture ${n}`),
+    );
+  } finally {
+    f.close();
+  }
+});

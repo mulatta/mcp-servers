@@ -23,11 +23,12 @@ export type Reader = (
   request: ReadRequest,
   signal: AbortSignal,
 ) => Promise<Record<string, unknown>>;
+const filterGuide =
+  "title_contains and channel_name_contains keep videos whose title or channel name contains that text, ignoring case; min_duration_seconds and max_duration_seconds are inclusive. A video must meet every filter given, and a null value never meets a filter on it. A filtered call reads for up to about 15 s and may return few or no items while has_more is true: that means no match so far, so repeat the same arguments with next_cursor. Only has_more false means the whole list was read.";
 const descriptions: Record<ReadToolName, string> = {
   youtube_list_playlists: "List the authenticated account's playlists.",
-  youtube_get_playlist:
-    "Read a playlist by ID, including private playlists accessible to this account.",
-  youtube_get_watch_later: "Read the authenticated account's Watch Later list.",
+  youtube_get_playlist: `Read a playlist by ID, including private playlists accessible to this account. ${filterGuide}`,
+  youtube_get_watch_later: `Read the authenticated account's Watch Later list. ${filterGuide}`,
   youtube_get_liked_videos: "Read the authenticated account's liked videos.",
   youtube_get_watch_history:
     "Read the authenticated account's watch history. query keeps only the entries YouTube's own history search finds.",

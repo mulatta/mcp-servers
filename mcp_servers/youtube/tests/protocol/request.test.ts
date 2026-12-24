@@ -34,6 +34,17 @@ test("a client sees one flat closed object per read tool", async () => {
   };
   const playlist_id = { type: "string", pattern: "^[A-Za-z0-9_-]{2,150}$" };
   const text = { type: "string", minLength: 1, maxLength: 200 };
+  const seconds = {
+    type: "integer",
+    minimum: 0,
+    maximum: Number.MAX_SAFE_INTEGER,
+  };
+  const filters = {
+    title_contains: text,
+    channel_name_contains: text,
+    min_duration_seconds: seconds,
+    max_duration_seconds: seconds,
+  };
   const flat = (properties: object, required?: string[]) => ({
     $schema: "http://json-schema.org/draft-07/schema#",
     type: "object",
@@ -50,8 +61,10 @@ test("a client sees one flat closed object per read tool", async () => {
     );
     expect(published).toEqual({
       youtube_list_playlists: flat(paging),
-      youtube_get_playlist: flat({ ...paging, playlist_id }, ["playlist_id"]),
-      youtube_get_watch_later: flat(paging),
+      youtube_get_playlist: flat({ ...paging, playlist_id, ...filters }, [
+        "playlist_id",
+      ]),
+      youtube_get_watch_later: flat({ ...paging, ...filters }),
       youtube_get_liked_videos: flat(paging),
       youtube_get_watch_history: flat({ ...paging, query: text }),
       youtube_list_subscriptions: flat(paging),
@@ -82,10 +95,69 @@ test("a call reaches the reader as one parsed request", async () => {
       limit: 50,
       cursor: null,
       source: { kind: "videos", playlist_id: "PLx" },
+      filter: null,
+    });
+    expect(
+      await received("youtube_get_watch_later", {
+        title_contains: " two words ",
+        min_duration_seconds: 0,
+      }),
+    ).toMatchObject({
+      filter: { title_contains: "two words", min_duration_seconds: 0 },
     });
     expect(
       await received("youtube_get_playlist_details", { playlist_id: "PLx" }),
     ).toEqual({ tool: "youtube_get_playlist_details", playlist_id: "PLx" });
+  } finally {
+    await close();
+  }
+});
+
+test("a refused filter names the argument and repeats no text", async () => {
+  const { client, close } = await connect();
+  const mistakes: [ToolName, Record<string, unknown>, RegExp][] = [
+    ["youtube_get_watch_later", { title_contains: "  " }, /at title_contains/],
+    [
+      "youtube_get_watch_later",
+      { channel_name_contains: "private words ".repeat(20) },
+      /at channel_name_contains/,
+    ],
+    [
+      "youtube_get_playlist",
+      {
+        playlist_id: "PLx",
+        min_duration_seconds: 61,
+        max_duration_seconds: 60,
+      },
+      /min_duration_seconds must not exceed max_duration_seconds/,
+    ],
+    [
+      "youtube_get_watch_later",
+      { min_duration_seconds: 1, max_duration_seconds: 0 },
+      /min_duration_seconds must not exceed max_duration_seconds/,
+    ],
+    [
+      "youtube_get_watch_later",
+      { max_duration_seconds: -1 },
+      /at max_duration_seconds/,
+    ],
+    [
+      "youtube_get_liked_videos",
+      { title_contains: "private words" },
+      /"title_contains"/,
+    ],
+  ];
+  try {
+    for (const [name, args, message] of mistakes) {
+      const result = await client.callTool({ name, arguments: args });
+      const answer = JSON.stringify(result.content).replaceAll('\\"', '"');
+      expect({ args, isError: result.isError, answer }).toEqual({
+        args,
+        isError: true,
+        answer: expect.stringMatching(message),
+      });
+      expect(answer).not.toContain("private words");
+    }
   } finally {
     await close();
   }
@@ -128,10 +200,12 @@ test("each list tool browses its own upstream page", () => {
   expect(body("youtube_list_playlists")).toEqual({
     browseId: "FEplaylist_aggregation",
   });
-  expect(body("youtube_get_playlist", { playlist_id: "PLx" })).toEqual({
-    browseId: "VLPLx",
+  expect(
+    body("youtube_get_playlist", { playlist_id: "PLx", title_contains: "a" }),
+  ).toEqual({ browseId: "VLPLx" });
+  expect(body("youtube_get_watch_later", { title_contains: "a" })).toEqual({
+    browseId: "VLWL",
   });
-  expect(body("youtube_get_watch_later")).toEqual({ browseId: "VLWL" });
   expect(body("youtube_get_liked_videos")).toEqual({ browseId: "VLLL" });
   expect(body("youtube_get_watch_history")).toEqual({ browseId: "FEhistory" });
   expect(body("youtube_list_subscriptions")).toEqual({
@@ -146,6 +220,12 @@ test("each list tool browses its own upstream page", () => {
   });
 });
 
+const filterSamples = {
+  title_contains: "a",
+  channel_name_contains: "a",
+  min_duration_seconds: 1,
+  max_duration_seconds: 1,
+};
 const samples: {
   [N in ToolName]: {
     base: ReadArguments<N>;
@@ -155,9 +235,12 @@ const samples: {
   youtube_list_playlists: { base: {}, changed: { limit: 2 } },
   youtube_get_playlist: {
     base: { playlist_id: "PLx" },
-    changed: { limit: 2, playlist_id: "PLy" },
+    changed: { limit: 2, playlist_id: "PLy", ...filterSamples },
   },
-  youtube_get_watch_later: { base: {}, changed: { limit: 2 } },
+  youtube_get_watch_later: {
+    base: {},
+    changed: { limit: 2, ...filterSamples },
+  },
   youtube_get_liked_videos: { base: {}, changed: { limit: 2 } },
   youtube_get_watch_history: { base: {}, changed: { limit: 2, query: "a" } },
   youtube_list_subscriptions: { base: {}, changed: { limit: 2 } },
@@ -186,5 +269,19 @@ test("two tools that read one list do not share a cursor key", () => {
     readTools;
   expect(cursorKey(playlist.parse({ playlist_id: "WL" }))).not.toBe(
     cursorKey(later.parse({})),
+  );
+});
+
+test("equal bounds are accepted and a bound of zero is a filter", () => {
+  const { parse } = readTools.youtube_get_watch_later;
+  const zero = { min_duration_seconds: 0, max_duration_seconds: 0 };
+  expect(parse(zero).filter).toEqual(zero);
+});
+
+test("two spellings of one filter share a cursor key", () => {
+  const key = (args: object) =>
+    cursorKey(readTools.youtube_get_watch_later.parse(args));
+  expect(key({ max_duration_seconds: 9, title_contains: "a", limit: 50 })).toBe(
+    key({ title_contains: " a ", max_duration_seconds: 9 }),
   );
 });
