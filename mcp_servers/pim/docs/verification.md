@@ -52,11 +52,14 @@ Stalwart 0.15.5, with every tool allowed by name:
   the ID was wrong;
 - an email that got a new ID, because Stalwart joined two threads, is `NOT_FOUND`
   under the old one;
-- a parent mailbox that does not exist is `INVALID_REQUEST`.
+- a parent mailbox that does not exist is `INVALID_REQUEST`;
+- the ID of an occurrence, for which Stalwart answers with a calendar, is
+  `NOT_FOUND` in every tool that takes the ID of a calendar, an address book, a
+  contact or a script, and nothing changes. The event tools still take it.
 
 Not shown: an account with more mailboxes than one answer lists, and a server
 that lists fewer emails than a call names. The protocol tests cover both with the
-fake server.
+fake server. Neither shows the ID of an email that equals the ID of an occurrence.
 
 ## 2026-12-25: whole emails
 

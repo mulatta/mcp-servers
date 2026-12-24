@@ -124,6 +124,18 @@ Shown by the VM test, except where the source of 0.15.5 is named.
 - Stalwart counts the numbers of emails up and never gives one again
   (`crates/email/src/message/ingest.rs`, source only). An ID that was real in the
   check cannot mean another email in the write after it.
+- Stalwart finds a calendar, an address book, a contact or a Sieve script by the
+  lower 32 bits too. In the ID of an occurrence, these bits are the number of the
+  event, and the bits above count the occurrences. Such an ID therefore changes or
+  fills the calendar that has the number of the event. IDs of the four kinds never
+  have more than 32 bits, so this server refuses a longer one with `NOT_FOUND`.
+- Not handled: Stalwart counts each kind of object on its own, so an ID of 32 bits
+  or fewer does not tell its kind. The ID of a stored event, which is
+  `base_event_id` or the `event_id` from `pim_create_event`, can be the ID of a
+  calendar too.
+- Not handled (source only): an email ID has the number of its thread in the
+  upper bits, so it can equal the ID of an occurrence. An event tool then takes
+  it.
 
 ## Search order of emails
 
