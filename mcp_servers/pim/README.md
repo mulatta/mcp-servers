@@ -115,7 +115,7 @@ in front.
 | `pim_list_identities` | Addresses the account may send as | None |
 | `pim_list_calendars` | Calendars and the default one | None |
 | `pim_search_events` | Event occurrences in a time range | `after`, `before` |
-| `pim_get_event` | One event with description, rules and participants | `event_id` |
+| `pim_get_event` | One event with description, recurrence rule, organizer and participants | `event_id` |
 | `pim_list_address_books` | Address books and the default one | None |
 | `pim_search_contacts` | Contact summaries | None |
 | `pim_get_contact` | One contact with notes and the whole JSContact card | `contact_id` |
@@ -140,6 +140,13 @@ is the next position bound to the inputs, not a snapshot.
 - `pim_search_events` needs both ends of a range at most 365 days apart and
   lists each occurrence of a recurring event with its own `event_id`; the
   series is `base_event_id`. `utc_start` and `utc_end` are computed by Stalwart.
+  Events that do not recur have a `base_event_id` there too, and either ID works
+  in every event tool.
+- An all-day event from another client can show `all_day` false with `time_zone`
+  `Etc/UTC`. It starts at `T00:00:00` and lasts whole days.
+- Tasks are stored beside events, and the event tools leave them out. A page of
+  `pim_search_events` can therefore hold fewer events than `limit`, or none, and
+  `total` can count tasks. Follow `next_cursor` to the end.
 - Contact search matches whole words; name search covers given names and
   surnames, not display names.
 
@@ -224,8 +231,9 @@ pass only descriptions and error messages to the model.
   with participants are left alone, because a change that the participants never
   hear of leaves them with an old copy. No tool accepts participants, and a
   write to an event that has them is refused with `PARTICIPANTS_REFUSED` before
-  anything is sent. A single occurrence of a recurring event is not changed
-  (`INVALID_REQUEST`).
+  anything is sent.
+- **Whole events only.** A single occurrence of a recurring event is not changed
+  (`OCCURRENCE_REFUSED`). Its `base_event_id` changes or deletes the series.
 - **Checked before sending.** `pim_destroy_emails` reads every email first and
   refuses the whole batch with `NOT_IN_TRASH` unless each is solely in Trash or
   Junk. `pim_delete_mailbox` never deletes the mail in it.
@@ -260,9 +268,12 @@ sent).
 | ----------------------- | --------------------------------------------------------------------------- |
 | `AUTH_REQUIRED` | Stalwart refused the password, which may be revoked. Issue a new one and restart. |
 | `NOT_FOUND` | The item does not exist or this account cannot see it. |
-| `INVALID_REQUEST` | Stalwart rejected the input, or an occurrence was targeted. |
+| `INVALID_REQUEST` | Stalwart rejected the input. |
 | `CURSOR_INVALID` | The cursor does not belong to these inputs. Start without a cursor. |
 | `PARTICIPANTS_REFUSED` | The event has participants, and this server does not change such events. Nothing was changed. |
+| `OCCURRENCE_REFUSED` | The ID names one occurrence of a recurring event. Pass its `base_event_id` for the whole series. Nothing was changed. |
+| `ALL_DAY_REFUSED` | The event is all-day, or would become so, but its start is not midnight, its duration is missing or not whole days, or the call gives a `time_zone`. Nothing was changed. |
+| `LOCATION_REFUSED` | The event has several locations, or one with more than a name, which a new one would drop. Nothing was changed. |
 | `NOT_A_DRAFT` | The email is not a draft in Drafts. Nothing was changed. |
 | `NOT_IN_TRASH` | An email to destroy is not solely in Trash or Junk. Nothing was changed. |
 | `TRASH_REFUSED` | Mail is not filed in Trash or Junk while it stays elsewhere, because Stalwart later deletes it everywhere. Nothing was changed. |

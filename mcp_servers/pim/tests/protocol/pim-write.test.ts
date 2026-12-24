@@ -13,15 +13,18 @@ const setArgs = (method: string): Record<string, any> =>
     .flatMap((request) => request.calls)
     .find(([name]) => name === method)![1];
 
-// Stalwart names an event its own base when it is read directly.
-const plain = { id: "ev1", baseEventId: "ev1" };
-const invited = {
-  id: "ev2",
-  baseEventId: null,
-  participants: {
-    p1: { "@type": "Participant", email: "friend@example.test" },
-  },
+const stored = {
+  "@type": "Event",
+  id: "ev1",
+  baseEventId: "ev1",
+  start: "2026-11-12T09:30:00",
+  duration: "PT1H",
+  timeZone: "Asia/Seoul",
 };
+const people = {
+  p1: { "@type": "Participant", calendarAddress: "mailto:friend@example.test" },
+};
+const found = { ...stored, id: "found" };
 
 describe("calendar", () => {
   test("creates a timed event without scheduling messages", async () => {
@@ -90,54 +93,215 @@ describe("calendar", () => {
     expect(bad.isError).toBe(true);
   });
 
-  test("updates and deletes only events without participants", async () => {
+  const writing = async (...list: object[]) => {
     env = await connected({ tools: ["pim_update_event", "pim_delete_event"] });
     env.stalwart.jmap = answer({
-      "CalendarEvent/get": { list: [invited], notFound: [] },
-      "CalendarEvent/set": { updated: { ev2: null } },
+      "CalendarEvent/get": { list, notFound: [] },
+      "CalendarEvent/set": { updated: { ev1: null }, destroyed: ["ev1"] },
     });
-    expect(
-      (await env.call("pim_update_event", { event_id: "ev2", title: "Moved" }))
-        .error?.code,
-    ).toBe("PARTICIPANTS_REFUSED");
-    expect(
-      (await env.call("pim_delete_event", { event_id: "ev2" })).error?.code,
-    ).toBe("PARTICIPANTS_REFUSED");
-    expect(methods()).not.toContain("CalendarEvent/set");
+  };
+  const refusal = async (tool: string, input: Record<string, unknown>) =>
+    (await env.call(tool, input)).error;
 
-    env.stalwart.jmap = answer({
-      "CalendarEvent/get": { list: [plain], notFound: [] },
-      "CalendarEvent/set": { updated: { ev1: null } },
-    });
+  test("changes the stored event behind an ID from a search", async () => {
+    await writing(found, stored);
     expect(
       (
         await env.call("pim_update_event", {
-          event_id: "ev1",
+          event_id: "found",
           title: "Moved",
           location: null,
         })
       ).structured,
-    ).toEqual({
-      event_id: "ev1",
-    });
+    ).toEqual({ event_id: "found" });
     expect(setArgs("CalendarEvent/set")).toMatchObject({
       update: { ev1: { title: "Moved", locations: null } },
       sendSchedulingMessages: false,
     });
+    env.stalwart.jmapRequests.length = 0;
+    expect(
+      (await env.call("pim_delete_event", { event_id: "found" })).structured,
+    ).toEqual({ deleted: "found" });
+    expect(setArgs("CalendarEvent/set")).toMatchObject({
+      destroy: ["ev1"],
+      sendSchedulingMessages: false,
+    });
   });
 
-  test("a single occurrence of a recurring event is not changed", async () => {
-    env = await connected({ tools: ["pim_delete_event"] });
-    env.stalwart.jmap = answer({
-      "CalendarEvent/get": {
-        list: [{ ...plain, id: "occ", baseEventId: "ev1" }],
-        notFound: [],
+  test.each([
+    ["participants", { participants: people }],
+    [
+      "participants in one occurrence",
+      {
+        recurrenceRule: { frequency: "weekly" },
+        recurrenceOverrides: {
+          "2026-11-19T09:30:00": { participants: people },
+        },
       },
-    });
-    expect(
-      (await env.call("pim_delete_event", { event_id: "occ" })).error?.code,
-    ).toBe("INVALID_REQUEST");
+    ],
+    ["participants in an unknown shape", { participants: [people.p1] }],
+  ])("refuses an event with %s", async (_case, fields) => {
+    await writing({ ...stored, ...fields });
+    const event_id = "ev1";
+    for (const error of [
+      await refusal("pim_update_event", { event_id, title: "Moved" }),
+      await refusal("pim_delete_event", { event_id }),
+    ])
+      expect(error?.code).toBe("PARTICIPANTS_REFUSED");
     expect(methods()).not.toContain("CalendarEvent/set");
+  });
+
+  test("refuses one occurrence and points at the series", async () => {
+    await writing(
+      { ...found, recurrenceId: "2026-11-12T09:30:00" },
+      { ...stored, recurrenceRule: { frequency: "weekly" } },
+    );
+    const event_id = "found";
+    for (const error of [
+      await refusal("pim_update_event", { event_id, title: "Moved" }),
+      await refusal("pim_delete_event", { event_id }),
+    ]) {
+      expect(error?.code).toBe("OCCURRENCE_REFUSED");
+      expect(error?.message).toContain("base_event_id");
+    }
+    expect(methods()).not.toContain("CalendarEvent/set");
+    expect(
+      await refusal("pim_delete_event", { event_id: "ev1" }),
+    ).toBeUndefined();
+  });
+
+  test("does not find a task", async () => {
+    await writing({ ...stored, "@type": "Task" });
+    const event_id = "ev1";
+    for (const error of [
+      await refusal("pim_update_event", { event_id, title: "Moved" }),
+      await refusal("pim_delete_event", { event_id }),
+    ])
+      expect(error?.code).toBe("NOT_FOUND");
+    expect(methods()).not.toContain("CalendarEvent/set");
+  });
+
+  test.each([
+    [
+      "two locations",
+      {
+        l1: { "@type": "Location", name: "Hall" },
+        l2: { "@type": "Location", name: "Room 1" },
+      },
+    ],
+    [
+      "coordinates",
+      {
+        l1: { "@type": "Location", name: "Hall", coordinates: "geo:37.5,127" },
+      },
+    ],
+  ])("does not replace %s with one name", async (_case, locations) => {
+    await writing({ ...stored, locations });
+    const event_id = "ev1";
+    for (const location of ["Room 2", null])
+      expect(
+        (await refusal("pim_update_event", { event_id, location }))?.code,
+      ).toBe("LOCATION_REFUSED");
+    expect(methods()).not.toContain("CalendarEvent/set");
+    expect(
+      await refusal("pim_update_event", { event_id, title: "Moved" }),
+    ).toBeUndefined();
+  });
+
+  test("replaces a location that is only a name", async () => {
+    await writing({
+      ...stored,
+      locations: { l1: { "@type": "Location", name: "Hall" } },
+    });
+    await env.call("pim_update_event", { event_id: "ev1", location: "Room 2" });
+    expect(setArgs("CalendarEvent/set").update.ev1).toEqual({
+      locations: { l1: { "@type": "Location", name: "Room 2" } },
+    });
+  });
+
+  test("all_day needs whole days from the call or the stored event", async () => {
+    await writing(stored);
+    const change = { event_id: "ev1", all_day: true };
+    const start = "2026-11-12T00:00:00";
+    for (const input of [
+      change,
+      { ...change, start },
+      { ...change, duration: "P1D" },
+    ])
+      expect((await refusal("pim_update_event", input))?.code).toBe(
+        "ALL_DAY_REFUSED",
+      );
+    expect(methods()).not.toContain("CalendarEvent/set");
+    await env.call("pim_update_event", { ...change, start, duration: "P1D" });
+    expect(setArgs("CalendarEvent/set").update.ev1).toEqual({
+      start,
+      duration: "P1D",
+      showWithoutTime: true,
+      timeZone: null,
+    });
+  });
+
+  test("a stored all-day event keeps whole days and no time zone", async () => {
+    await writing({
+      ...stored,
+      start: "2026-11-12T00:00:00",
+      duration: "P1D",
+      showWithoutTime: true,
+    });
+    const event_id = "ev1";
+    for (const change of [
+      { duration: "PT1H" },
+      { start: "2026-11-13T09:00:00" },
+      { time_zone: "Asia/Seoul" },
+    ])
+      expect(
+        (await refusal("pim_update_event", { event_id, ...change }))?.code,
+      ).toBe("ALL_DAY_REFUSED");
+    expect(methods()).not.toContain("CalendarEvent/set");
+    for (const change of [
+      { title: "Moved" },
+      { duration: "P2D" },
+      { all_day: false, time_zone: "Asia/Seoul", duration: "PT1H" },
+    ])
+      expect(
+        await refusal("pim_update_event", { event_id, ...change }),
+      ).toBeUndefined();
+  });
+
+  test.each([
+    ["no duration", undefined],
+    ["an empty duration", "P"],
+  ])("all_day needs a length when %s is stored", async (_case, duration) => {
+    const start = "2026-11-12T00:00:00";
+    await writing({ ...stored, start, duration });
+    const change = { event_id: "ev1", all_day: true };
+    for (const input of [change, { ...change, start }])
+      expect((await refusal("pim_update_event", input))?.code).toBe(
+        "ALL_DAY_REFUSED",
+      );
+    expect(methods()).not.toContain("CalendarEvent/set");
+    expect(
+      await refusal("pim_update_event", { ...change, duration: "P1D" }),
+    ).toBeUndefined();
+  });
+
+  test.each([
+    ["start and duration", "2026-11-12T00:00:00", {}],
+    ["duration", "2026-11-12T09:30:00", { start: "2026-11-13T00:00:00" }],
+  ])("all_day takes the stored %s", async (_case, start, given) => {
+    await writing({ ...stored, start, duration: "P1D" });
+    expect(
+      await refusal("pim_update_event", {
+        event_id: "ev1",
+        all_day: true,
+        ...given,
+      }),
+    ).toBeUndefined();
+    expect(setArgs("CalendarEvent/set").update.ev1).toEqual({
+      ...given,
+      showWithoutTime: true,
+      timeZone: null,
+    });
   });
 
   test("participants cannot even be supplied", async () => {

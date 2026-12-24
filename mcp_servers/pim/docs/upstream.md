@@ -63,12 +63,14 @@ The VM test or the live read check found each of these, except where a row says
 "source only", and a protocol test covers the effect on this server.
 
 **Fixed in** is the first release whose source no longer has the behaviour. It
-comes from reading the release tags up to 1.3.2, not from running them.
+comes from reading the release tags up to 1.3.2, not from running them. The
+sections after the table describe 0.15.5, and later releases were not checked for
+them.
 
 | Behaviour | Effect on this server | Fixed in |
 | --- | --- | --- |
 | `Email/query` and `ContactCard/query` reject `filter: null` with `invalidArguments` | Searches without conditions omit `filter` | 0.16.10 |
-| `CalendarEvent/get` on an event read directly reports the event's own ID as `baseEventId`; expanded occurrences report the series | `base_event_id` is null when it equals the event, and only a different base marks an occurrence | 0.16.22, which reports null |
+| `CalendarEvent/get` on an event read directly reports the event's own ID as `baseEventId`; every result of an expanded query has an ID of its own and reports the stored event, even when the event does not recur | `base_event_id` is null when it equals the event. A different base with a `recurrenceId` marks an occurrence | 0.16.22 reports null for an event read directly. Expanded queries: not checked |
 | Recurrence expansion does not enforce the advertised `maxExpandedQueryDuration`. The limit is the number of occurrences in one query, `calendar.max-recurrence-expansions`, 3000 by default; above it the query fails with `invalidArguments` (source only) | `pim_search_events` checks the 365 days itself. A range with more than 3000 occurrences fails with `INVALID_REQUEST` | 1.0.0, which enforces the duration too |
 | `SieveScript/set` resolves blob creation IDs (`#script`) but `SieveScript/validate` does not (`blobNotFound`) | Validation uploads first, then validates the returned blob ID | Not in 1.3.2 |
 | The set answer does not report activation of a script that the same request neither created nor updated | Activation reads the scripts back in the same request | 1.2.0 |
@@ -104,6 +106,26 @@ comes from reading the release tags up to 1.3.2, not from running them.
   and the event has participants. This server always sends `false` and refuses
   events with participants regardless, since other clients (CalDAV) may still
   schedule.
+- `CalendarEvent/set` refuses the IDs of an expanded query
+  (`crates/jmap/src/calendar_event/set.rs`), also for an event that does not
+  recur. This server reads `baseEventId` first and writes to that ID.
+- Stalwart ignores a property name that it does not parse. The names are in
+  calcard 0.3.2, `src/jscalendar/types.rs`, and `src/tools/event-properties.ts`
+  is a copy of that list. The rule is `recurrenceRule`, not `recurrenceRules`,
+  and the address of a participant is `calendarAddress`. `email` is there only
+  when the calendar file has an `EMAIL` parameter, which other clients add when
+  the calendar address is not a `mailto:` URI. This server then shows `email`.
+- A stored event whose calendar file has no end, or an end equal to its start, has
+  no `duration`. `pim_update_event` counts that as no length.
+- An occurrence has no `recurrenceRule` or `recurrenceOverrides`. Only the stored
+  event has them.
+- An all-day event from another client (`DTSTART;VALUE=DATE`) loses
+  `showWithoutTime` in an expanded query, and `timeZone` reads `Etc/UTC` instead
+  of null. `pim_search_events` therefore reports it with `all_day` false. After
+  a JMAP update the stored event reads the same way, although its calendar file
+  keeps the date.
+- Tasks are calendar entries with `@type` `Task`. `CalendarEvent/query` returns
+  them among the events and cannot filter by type.
 
 ## Sieve scripts
 

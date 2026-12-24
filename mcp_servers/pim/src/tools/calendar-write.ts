@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { SafeError } from "../errors.ts";
 import type { Jmap } from "../jmap/client.ts";
+import { loadEvent } from "./calendar.ts";
 import { tool } from "./define.ts";
-import { entry, expect, getList, id } from "./schema.ts";
+import type { EventFields } from "./event-properties.ts";
+import { id } from "./schema.ts";
 import { created, single } from "./set.ts";
 
 const localDateTime = z
@@ -29,18 +31,18 @@ const wholeDays = (input: {
   duration?: string | undefined;
 }) =>
   (input.start === undefined || input.start.endsWith("T00:00:00")) &&
-  (input.duration === undefined || !input.duration.includes("T"));
+  (input.duration === undefined || /^P\d[^T]*$/.test(input.duration));
 
 const locations = (name: string | null | undefined) =>
   name ? { l1: { "@type": "Location", name } } : null;
 
-const scheduling =
-  "Events with participants are never written (PARTICIPANTS_REFUSED), because saving them would send invitations; nor is a single occurrence of a recurring event.";
+const limits =
+  "event_id can be any ID from pim_search_events or pim_get_event. Events with participants are refused (PARTICIPANTS_REFUSED), because no scheduling messages are sent and the other people would keep the old version. A single occurrence of a recurring event is refused (OCCURRENCE_REFUSED); its base_event_id names the whole series.";
 
 export const createEvent = tool({
   name: "pim_create_event",
   effect: "change",
-  description: `Create a calendar event without participants. start is local time (YYYY-MM-DDTHH:MM:SS) in time_zone (IANA, required unless all_day); duration is ISO 8601 (PT1H, P1D). all_day events start at T00:00:00 and last whole days. Not idempotent: on WRITE_OUTCOME_UNKNOWN, search the time range before retrying. ${scheduling}`,
+  description: `Create a calendar event without participants. start is local time (YYYY-MM-DDTHH:MM:SS) in time_zone (IANA, required unless all_day); duration is ISO 8601 (PT1H, P1D). all_day events start at T00:00:00 and last whole days. Not idempotent: on WRITE_OUTCOME_UNKNOWN, search the time range before retrying. Nobody is invited or told.`,
   input: {
     calendar_id: id,
     title: z.string().min(1).max(1000),
@@ -55,7 +57,7 @@ export const createEvent = tool({
     input.all_day ? wholeDays(input) && !input.time_zone : !!input.time_zone,
   async run(input, { jmap, signal, attempt }) {
     const uid = crypto.randomUUID();
-    const event = {
+    const event: EventFields = {
       "@type": "Event",
       uid,
       calendarIds: { [input.calendar_id]: true },
@@ -84,43 +86,24 @@ export const createEvent = tool({
   },
 });
 
-const scheduled = z.object({
-  id: z.string(),
-  baseEventId: z.string().nullable().optional(),
-  participants: z.record(z.string(), z.unknown()).nullable().optional(),
-});
+const nobody = z.record(z.string(), z.never()).nullable().optional();
 
-/** Refuses events that would send scheduling messages, and occurrences. */
-async function requireUnscheduled(
-  jmap: Jmap,
-  signal: AbortSignal,
-  eventId: string,
-) {
-  const [result] = await jmap.call(
-    ["calendars"],
-    [
-      [
-        "CalendarEvent/get",
-        { ids: [eventId], properties: ["baseEventId", "participants"] },
-      ],
-    ],
-    signal,
-  );
-  const found = entry(expect(getList, result).list, eventId);
-  if (!found) throw new SafeError("NOT_FOUND");
-  const event = expect(scheduled, found);
-  if (Object.keys(event.participants ?? {}).length)
+async function loadWritable(jmap: Jmap, signal: AbortSignal, eventId: string) {
+  const { stored, isOccurrence } = await loadEvent(jmap, signal, eventId);
+  const versions = [stored, ...Object.values(stored.recurrenceOverrides ?? {})];
+  if (versions.some((one) => !nobody.safeParse(one.participants).success))
     throw new SafeError("PARTICIPANTS_REFUSED");
-  // Stalwart names an event its own base when it is read directly; only an
-  // occurrence of a recurring event has another.
-  if (event.baseEventId && event.baseEventId !== event.id)
-    throw new SafeError("INVALID_REQUEST");
+  if (isOccurrence) throw new SafeError("OCCURRENCE_REFUSED");
+  return stored;
 }
+
+const isOnlyName = (place: Record<string, unknown>) =>
+  Object.keys(place).every((key) => key === "@type" || key === "name");
 
 export const updateEvent = tool({
   name: "pim_update_event",
   effect: "change",
-  description: `Change fields of a calendar event; only the given fields change, and null clears description or location. calendar_id moves it to another calendar. ${scheduling}`,
+  description: `Change fields of a calendar event; only the given fields change, and null clears description or location. calendar_id moves it to another calendar. An all-day event, stored or made with all_day, needs a start at T00:00:00, a duration of whole days and no time_zone (ALL_DAY_REFUSED). location is refused when the event has several, or one with more than a name (LOCATION_REFUSED). ${limits}`,
   input: {
     event_id: id,
     calendar_id: id.optional(),
@@ -139,8 +122,25 @@ export const updateEvent = tool({
     (input.all_day !== true || wholeDays(input)),
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
-    await requireUnscheduled(jmap, signal, input.event_id);
-    const patch: Record<string, unknown> = {};
+    const stored = await loadWritable(jmap, signal, input.event_id);
+    const moves = [input.start, input.time_zone, input.all_day];
+    if (
+      (input.all_day ?? stored.showWithoutTime) &&
+      [...moves, input.duration].some((change) => change !== undefined) &&
+      (input.time_zone ||
+        !wholeDays({
+          start: input.start ?? stored.start,
+          duration: input.duration ?? stored.duration ?? "PT0S",
+        }))
+    )
+      throw new SafeError("ALL_DAY_REFUSED");
+    const places = Object.values(stored.locations ?? {});
+    if (
+      input.location !== undefined &&
+      (places.length > 1 || !places.every(isOnlyName))
+    )
+      throw new SafeError("LOCATION_REFUSED");
+    const patch: EventFields = {};
     if (input.calendar_id !== undefined)
       patch.calendarIds = { [input.calendar_id]: true };
     if (input.title !== undefined) patch.title = input.title;
@@ -160,7 +160,7 @@ export const updateEvent = tool({
         [
           "CalendarEvent/set",
           {
-            update: { [input.event_id]: patch },
+            update: { [stored.id]: patch },
             sendSchedulingMessages: false,
           },
         ],
@@ -168,7 +168,7 @@ export const updateEvent = tool({
       signal,
       { attempt },
     );
-    single(result, "updated", input.event_id);
+    single(result, "updated", stored.id);
     return { event_id: input.event_id };
   },
 });
@@ -176,23 +176,23 @@ export const updateEvent = tool({
 export const deleteEvent = tool({
   name: "pim_delete_event",
   effect: "destroy",
-  description: `Delete a calendar event, including every occurrence if it recurs. ${scheduling}`,
+  description: `Delete a calendar event, including every occurrence if it recurs. ${limits}`,
   input: { event_id: id },
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
-    await requireUnscheduled(jmap, signal, input.event_id);
+    const stored = await loadWritable(jmap, signal, input.event_id);
     const [result] = await jmap.call(
       ["calendars"],
       [
         [
           "CalendarEvent/set",
-          { destroy: [input.event_id], sendSchedulingMessages: false },
+          { destroy: [stored.id], sendSchedulingMessages: false },
         ],
       ],
       signal,
       { attempt },
     );
-    single(result, "destroyed", input.event_id);
+    single(result, "destroyed", stored.id);
     return { deleted: input.event_id };
   },
 });

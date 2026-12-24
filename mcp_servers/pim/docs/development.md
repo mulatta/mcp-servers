@@ -46,7 +46,9 @@ in, and the flakelet artifact with every tool allowed by name. It:
 1. runs `tests/vm/driver.ts` over HTTP, which exercises every tool: drafts,
    sending to the second account, replies, flags and tags, mailboxes, trash
    and destroy, Sieve, vacation, calendar and contacts, then removes what it
-   made;
+   made. With the `phone` password it also stores calendar entries over CalDAV,
+   as another client would: recurring events, events with participants and a
+   task;
 1. checks that the second account received the mail;
 1. purges the second account and checks that Stalwart deletes mail that is in
    Trash or Junk, also when it is in the Inbox too;
