@@ -1,30 +1,82 @@
+{ lib, pkgs, ... }:
 {
-  projectRootFile = "flake.nix";
-
-  programs.deadnix.enable = true;
-  programs.nixfmt.enable = true;
-
-  programs.mdformat.enable = true;
-
-  programs.shellcheck.enable = true;
-  programs.shfmt.enable = true;
-
-  programs.taplo.enable = true;
-  programs.yamlfmt.enable = true;
-
-  programs.ruff-check.enable = true;
-  programs.ruff-format.enable = true;
-
-  settings.formatter.deadnix.priority = 1;
-  settings.formatter.nixfmt.priority = 3;
-
-  settings.formatter.shellcheck.priority = 1;
-  settings.formatter.shfmt.priority = 2;
-
-  settings.formatter.ruff-check.priority = 1;
-  settings.formatter.ruff-format.priority = 2;
-
-  settings.global.excludes = [
-    "**/.direnv/**"
-  ];
+  settings = {
+    tree-root-file = "flake.nix";
+    excludes = [
+      "*.lock"
+      ".gitignore"
+      "**/.direnv/**"
+    ];
+    formatter = {
+      deadnix = {
+        command = lib.getExe pkgs.deadnix;
+        options = [ "--edit" ];
+        includes = [ "*.nix" ];
+        priority = 1;
+      };
+      nixfmt = {
+        command = lib.getExe pkgs.nixfmt;
+        includes = [ "*.nix" ];
+        priority = 3;
+      };
+      mdformat = {
+        command = lib.getExe pkgs.mdformat;
+        includes = [ "*.md" ];
+      };
+      shellcheck = {
+        command = lib.getExe pkgs.shellcheck;
+        includes = [
+          "*.sh"
+          "*.bash"
+          "*.envrc"
+          "*.envrc.*"
+        ];
+        priority = 1;
+      };
+      shfmt = {
+        command = lib.getExe pkgs.shfmt;
+        options = [ "-w" ];
+        includes = [
+          "*.sh"
+          "*.bash"
+          "*.envrc"
+          "*.envrc.*"
+        ];
+        priority = 2;
+      };
+      taplo = {
+        command = lib.getExe pkgs.taplo;
+        options = [ "format" ];
+        includes = [ "*.toml" ];
+      };
+      yamlfmt = {
+        command = lib.getExe pkgs.yamlfmt;
+        includes = [
+          "*.yaml"
+          "*.yml"
+        ];
+      };
+      ruff-check = {
+        command = lib.getExe pkgs.ruff;
+        options = [
+          "check"
+          "--fix"
+        ];
+        includes = [
+          "*.py"
+          "*.pyi"
+        ];
+        priority = 1;
+      };
+      ruff-format = {
+        command = lib.getExe pkgs.ruff;
+        options = [ "format" ];
+        includes = [
+          "*.py"
+          "*.pyi"
+        ];
+        priority = 2;
+      };
+    };
+  };
 }
