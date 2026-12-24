@@ -435,6 +435,23 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   JMAP update the stored event has no `showWithoutTime` either. Only
   `iCalendar/convertedProperties/start` still says that it is a date.
   `pim_search_events` therefore reads the stored events in the same request.
+- Without `iCalendar/convertedProperties/start`, an all-day event that is made over
+  JMAP is written as `DTSTART:20270601T000000` with `SHOW-WITHOUT-TIME:TRUE`. khal
+  0.14.1 shows that as an event from 00:00 to 24:00, and the form with a date as
+  all-day. This server sets the entry on creation and with `all_day` true. Stalwart then
+  writes `DTSTART;VALUE=DATE:20270601` and a `DURATION` in days. The VM test shows it.
+- While `iCalendar/convertedProperties` marks a `start` or a `duration` as a date, a new
+  time loses its hour in the file. `pim_update_event` removes the marks with `all_day`
+  false. The VM test shows it.
+- Any JMAP change of an all-day series from another client writes its `UNTIL` with a
+  time, `UNTIL=20270903T000000Z` for `UNTIL=20270903`, although RFC 5545 wants a date
+  there, and a strict reader can refuse the rule. Not handled. The rules of this
+  server have a count.
+- Any JMAP change of an all-day series that has several cancelled dates on one line
+  (`EXDATE;VALUE=DATE:20270602,20270603`) writes only the first of them as a date, and
+  the second as `EXDATE:20270603T000000` (read in the source of calcard 0.3.2, not in
+  the VM test). Not handled. Stalwart still leaves out both dates, but another client
+  can show the second one again.
 - When another client gives one date of an all-day series times of its own, Stalwart
   keeps the all-day date beside the changed one, and a search shows both. The VM test
   shows it.

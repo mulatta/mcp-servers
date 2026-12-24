@@ -382,6 +382,13 @@ deletes the old one, and three rules follow.
   refused when the event has several, or one with more than a name. Moving a
   series to another time is refused when single dates of it were cancelled,
   changed or added, because Stalwart leaves those dates at the old time.
+- **An all-day event is a date.** The calendar file says `DTSTART;VALUE=DATE`, because
+  other apps show an event with times when it holds midnight instead. A time zone
+  does not belong to a date, so the results have none.
+- **A date gets a time only on request.** An event that the calendar file stores as a
+  date is all-day for the tools, also where Stalwart no longer says so. `all_day`
+  false gives it a time, and the tools then remove the mark that would make
+  Stalwart drop the hour.
 - **Every event has a length.** Stalwart loses a duration of zero and lets the event
   last until the end of its day, so the tools refuse it.
 - **A day belongs to the person.** The same date begins at another moment in each time

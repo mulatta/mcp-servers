@@ -245,6 +245,7 @@ const storedEvent = z.object({
   ...dates.shape,
   start: z.string().optional(),
   duration: z.string().optional(),
+  endTimeZone: z.string().nullable().optional(),
   locations: z
     .record(z.string(), z.record(z.string(), z.unknown()))
     .nullable()

@@ -25,11 +25,17 @@ Stalwart 0.15.5. New checks:
 - a search for words that one date of a series has finds its other dates too;
 - pages of one event hold each event of a range once, and a range of a year is
   answered;
-- a duration of zero is refused, and Stalwart lets such an event last until midnight.
+- a duration of zero is refused, and Stalwart lets such an event last until midnight;
+- an all-day event is a date in the calendar file, also after a change of its text,
+  start or length. An event of another client that gets a time has that time there,
+  and one with a time that becomes all-day has only a date.
 
 The zone rule was also compared with calcard 0.3.2 alone: it reads all 1671
 accepted spellings of the names that Node.js and the time zone database have. This
-comparison is not part of the tests.
+comparison is not part of the tests. khal 0.14.1 shows both forms of the calendar
+file as [upstream.md](upstream.md#calendars-and-scheduling) says.
+
+Not tested: how phones show the events.
 
 ## 2026-12-25: forward an email
 

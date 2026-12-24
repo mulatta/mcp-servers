@@ -148,6 +148,26 @@ async function davList(path: string) {
       color: /calendar-color[^>]*>([^<]+)</.exec(xml)?.[1],
     }));
 }
+
+/** The calendar file of an event, as a client on a phone downloads it. */
+async function calendarFile(uid: string): Promise<string[]> {
+  const response = await fetch(
+    `${stalwart}/dav/cal/${encodeURIComponent(user)}/default/`,
+    {
+      method: "PROPFIND",
+      headers: { authorization, depth: "1", "content-type": "application/xml" },
+      body: '<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-data/></d:prop></d:propfind>',
+    },
+  );
+  const files = (await response.text())
+    .replaceAll(/&#13;|\r/g, "")
+    .match(/BEGIN:VCALENDAR[^]*?END:VCALENDAR/g);
+  const file = files
+    ?.map((text) => text.replaceAll("\n ", "").split("\n"))
+    .find((lines) => lines.includes(`UID:${uid}`));
+  check(file, "the calendar file");
+  return file;
+}
 async function jmap(
   method: string,
   args: Result,
@@ -2846,7 +2866,8 @@ await step("calendar", async () => {
     all_day: true,
   });
   check(
-    (await call("pim_get_event", { event_id: day.event_id })).all_day,
+    (await call("pim_get_event", { event_id: day.event_id })).all_day &&
+      (await calendarFile(day.uid)).includes("DTSTART;VALUE=DATE:20300305"),
     "all day",
   );
   await call("pim_delete_event", { event_id: day.event_id });
@@ -2961,7 +2982,7 @@ await step("what overlaps a range", async () => {
       .filter((event) => event.title === title)
       .map((event) => event.start.slice(5, 10))
       .join();
-  const { event_id } = await call("pim_create_event", {
+  const { event_id, uid } = await call("pim_create_event", {
     calendar_id,
     title,
     start: "2027-06-01T00:00:00",
@@ -3313,6 +3334,57 @@ await step("what overlaps a range", async () => {
     `Stalwart 0.15 lets an event without a length last until midnight: ${JSON.stringify(doses)}`,
   );
   await call("pim_delete_event", { event_id: dose });
+
+  const dates = async (id: string) =>
+    (await calendarFile(id))
+      .filter((line) =>
+        /^(DT(START|END)|DURATION|RRULE|RECURRENCE-ID|SHOW-)/.test(line),
+      )
+      .toSorted()
+      .join();
+  const isDated = async (date: string, length: string) => {
+    const found = await dates(uid);
+    check(
+      found === `DTSTART;VALUE=DATE:${date},DURATION:${length}`,
+      `a date in the calendar file: ${found}`,
+    );
+  };
+  await isDated("20270601", "P1D");
+  await call("pim_update_event", { event_id, description: "Bring card" });
+  await isDated("20270601", "P1D");
+  check((await between(...eight))[0]?.all_day, "all-day after a change");
+  await call("pim_update_event", {
+    event_id,
+    start: "2027-06-08T00:00:00",
+    duration: "P2D",
+  });
+  await isDated("20270608", "P2D");
+  const week = [
+    "Asia/Seoul",
+    "06-07T00:00:00+09:00",
+    "06-14T00:00:00+09:00",
+  ] as const;
+  check((await days(...week)) === "06-08", "moved");
+  await call("pim_update_event", {
+    event_id,
+    start: "2027-06-08T09:00:00",
+    duration: "PT1H",
+    time_zone: "Asia/Seoul",
+    all_day: false,
+  });
+  check(
+    (await dates(uid)).startsWith(
+      "DTSTART;TZID=Asia/Seoul:20270608T090000,DURATION:PT1H",
+    ),
+    `a time in the calendar file: ${await dates(uid)}`,
+  );
+  await call("pim_update_event", {
+    event_id,
+    start: "2027-06-08T00:00:00",
+    duration: "P1D",
+    all_day: true,
+  });
+  await isDated("20270608", "P1D");
   await call("pim_delete_event", { event_id });
 });
 
@@ -3528,6 +3600,13 @@ await step("events of other clients", async () => {
     (await call("pim_get_event", { event_id: day.base_event_id })).all_day,
     "made all-day from what is stored",
   );
+  const oneDay = await calendarFile(`${marker}-one-day`);
+  check(
+    oneDay.includes("DTSTART;VALUE=DATE:20300407") &&
+      oneDay.includes("DURATION:P1D") &&
+      !oneDay.some((line) => /^(DTEND|SHOW-WITHOUT)/.test(line)),
+    `a date in the file: ${JSON.stringify(oneDay)}`,
+  );
 
   await store("date", ["VEVENT", "DTSTART;VALUE=DATE:20300408"]);
   const [date] = await listed("date");
@@ -3542,6 +3621,37 @@ await step("events of other clients", async () => {
         event.duration === "P1D",
       `what the descriptions say of a date: ${JSON.stringify(event)}`,
     );
+
+  await store("range", [
+    "VEVENT",
+    "DTSTART;VALUE=DATE:20300408",
+    "DTEND;VALUE=DATE:20300409",
+  ]);
+  for (const name of ["date", "range"]) {
+    const [{ event_id }] = await listed(name);
+    if (name === "range")
+      await call("pim_update_event", { event_id, description: "Renamed" });
+    const times = {
+      start: "2030-04-09T10:00:00",
+      duration: "PT1H",
+      time_zone: "Asia/Seoul",
+    };
+    await refused("ALL_DAY_REFUSED", "pim_update_event", {
+      event_id,
+      ...times,
+    });
+    await call("pim_update_event", { event_id, ...times, all_day: false });
+    const file = await calendarFile(`${marker}-${name}`);
+    for (const line of [
+      "DTSTART;TZID=Asia/Seoul:20300409T100000",
+      "DURATION:PT1H",
+    ])
+      check(file.includes(line), `${line} in ${JSON.stringify(file)}`);
+    check(
+      !file.some((line) => line.startsWith("DTEND")),
+      `${name} has one end: ${JSON.stringify(file)}`,
+    );
+  }
 
   await store("open", ["VEVENT", "DTSTART:20300408T090000Z"]);
   const [open] = await listed("open");

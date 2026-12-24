@@ -3,7 +3,12 @@ import { SafeError } from "../errors.ts";
 import type { Jmap } from "../jmap/client.ts";
 import { loadEvent } from "./calendar.ts";
 import { tool } from "./define.ts";
-import type { EventFields } from "./event-properties.ts";
+import {
+  type EventFields,
+  isAllDay,
+  isDate,
+  writeAsDates,
+} from "./event-properties.ts";
 import { requireShortId } from "./ids.ts";
 import { localDateTime, timeZone } from "./local-time.ts";
 import { zoneNote, zoneRule } from "./person-zone.ts";
@@ -70,6 +75,7 @@ export const createEvent = tool({
       timeZone: input.all_day ? null : (input.time_zone ?? settings.timeZone),
       duration: input.duration,
       showWithoutTime: input.all_day,
+      ...(input.all_day ? writeAsDates({}, "vevent", ["start"]) : {}),
       ...(input.description !== undefined
         ? { description: input.description }
         : {}),
@@ -134,8 +140,11 @@ export const updateEvent = tool({
       moves.some((change) => change !== undefined)
     )
       throw new SafeError("EXCEPTIONS_REFUSED");
+    const dates = ["start", "duration"].filter((name) =>
+      isDate(stored.iCalendar, name),
+    );
     if (
-      (input.all_day ?? stored.showWithoutTime) &&
+      (input.all_day ?? isAllDay(stored)) &&
       [...moves, input.duration].some((change) => change !== undefined) &&
       (input.time_zone ||
         !wholeDays({
@@ -150,7 +159,7 @@ export const updateEvent = tool({
       (places.length > 1 || !places.every(isOnlyName))
     )
       throw new SafeError("LOCATION_REFUSED");
-    const patch: EventFields = {};
+    const patch: EventFields & Record<`iCalendar/${string}`, unknown> = {};
     if (input.calendar_id !== undefined)
       patch.calendarIds = { [input.calendar_id]: true };
     if (input.title !== undefined) patch.title = input.title;
@@ -159,7 +168,18 @@ export const updateEvent = tool({
     if (input.time_zone !== undefined) patch.timeZone = input.time_zone;
     if (input.all_day !== undefined) {
       patch.showWithoutTime = input.all_day;
-      if (input.all_day) patch.timeZone = null;
+      if (input.all_day) {
+        patch.timeZone = null;
+        if (stored.endTimeZone) patch.endTimeZone = null;
+        Object.assign(patch, writeAsDates(stored, "vevent", ["start"]));
+        // Without its old form, the end is written as a duration.
+        if (stored.iCalendar?.convertedProperties?.duration)
+          patch["iCalendar/convertedProperties/duration"] = null;
+      }
+      // A time that is stored beside VALUE=DATE is lost.
+      else
+        for (const name of dates)
+          patch[`iCalendar/convertedProperties/${name}`] = null;
     }
     if (input.description !== undefined) patch.description = input.description;
     if (input.location !== undefined)

@@ -155,3 +155,22 @@ export const dates = z.object({
 // After a change over JMAP, Stalwart 0.15.5 says it only as VALUE=DATE.
 export const isAllDay = (stored: z.infer<typeof dates>) =>
   stored.showWithoutTime === true || isDate(stored.iCalendar, "start");
+
+const asDate = { parameters: { value: "DATE" } };
+
+/** The patch that makes the calendar file show the named times as dates. */
+export function writeAsDates(
+  { iCalendar }: { iCalendar?: z.infer<typeof dates>["iCalendar"] },
+  kind: "vevent" | "vtodo",
+  names: ("start" | "due")[],
+): Record<string, unknown> {
+  const convertedProperties = Object.fromEntries(
+    names.map((name) => [name, asDate]),
+  );
+  if (!iCalendar) return { iCalendar: { name: kind, convertedProperties } };
+  if (!iCalendar.convertedProperties)
+    return { "iCalendar/convertedProperties": convertedProperties };
+  return Object.fromEntries(
+    names.map((name) => [`iCalendar/convertedProperties/${name}`, asDate]),
+  );
+}

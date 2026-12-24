@@ -63,7 +63,10 @@ describe("calendar", () => {
     });
   });
 
-  test("an all-day event is floating", async () => {
+  const date = { parameters: { value: "DATE" } };
+  const dated = { name: "vevent", convertedProperties: { start: date } };
+
+  test("an all-day event is a date without a time zone", async () => {
     env = await connected({ tools: ["pim_create_event"] });
     env.stalwart.jmap = answer({
       "CalendarEvent/set": { created: { new: { id: "ev9" } } },
@@ -79,6 +82,7 @@ describe("calendar", () => {
       showWithoutTime: true,
       timeZone: null,
       duration: "P3D",
+      iCalendar: dated,
     });
   });
 
@@ -302,6 +306,35 @@ describe("calendar", () => {
       duration: "P1D",
       showWithoutTime: true,
       timeZone: null,
+      iCalendar: dated,
+    });
+  });
+
+  test("all_day removes the time zones and the end of another client", async () => {
+    await writing({
+      ...stored,
+      endTimeZone: "Asia/Tokyo",
+      iCalendar: {
+        name: "vevent",
+        convertedProperties: {
+          start: { parameters: { tzid: "Office Time" } },
+          duration: { name: "dtend" },
+        },
+      },
+    });
+    const day = { start: "2026-11-12T00:00:00", duration: "P1D" };
+    await env.call("pim_update_event", {
+      event_id: "ev1",
+      all_day: true,
+      ...day,
+    });
+    expect(setArgs("CalendarEvent/set").update.ev1).toEqual({
+      ...day,
+      showWithoutTime: true,
+      timeZone: null,
+      endTimeZone: null,
+      "iCalendar/convertedProperties/start": date,
+      "iCalendar/convertedProperties/duration": null,
     });
   });
 
@@ -365,6 +398,49 @@ describe("calendar", () => {
       ...given,
       showWithoutTime: true,
       timeZone: null,
+      iCalendar: dated,
+    });
+  });
+
+  test.each([
+    ["all_day", { showWithoutTime: true }],
+    ["nothing but its file, after a change over JMAP,", {}],
+  ])("gives a date a time when %s says that it is one", async (_case, says) => {
+    await writing({
+      ...stored,
+      start: "2026-11-12T00:00:00",
+      duration: "P1D",
+      timeZone: null,
+      iCalendar: {
+        name: "vevent",
+        convertedProperties: {
+          start: date,
+          duration: { ...date, name: "dtend" },
+        },
+      },
+      ...says,
+    });
+    const event_id = "ev1";
+    const times = { start: "2026-11-13T09:00:00", duration: "PT1H" };
+    for (const change of [times, { ...times, time_zone: "Asia/Seoul" }])
+      expect(
+        (await refusal("pim_update_event", { event_id, ...change }))?.code,
+      ).toBe("ALL_DAY_REFUSED");
+    const written = async (change: object) => {
+      env.stalwart.jmapRequests.length = 0;
+      await env.call("pim_update_event", { event_id, ...change });
+      return setArgs("CalendarEvent/set").update.ev1;
+    };
+    const day = { start: "2026-11-13T00:00:00", duration: "P2D" };
+    expect(await written(day)).toEqual(day);
+    expect(
+      await written({ ...times, time_zone: "Asia/Seoul", all_day: false }),
+    ).toEqual({
+      ...times,
+      timeZone: "Asia/Seoul",
+      showWithoutTime: false,
+      "iCalendar/convertedProperties/start": null,
+      "iCalendar/convertedProperties/duration": null,
     });
   });
 
