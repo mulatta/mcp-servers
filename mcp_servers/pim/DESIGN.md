@@ -198,7 +198,9 @@ deletes the old one, and three rules follow. All are **not built yet**.
   participants of a single occurrence.
 - **A change fits the stored event.** Making an event all-day is refused when it
   would not start at midnight and last whole days. Setting the location is
-  refused when the event has several, or one with more than a name.
+  refused when the event has several, or one with more than a name. Moving a
+  series to another time is refused when single dates of it were cancelled,
+  changed or added, because Stalwart leaves those dates at the old time.
 
 ### Tasks
 

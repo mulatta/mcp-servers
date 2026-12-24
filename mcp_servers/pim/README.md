@@ -233,7 +233,10 @@ pass only descriptions and error messages to the model.
   write to an event that has them is refused with `PARTICIPANTS_REFUSED` before
   anything is sent.
 - **Whole events only.** A single occurrence of a recurring event is not changed
-  (`OCCURRENCE_REFUSED`). Its `base_event_id` changes or deletes the series.
+  (`OCCURRENCE_REFUSED`). Its `base_event_id` changes or deletes the series. A
+  series in which single dates were cancelled, changed or added keeps its start,
+  its time zone and `all_day` (`EXCEPTIONS_REFUSED`), because Stalwart would leave
+  those dates at the old time.
 - **Checked before sending.** `pim_destroy_emails` reads every email first and
   refuses the whole batch with `NOT_IN_TRASH` unless each is solely in Trash or
   Junk. `pim_delete_mailbox` never deletes the mail in it.
@@ -274,6 +277,7 @@ sent).
 | `OCCURRENCE_REFUSED` | The ID names one occurrence of a recurring event. Pass its `base_event_id` for the whole series. Nothing was changed. |
 | `ALL_DAY_REFUSED` | The event is all-day, or would become so, but its start is not midnight, its duration is missing or not whole days, or the call gives a `time_zone`. Nothing was changed. |
 | `LOCATION_REFUSED` | The event has several locations, or one with more than a name, which a new one would drop. Nothing was changed. |
+| `EXCEPTIONS_REFUSED` | Single dates of the series were cancelled, changed or added, and would not move with it. Leave `start`, `time_zone` and `all_day` out. Nothing was changed. |
 | `NOT_A_DRAFT` | The email is not a draft in Drafts. Nothing was changed. |
 | `NOT_IN_TRASH` | An email to destroy is not solely in Trash or Junk. Nothing was changed. |
 | `TRASH_REFUSED` | Mail is not filed in Trash or Junk while it stays elsewhere, because Stalwart later deletes it everywhere. Nothing was changed. |

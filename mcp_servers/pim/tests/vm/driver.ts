@@ -699,6 +699,35 @@ await step("events of other clients", async () => {
   await call("pim_delete_event", { event_id: second.base_event_id });
   check((await listed("series")).length === 0, "the whole series deleted");
 
+  await store("cancelled", [
+    "VEVENT",
+    ...hour("20300403"),
+    "RRULE:FREQ=WEEKLY;COUNT=3",
+    "EXDATE:20300410T010000Z",
+  ]);
+  const starts = async () =>
+    (await listed("cancelled")).map((event: Result) => event.start).join();
+  const before = await starts();
+  check(before === "2030-04-03T01:00:00,2030-04-17T01:00:00", before);
+  const [{ base_event_id: cancelled }] = await listed("cancelled");
+  for (const change of [
+    { start: "2030-04-03T02:00:00" },
+    { time_zone: "Asia/Seoul" },
+  ])
+    await refused("EXCEPTIONS_REFUSED", "pim_update_event", {
+      event_id: cancelled,
+      ...change,
+    });
+  check((await starts()) === before, "the series stays where it was");
+  await jmap("CalendarEvent/set", {
+    update: { [cancelled]: { start: "2030-04-03T02:00:00" } },
+  });
+  const moved = await starts();
+  check(
+    moved === "2030-04-03T02:00:00,2030-04-10T02:00:00,2030-04-17T02:00:00",
+    `Stalwart 0.15 brings a cancelled date back when a series moves: ${moved}`,
+  );
+
   const people = [
     "ORGANIZER;CN=Boss:mailto:boss@example.com",
     "ATTENDEE;CN=Ada;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:ada@example.com",

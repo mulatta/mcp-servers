@@ -13,6 +13,8 @@ const messages = {
     "An all-day event starts at T00:00:00, lasts whole days and has no time_zone, and this change would break that. Give a start and a duration that fit, or set all_day to false together with a time_zone. Nothing was changed.",
   LOCATION_REFUSED:
     "The event has several locations, or one with more than a name, and a new location would drop them. Leave location out. Nothing was changed.",
+  EXCEPTIONS_REFUSED:
+    "Single dates of this recurring event were cancelled, changed or added. They would stay at the old time while the series moves, so a cancelled date would come back. Leave start, time_zone and all_day out. Nothing was changed.",
   NOT_A_DRAFT:
     "The email is not a draft in the Drafts mailbox. Nothing was changed.",
   NOT_IN_TRASH:

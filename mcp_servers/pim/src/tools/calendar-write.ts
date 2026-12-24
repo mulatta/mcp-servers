@@ -103,7 +103,7 @@ const isOnlyName = (place: Record<string, unknown>) =>
 export const updateEvent = tool({
   name: "pim_update_event",
   effect: "change",
-  description: `Change fields of a calendar event; only the given fields change, and null clears description or location. calendar_id moves it to another calendar. An all-day event, stored or made with all_day, needs a start at T00:00:00, a duration of whole days and no time_zone (ALL_DAY_REFUSED). location is refused when the event has several, or one with more than a name (LOCATION_REFUSED). ${limits}`,
+  description: `Change fields of a calendar event; only the given fields change, and null clears description or location. calendar_id moves it to another calendar. An all-day event, stored or made with all_day, needs a start at T00:00:00, a duration of whole days and no time_zone (ALL_DAY_REFUSED). location is refused when the event has several, or one with more than a name (LOCATION_REFUSED). start, time_zone and all_day are refused for a series in which single dates were cancelled, changed or added (EXCEPTIONS_REFUSED), because those dates would not move with it. ${limits}`,
   input: {
     event_id: id,
     calendar_id: id.optional(),
@@ -124,6 +124,11 @@ export const updateEvent = tool({
   async run(input, { jmap, signal, attempt }) {
     const stored = await loadWritable(jmap, signal, input.event_id);
     const moves = [input.start, input.time_zone, input.all_day];
+    if (
+      Object.keys(stored.recurrenceOverrides ?? {}).length > 0 &&
+      moves.some((change) => change !== undefined)
+    )
+      throw new SafeError("EXCEPTIONS_REFUSED");
     if (
       (input.all_day ?? stored.showWithoutTime) &&
       [...moves, input.duration].some((change) => change !== undefined) &&

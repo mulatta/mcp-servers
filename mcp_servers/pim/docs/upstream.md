@@ -119,6 +119,10 @@ them.
   no `duration`. `pim_update_event` counts that as no length.
 - An occurrence has no `recurrenceRule` or `recurrenceOverrides`. Only the stored
   event has them.
+- `CalendarEvent/set` with a new `start` or `timeZone` for a series leaves the
+  keys of its `recurrenceOverrides` as they are. A date that was cancelled then
+  comes back at the new time. The VM test shows this for `start`, the source for
+  both.
 - An all-day event from another client (`DTSTART;VALUE=DATE`) loses
   `showWithoutTime` in an expanded query, and `timeZone` reads `Etc/UTC` instead
   of null. `pim_search_events` therefore reports it with `all_day` false. After

@@ -170,6 +170,40 @@ describe("calendar", () => {
     ).toBeUndefined();
   });
 
+  test.each([
+    ["a cancelled date", { "2026-11-19T09:30:00": { excluded: true } }],
+    ["a changed date", { "2026-11-19T09:30:00": { title: "Late" } }],
+    ["an added date", { "2026-11-20T09:30:00": {} }],
+  ])("does not move a series with %s", async (_case, recurrenceOverrides) => {
+    const recurrenceRule = { frequency: "weekly" };
+    await writing({ ...stored, recurrenceRule, recurrenceOverrides });
+    const event_id = "ev1";
+    for (const change of [
+      { start: "2026-11-12T10:30:00" },
+      { time_zone: "Europe/Paris" },
+      { all_day: false },
+    ]) {
+      const error = await refusal("pim_update_event", { event_id, ...change });
+      expect(error?.code).toBe("EXCEPTIONS_REFUSED");
+      expect(error?.message).toContain("Nothing was changed");
+    }
+    expect(methods()).not.toContain("CalendarEvent/set");
+    expect(
+      await refusal("pim_update_event", {
+        event_id,
+        title: "Moved",
+        duration: "PT2H",
+      }),
+    ).toBeUndefined();
+  });
+
+  test("moves a series without exceptions", async () => {
+    await writing({ ...stored, recurrenceRule: { frequency: "weekly" } });
+    const start = "2026-11-12T10:30:00";
+    await env.call("pim_update_event", { event_id: "ev1", start });
+    expect(setArgs("CalendarEvent/set").update.ev1).toEqual({ start });
+  });
+
   test("does not find a task", async () => {
     await writing({ ...stored, "@type": "Task" });
     const event_id = "ev1";
