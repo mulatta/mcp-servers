@@ -147,6 +147,20 @@ test.each<[string, Record<string, unknown>, string]>([
     },
     "Leave time_zone out",
   ],
+  ...["+09:00", "PST", "SystemV/PST8PDT", "Nowhere/Land"].flatMap(
+    (time_zone): [string, Record<string, unknown>, string][] => [
+      [
+        "pim_create_event",
+        { ...event, start: "2026-11-20T09:00:00", time_zone },
+        "unknown IANA time zone",
+      ],
+      [
+        "pim_update_event",
+        { event_id: "ev1", time_zone },
+        "unknown IANA time zone",
+      ],
+    ],
+  ),
   ["pim_update_event", { event_id: "ev1" }, "Give at least one field"],
   [
     "pim_update_event",

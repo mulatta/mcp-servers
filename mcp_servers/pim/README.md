@@ -405,6 +405,10 @@ pass only descriptions and error messages to the model.
   series in which single dates were cancelled, changed or added keeps its start,
   its time zone and `all_day` (`EXCEPTIONS_REFUSED`), because Stalwart would leave
   those dates at the old time.
+- **Time zones.** `time_zone` is a region and a city, such as `Asia/Seoul`, or
+  `Etc/UTC`. Offsets and abbreviations are refused, because Stalwart drops them. An
+  older name of the same zone can come back, such as `Asia/Calcutta` for
+  `Asia/Kolkata`.
 - **Checked before sending.** `pim_destroy_emails` reads every email first and
   refuses the whole batch with `NOT_IN_TRASH` unless each is solely in Trash or
   Junk. `pim_delete_mailbox` never deletes the mail in it.

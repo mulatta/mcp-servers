@@ -79,6 +79,14 @@ async function refused(
   }
   throw new Error(`${name} should fail with ${code}`);
 }
+/** An input that breaks a rule of the tool is answered with plain text. */
+async function rejected(rule: string, name: string, args: Result) {
+  const result = await rpc("tools/call", { name, arguments: args });
+  check(
+    result.isError && result.content[0].text.includes(rule),
+    `${name} names the rule ${rule}`,
+  );
+}
 function check(condition: unknown, what: string): asserts condition {
   if (!condition) throw new Error(`check failed: ${what}`);
 }
@@ -2806,6 +2814,16 @@ await step("calendar", async () => {
   check(
     event.locations[0] === "Room 1" && event.participants.length === 0,
     "details",
+  );
+  for (const time_zone of ["+09:00", "PST"])
+    await rejected("unknown IANA time zone", "pim_update_event", {
+      event_id,
+      time_zone,
+    });
+  await call("pim_update_event", { event_id, time_zone: "asia/tokyo" });
+  check(
+    (await call("pim_get_event", { event_id })).time_zone === "Asia/Tokyo",
+    "a time zone in small letters",
   );
   await call("pim_update_event", {
     event_id,

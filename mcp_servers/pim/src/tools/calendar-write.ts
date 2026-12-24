@@ -5,24 +5,14 @@ import { loadEvent } from "./calendar.ts";
 import { tool } from "./define.ts";
 import type { EventFields } from "./event-properties.ts";
 import { requireShortId } from "./ids.ts";
+import { localDateTime, timeZone } from "./local-time.ts";
 import { changesSomething, id } from "./schema.ts";
 import { created, single } from "./set.ts";
 
-const localDateTime = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/, "YYYY-MM-DDTHH:MM:SS");
 const duration = z
   .string()
   .regex(/^P(?:\d+W|(?:\d+D)?(?:T(?=\d)(?:\d+H)?(?:\d+M)?(?:\d+S)?)?)$/)
   .refine((value) => value !== "P", "empty duration");
-const timeZone = z.string().refine((zone) => {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: zone });
-    return true;
-  } catch {
-    return false;
-  }
-}, "unknown IANA time zone");
 const text = z.string().max(100_000);
 
 // All-day events float: they start at midnight wherever the reader is and

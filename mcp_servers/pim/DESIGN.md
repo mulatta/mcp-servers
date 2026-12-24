@@ -382,6 +382,12 @@ deletes the old one, and three rules follow.
   refused when the event has several, or one with more than a name. Moving a
   series to another time is refused when single dates of it were cancelled,
   changed or added, because Stalwart leaves those dates at the old time.
+- **A time zone is one that Stalwart stores.** Stalwart drops a zone that it does
+  not know, and the event then has no zone at all. The event tools take a name with
+  a region, or UTC, and send the one spelling that Node.js has for it. `Asia/Kolkata`
+  becomes `Asia/Calcutta`, which is the same zone. An offset does not say when the
+  clocks change, and an abbreviation such as `CST` names several zones, so both are
+  refused.
 
 ### Tasks
 

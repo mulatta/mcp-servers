@@ -1,5 +1,17 @@
 # Verification record
 
+## 2026-12-25: VM test of time zones and all-day events
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes with
+Stalwart 0.15.5. New checks:
+
+- a time zone in small letters is stored in its right spelling, and an offset and an
+  abbreviation are refused.
+
+The zone rule was also compared with calcard 0.3.2 alone: it reads all 1671
+accepted spellings of the names that Node.js and the time zone database have. This
+comparison is not part of the tests.
+
 ## 2026-12-25: forward an email
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. The original

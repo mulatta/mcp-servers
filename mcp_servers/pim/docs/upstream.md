@@ -430,6 +430,10 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   of null. `pim_search_events` therefore reports it with `all_day` false. After
   a JMAP update the stored event reads the same way, although its calendar file
   keeps the date.
+- A `timeZone` that calcard 0.3.2 does not know is dropped without an error, and
+  the event then floats. Such are an offset (`+09:00`), an abbreviation (`PST`),
+  `SystemV/PST8PDT` and a name in small letters (`asia/seoul`). Node.js accepts all
+  of them. The VM test shows it for an offset.
 - Not handled, read in the source only. Any JMAP change of an event writes its
   calendar file anew, and calcard 0.3.2 then drops an added date (`RDATE`) whose
   local time occurs twice because daylight saving time ends. A date added as a
