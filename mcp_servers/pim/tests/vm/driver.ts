@@ -114,16 +114,15 @@ await step("draft create, update, delete", async () => {
     text_body: "first",
   };
   const { email_id } = await call("pim_create_draft", draft);
-  const found = await call("pim_search_emails", {
-    mailbox_id: roles.drafts,
-    subject: marker,
-  });
-  check(
-    found.items.some(
+  await until("the draft in the search index", async () => {
+    const { items } = await call("pim_search_emails", {
+      mailbox_id: roles.drafts,
+      subject: marker,
+    });
+    return items.find(
       (email: Result) => email.email_id === email_id && email.flags.draft,
-    ),
-    "draft in Drafts",
-  );
+    );
+  });
   const updated = await call("pim_update_draft", {
     email_id,
     ...draft,
