@@ -124,7 +124,10 @@ skipped:
   They are not multi-channel collaborations; the cause is unknown. Their
   `channel_name` stays null because recovering it would need per-video `/next`
   reads outside the fixed browse endpoint.
-- History Shorts carry no channel in the browse response.
+- History Shorts come in two forms. A `shortsLockupViewModel` carries no channel
+  in the browse response. A `lockupViewModel` with
+  `LOCKUP_CONTENT_TYPE_SHORT`, first seen on 2026-12-24, has the layout of a
+  video lockup, channel included, and a `Shorts` badge instead of a length.
 
 Shape-only live observations became synthetic regression cases in
 `tests/protocol/modern-layouts.test.ts`. No live response bodies, identifiers,

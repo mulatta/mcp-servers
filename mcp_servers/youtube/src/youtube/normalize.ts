@@ -531,7 +531,8 @@ export function normalize(
       if (
         !Object.keys(v).length &&
         !n.shortsLockupViewModel &&
-        lockup.contentType !== "LOCKUP_CONTENT_TYPE_VIDEO"
+        lockup.contentType !== "LOCKUP_CONTENT_TYPE_VIDEO" &&
+        lockup.contentType !== "LOCKUP_CONTENT_TYPE_SHORT"
       )
         throw new SafeError("UPSTREAM_CHANGED");
       if (v.style === "PLAYLIST_VIDEO_RENDERER_STYLE_RECOMMENDED_VIDEO") return;

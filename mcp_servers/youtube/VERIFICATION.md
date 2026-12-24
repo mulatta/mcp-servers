@@ -37,6 +37,14 @@ public through an update),
 dislike, 5xx answers or refusals of live writes, a reverse proxy
 in front of HTTP, and accounts or layouts other than this one.
 
+## Shorts in the watch history: 2026-12-24
+
+With the owner's approval, the watch history was read on Node.js against the
+signed-in browser. Before the fix the first page failed with
+`UPSTREAM_CHANGED`. After it, six pages of 100 items read without an error, and
+the read-only smoke check passed for all nine read tools. Some items have no
+channel; YouTube sends none for `shortsLockupViewModel` entries.
+
 ## Node.js instead of Bun: 2026-12-24
 
 The server moved from Bun to Node.js 24, built with npm. `npm test`: 298 tests in
