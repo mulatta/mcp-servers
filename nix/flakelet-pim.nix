@@ -38,23 +38,12 @@
       type = types.string;
       description = "Host path of a password issued for this server alone, loaded with LoadCredential=; revoking it cuts the server off.";
     };
-    writes = {
+    tools = {
       type = types.listOf (
-        types.enum "writeGroup" [
-          "flag"
-          "organize"
-          "delete"
-          "draft"
-          "send"
-          "sieve"
-          "vacation"
-          "calendar"
-          "contact"
-          "all"
-        ]
+        types.typedef "toolName" (name: builtins.isString name && builtins.match "pim_[a-z_]+" name != null)
       );
       default = [ ];
-      description = "Write tool groups to expose; empty keeps the server read-only.";
+      description = "Names of the tools to allow, reads included; an unknown name stops the start. Empty allows every tool that only reads.";
     };
     logLevel = {
       type = types.enum "logLevel" [
@@ -132,7 +121,7 @@
           PIM_HTTP_ALLOWED_HOSTS = lib.concatStringsSep "," options.allowedHosts;
           PIM_HTTP_TOKEN_FILE = "%d/token";
           PIM_LOG_LEVEL = options.logLevel;
-          PIM_WRITES = lib.concatStringsSep "," options.writes;
+          PIM_TOOLS = lib.concatStringsSep "," options.tools;
         };
         serviceConfig = hardening // {
           ExecStart = lib.getExe package;

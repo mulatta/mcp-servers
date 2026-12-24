@@ -2,7 +2,7 @@ import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import type { Writable } from "node:stream";
 import { BoundedWriter } from "./writer.ts";
-import { writeGroups, type LogLevel } from "../config.ts";
+import type { LogLevel } from "../config.ts";
 import { isErrorCode, type ErrorCode } from "../errors.ts";
 
 // Every field is a fixed name, count, duration, status or code. Tokens, codes
@@ -21,7 +21,7 @@ const outcome = z.enum(["ok", "error", "timeout", "cancelled"]);
 const eventSchema = z.union([
   z.object({
     event: z.literal("server.start"),
-    writes: z.array(z.enum(writeGroups)).optional(),
+    tools: z.array(toolName),
   }),
   z.object({
     event: z.literal("server.stop"),
@@ -39,7 +39,7 @@ const eventSchema = z.union([
       "INVALID_ACCOUNT",
       "INVALID_TRANSPORT",
       "INVALID_HTTP_CONFIG",
-      "INVALID_WRITES",
+      "INVALID_TOOLS",
     ]),
   }),
   z.object({

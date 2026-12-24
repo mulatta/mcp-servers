@@ -80,15 +80,3 @@ test("unknown arguments are rejected before any request", async () => {
   expect(result.isError).toBe(true);
   expect(env.stalwart.jmapRequests).toHaveLength(0);
 });
-
-test("read tools are read-only and write tools are hidden by default", async () => {
-  const { tools } = await env.client.listTools();
-  const mailboxes = tools.find((tool) => tool.name === "pim_list_mailboxes")!;
-  expect(mailboxes.annotations).toMatchObject({
-    readOnlyHint: true,
-    destructiveHint: false,
-  });
-  expect(tools.every((tool) => tool.annotations?.readOnlyHint === true)).toBe(
-    true,
-  );
-});

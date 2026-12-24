@@ -98,7 +98,47 @@
               settings = {
                 inherit (pimTest) tokenFile username passwordFile;
                 serverUrl = "http://127.0.0.1:8080";
-                writes = [ "all" ];
+                tools = [
+                  "pim_list_mailboxes"
+                  "pim_search_emails"
+                  "pim_get_email"
+                  "pim_get_thread"
+                  "pim_list_identities"
+                  "pim_list_calendars"
+                  "pim_search_events"
+                  "pim_get_event"
+                  "pim_list_address_books"
+                  "pim_search_contacts"
+                  "pim_get_contact"
+                  "pim_get_vacation"
+                  "pim_list_sieve_scripts"
+                  "pim_get_sieve_script"
+                  "pim_set_email_flags"
+                  "pim_move_emails"
+                  "pim_add_emails_to_mailbox"
+                  "pim_remove_emails_from_mailbox"
+                  "pim_create_mailbox"
+                  "pim_update_mailbox"
+                  "pim_delete_mailbox"
+                  "pim_trash_emails"
+                  "pim_destroy_emails"
+                  "pim_create_draft"
+                  "pim_update_draft"
+                  "pim_delete_draft"
+                  "pim_send_draft"
+                  "pim_send_email"
+                  "pim_validate_sieve_script"
+                  "pim_save_sieve_script"
+                  "pim_activate_sieve_script"
+                  "pim_delete_sieve_script"
+                  "pim_set_vacation"
+                  "pim_create_event"
+                  "pim_update_event"
+                  "pim_delete_event"
+                  "pim_create_contact"
+                  "pim_update_contact"
+                  "pim_delete_contact"
+                ];
               };
             };
           in

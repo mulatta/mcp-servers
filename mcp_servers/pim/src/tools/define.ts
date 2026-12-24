@@ -1,5 +1,4 @@
 import type { z } from "zod";
-import type { WriteGroup } from "../config.ts";
 import type { Attempt, Jmap } from "../jmap/client.ts";
 
 export interface ToolContext {
@@ -9,15 +8,15 @@ export interface ToolContext {
   attempt: Attempt;
 }
 
+export type Effect = "read" | "change" | "destroy" | "send";
+
 export interface Tool<Shape extends z.ZodRawShape = z.ZodRawShape> {
   name: `pim_${string}`;
-  /** Write group that enables the tool; reads have none. */
-  group?: WriteGroup;
+  effect: Effect;
   description: string;
   input: Shape;
   /** Cross-field rule the schema alone cannot express. */
   check?: (input: z.infer<z.ZodObject<Shape>>) => boolean;
-  destructive?: boolean;
   idempotent?: boolean;
   run: (
     input: z.infer<z.ZodObject<Shape>>,

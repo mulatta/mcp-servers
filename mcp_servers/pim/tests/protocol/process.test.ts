@@ -65,11 +65,11 @@ function checkDiagnostics(stderr: string) {
   return lines.map((line) => JSON.parse(line));
 }
 
-test("stdio serves tools and logs only safe fields", async () => {
+test("stdio serves only the allowed tools and logs only safe fields", async () => {
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [entry],
-    env: env({ PIM_WRITES: "draft" }),
+    env: env({ PIM_TOOLS: "pim_list_mailboxes" }),
     stderr: "pipe",
   });
   let stderr = "";
@@ -77,7 +77,7 @@ test("stdio serves tools and logs only safe fields", async () => {
   const client = new Client({ name: "process", version: "0" });
   await client.connect(transport);
   const { tools } = await client.listTools();
-  expect(tools.map((tool) => tool.name)).toContain("pim_list_mailboxes");
+  expect(tools.map((tool) => tool.name)).toEqual(["pim_list_mailboxes"]);
   const result = await client.callTool({
     name: "pim_list_mailboxes",
     arguments: {},
@@ -87,7 +87,10 @@ test("stdio serves tools and logs only safe fields", async () => {
   await sleep(50);
   const records = checkDiagnostics(stderr);
   expect(records).toContainEqual(
-    expect.objectContaining({ event: "server.start", writes: ["draft"] }),
+    expect.objectContaining({
+      event: "server.start",
+      tools: ["pim_list_mailboxes"],
+    }),
   );
   expect(records).toContainEqual(
     expect.objectContaining({
@@ -102,7 +105,7 @@ test("stdio serves tools and logs only safe fields", async () => {
 test("invalid configuration exits before serving", async () => {
   for (const [extra, code] of [
     [{ PIM_SERVER_URL: "http://mail.example.test" }, "INVALID_SERVER"],
-    [{ PIM_WRITES: "everything" }, "INVALID_WRITES"],
+    [{ PIM_TOOLS: "pim_send_mail" }, "INVALID_TOOLS"],
     [{ PIM_PASSWORD_FILE: join(dir, "missing") }, "INVALID_ACCOUNT"],
     [
       {
@@ -125,7 +128,7 @@ test("invalid configuration exits before serving", async () => {
   }
 });
 
-test("HTTP checks host, token, path and method in that order", async () => {
+test("HTTP checks host, token, path and method, then serves only the allowed tools", async () => {
   const token = `${"t".repeat(32)}${crypto.randomUUID()}`;
   await writeFile(join(dir, "http-token"), `${token}\n`);
   const port = 20000 + Math.floor(Math.random() * 20000);
@@ -134,6 +137,7 @@ test("HTTP checks host, token, path and method in that order", async () => {
       PIM_TRANSPORT: "http",
       PIM_HTTP_PORT: String(port),
       PIM_HTTP_TOKEN_FILE: join(dir, "http-token"),
+      PIM_TOOLS: "pim_list_mailboxes",
     }),
   });
   try {
@@ -195,7 +199,12 @@ test("HTTP checks host, token, path and method in that order", async () => {
     });
     expect(ok.status).toBe(200);
     expect(ok.headers.get("connection")).toBe("close");
-    expect(JSON.stringify(await ok.json())).toContain("pim_list_mailboxes");
+    const { result } = (await ok.json()) as {
+      result: { tools: { name: string }[] };
+    };
+    expect(result.tools.map((tool) => tool.name)).toEqual([
+      "pim_list_mailboxes",
+    ]);
   } finally {
     child.kill("SIGTERM");
     expect(await child.exited).toBe(0);

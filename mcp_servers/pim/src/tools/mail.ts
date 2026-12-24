@@ -131,6 +131,7 @@ function filterOf(input: SearchInput) {
 
 export const searchEmails = tool({
   name: "pim_search_emails",
+  effect: "read",
   description:
     "Search emails, newest first. All given filters must match: mailbox_id, text (anywhere), from, to, subject, after/before (received, ISO 8601), tag (a Bulwark tag ID), unread, flagged, has_attachment. Returns summaries with flags, tags and other keywords; read one with pim_get_email. Pass next_cursor with the same filters and limit for the next page; positions shift if mail arrives meanwhile.",
   input: searchInput,
@@ -207,6 +208,7 @@ const fullEmail = z.object({
 
 export const getEmail = tool({
   name: "pim_get_email",
+  effect: "read",
   description:
     "Read one email by ID: summary fields plus cc, bcc, reply-to, message headers, the readable body and attachment metadata (attachment contents are not returned). An HTML-only body is converted to plain text. The body is cut at max_body_bytes (default 20000) and marked truncated.",
   input: {
@@ -289,6 +291,7 @@ const threadList = z.object({
 
 export const getThread = tool({
   name: "pim_get_thread",
+  effect: "read",
   description:
     "Read a conversation by thread ID: summaries of all its emails, oldest first.",
   input: { thread_id: id },
@@ -338,6 +341,7 @@ const identityList = z.object({
 
 export const listIdentities = tool({
   name: "pim_list_identities",
+  effect: "read",
   description:
     "List the identities (From addresses) this account may send as. Drafts and sent mail use an identity ID.",
   input: {},

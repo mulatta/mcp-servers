@@ -15,6 +15,7 @@ const mailboxes = z.object({ list: z.array(mailbox) });
 
 export const listMailboxes = tool({
   name: "pim_list_mailboxes",
+  effect: "read",
   description:
     "List the account's mailboxes (folders) with their IDs, parent, role (inbox, drafts, sent, trash, junk, archive or null) and email counts. Use the IDs with the other mail tools.",
   input: {},

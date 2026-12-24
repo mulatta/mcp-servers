@@ -23,6 +23,7 @@ const calendar = z.object({
 
 export const listCalendars = tool({
   name: "pim_list_calendars",
+  effect: "read",
   description:
     "List the account's calendars with their IDs, names, colours and which one is the default.",
   input: {},
@@ -129,6 +130,7 @@ const yearMs = 365 * 24 * 60 * 60 * 1000;
 
 export const searchEvents = tool({
   name: "pim_search_events",
+  effect: "read",
   description:
     "List calendar events overlapping a time range (after and before, ISO 8601, at most 365 days apart), earliest first. Recurring events appear once per occurrence, each with its own event_id and the series in base_event_id. Optional calendar_id and text (title, description, location, people). Read details with pim_get_event.",
   input: {
@@ -211,6 +213,7 @@ const eventDetail = z.object({
 
 export const getEvent = tool({
   name: "pim_get_event",
+  effect: "read",
   description:
     "Read one calendar event by ID (an occurrence ID from pim_search_events also works): summary fields plus UID, description, recurrence rules and participants.",
   input: { event_id: id },

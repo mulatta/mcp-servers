@@ -160,7 +160,7 @@ const replyNote =
 
 export const createDraft = tool({
   name: "pim_create_draft",
-  group: "draft",
+  effect: "change",
   description: `Save a new plain-text draft in the Drafts mailbox; nothing is sent. From is the identity (identity_id, default the first from pim_list_identities). ${replyNote} Not idempotent: on WRITE_OUTCOME_UNKNOWN, search Drafts before retrying.`,
   input: compose,
   check: hasSubject,
@@ -183,7 +183,7 @@ export const createDraft = tool({
 
 export const updateDraft = tool({
   name: "pim_update_draft",
-  group: "draft",
+  effect: "change",
   description: `Replace a draft's whole content (recipients, subject, body). Emails cannot be edited in place, so the server stores a new draft and deletes the old one: use the returned email_id from now on. Only drafts in the Drafts mailbox are accepted. ${replyNote}`,
   input: { email_id: id, ...compose },
   check: hasSubject,
@@ -209,11 +209,10 @@ export const updateDraft = tool({
 
 export const deleteDraft = tool({
   name: "pim_delete_draft",
-  group: "draft",
+  effect: "destroy",
   description:
     "Permanently delete a draft. Only drafts in the Drafts mailbox are accepted.",
   input: { email_id: id },
-  destructive: true,
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
     requireDraft(await prepare(jmap, signal, [input.email_id]), input.email_id);
@@ -275,7 +274,7 @@ const sendNote =
 
 export const sendDraft = tool({
   name: "pim_send_draft",
-  group: "send",
+  effect: "send",
   description: `Send an existing draft from the Drafts mailbox and move it to Sent. The identity defaults to the one matching the draft's From. ${sendNote}`,
   input: { email_id: id, identity_id: id.optional() },
   async run(input, { jmap, signal, attempt }) {
@@ -292,7 +291,7 @@ export const sendDraft = tool({
 
 export const sendEmail = tool({
   name: "pim_send_email",
-  group: "send",
+  effect: "send",
   description: `Compose a plain-text email and send it in one step; it is stored in Sent. ${replyNote} If the server refuses to send, the message stays in Drafts. ${sendNote}`,
   input: compose,
   check: hasSubject,

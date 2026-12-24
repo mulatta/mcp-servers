@@ -20,26 +20,9 @@ const mailboxes = {
   },
 };
 
-describe("write groups", () => {
-  test("each group exposes only its own tools, annotated as writes", async () => {
-    env = await connected({ writes: ["flag"] });
-    const { tools } = await env.client.listTools();
-    const names = tools.map((tool) => tool.name);
-    expect(names).toContain("pim_set_email_flags");
-    expect(names).not.toContain("pim_move_emails");
-    expect(names).not.toContain("pim_destroy_emails");
-    const flags = tools.find((tool) => tool.name === "pim_set_email_flags")!;
-    expect(flags.annotations).toMatchObject({
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: true,
-    });
-  });
-});
-
 describe("flag", () => {
   test("patches only the requested keywords and reports confirmed IDs", async () => {
-    env = await connected({ writes: ["flag"] });
+    env = await connected({ tools: ["pim_set_email_flags"] });
     env.stalwart.jmap = answer({
       "Email/set": { updated: { e1: null, e2: null } },
     });
@@ -63,7 +46,7 @@ describe("flag", () => {
   });
 
   test("partial failures are listed; total failure is an error", async () => {
-    env = await connected({ writes: ["flag"] });
+    env = await connected({ tools: ["pim_set_email_flags"] });
     env.stalwart.jmap = answer({
       "Email/set": {
         updated: { e1: null },
@@ -91,7 +74,7 @@ describe("flag", () => {
   });
 
   test("an answer that confirms nothing is an unknown outcome", async () => {
-    env = await connected({ writes: ["flag"] });
+    env = await connected({ tools: ["pim_set_email_flags"] });
     env.stalwart.jmap = answer({ "Email/set": {} });
     expect(
       (await env.call("pim_set_email_flags", { email_ids: ["e1"], seen: true }))
@@ -100,7 +83,7 @@ describe("flag", () => {
   });
 
   test("a request without a change or with repeated IDs is rejected before sending", async () => {
-    env = await connected({ writes: ["flag"] });
+    env = await connected({ tools: ["pim_set_email_flags"] });
     for (const args of [
       { email_ids: ["e1"] },
       { email_ids: ["e1", "e1"], seen: true },
@@ -119,7 +102,7 @@ describe("flag", () => {
   });
 
   test("a timeout after sending is an unknown outcome", async () => {
-    env = await connected({ writes: ["flag"], timeoutMs: 50 });
+    env = await connected({ tools: ["pim_set_email_flags"], timeoutMs: 50 });
     env.stalwart.jmap = async (calls) => {
       await sleep(200);
       return answer({ "Email/set": { updated: { e1: null } } })(calls);
@@ -133,7 +116,13 @@ describe("flag", () => {
 
 describe("organize", () => {
   test("move replaces every mailbox; add and remove touch one", async () => {
-    env = await connected({ writes: ["organize"] });
+    env = await connected({
+      tools: [
+        "pim_move_emails",
+        "pim_add_emails_to_mailbox",
+        "pim_remove_emails_from_mailbox",
+      ],
+    });
     env.stalwart.jmap = answer({ "Email/set": { updated: { e1: null } } });
     await env.call("pim_move_emails", { email_ids: ["e1"], mailbox_id: "m2" });
     await env.call("pim_add_emails_to_mailbox", {
@@ -152,7 +141,9 @@ describe("organize", () => {
   });
 
   test("mailboxes are created, renamed and deleted only when empty", async () => {
-    env = await connected({ writes: ["organize"] });
+    env = await connected({
+      tools: ["pim_create_mailbox", "pim_update_mailbox", "pim_delete_mailbox"],
+    });
     env.stalwart.jmap = answer({
       "Mailbox/set": { created: { new: { id: "m9" } } },
     });
@@ -195,7 +186,7 @@ describe("organize", () => {
   });
 
   test("a create whose answer was lost is an unknown outcome", async () => {
-    env = await connected({ writes: ["organize"] });
+    env = await connected({ tools: ["pim_create_mailbox"] });
     env.stalwart.jmap = () => new Response(null, { status: 502 });
     expect(
       (await env.call("pim_create_mailbox", { name: "X" })).error?.code,
@@ -205,7 +196,7 @@ describe("organize", () => {
 
 describe("delete", () => {
   test("trash moves emails into the trash mailbox", async () => {
-    env = await connected({ writes: ["delete"] });
+    env = await connected({ tools: ["pim_trash_emails"] });
     env.stalwart.jmap = answer({
       ...mailboxes,
       "Email/set": { updated: { e1: null } },
@@ -222,7 +213,7 @@ describe("delete", () => {
   });
 
   test("destroy refuses emails outside Trash and Junk without sending", async () => {
-    env = await connected({ writes: ["delete"] });
+    env = await connected({ tools: ["pim_destroy_emails"] });
     env.stalwart.jmap = answer({
       ...mailboxes,
       "Email/get": {
@@ -245,7 +236,7 @@ describe("delete", () => {
   });
 
   test("destroy removes emails that are only in Trash or Junk", async () => {
-    env = await connected({ writes: ["delete"] });
+    env = await connected({ tools: ["pim_destroy_emails"] });
     env.stalwart.jmap = (calls) =>
       calls.map(([name, , id]): MethodCall => {
         if (name === "Email/get")
@@ -271,10 +262,5 @@ describe("delete", () => {
       destroyed: ["e1", "e2"],
       failed: [],
     });
-    const { tools } = await env.client.listTools();
-    expect(
-      tools.find((tool) => tool.name === "pim_destroy_emails")!.annotations
-        ?.destructiveHint,
-    ).toBe(true);
   });
 });

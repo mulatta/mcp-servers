@@ -1,17 +1,17 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { WriteGroup } from "../../src/config.ts";
+import { readTools } from "../../src/config.ts";
 import { createServer } from "../../src/server.ts";
 import { signedIn } from "./setup.ts";
 import type { Logger } from "../../src/observability/logger.ts";
 
 /** An MCP client connected in process to a server backed by a fake Stalwart. */
 export async function connected(
-  options: { writes?: WriteGroup[]; timeoutMs?: number; logger?: Logger } = {},
+  options: { tools?: string[]; timeoutMs?: number; logger?: Logger } = {},
 ) {
   const env = await signedIn(options.logger ? { logger: options.logger } : {});
   const server = createServer(env.jmap, {
-    writes: new Set(options.writes ?? []),
+    tools: readTools({ PIM_TOOLS: options.tools?.join(",") }),
     timeoutMs: options.timeoutMs,
     logger: options.logger,
   });

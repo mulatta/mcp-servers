@@ -25,7 +25,7 @@ const invited = {
 
 describe("calendar", () => {
   test("creates a timed event without scheduling messages", async () => {
-    env = await connected({ writes: ["calendar"] });
+    env = await connected({ tools: ["pim_create_event"] });
     env.stalwart.jmap = answer({
       "CalendarEvent/set": { created: { new: { id: "ev9" } } },
     });
@@ -61,7 +61,7 @@ describe("calendar", () => {
   });
 
   test("an all-day event is floating and needs a whole-day start", async () => {
-    env = await connected({ writes: ["calendar"] });
+    env = await connected({ tools: ["pim_create_event"] });
     env.stalwart.jmap = answer({
       "CalendarEvent/set": { created: { new: { id: "ev9" } } },
     });
@@ -91,7 +91,7 @@ describe("calendar", () => {
   });
 
   test("updates and deletes only events without participants", async () => {
-    env = await connected({ writes: ["calendar"] });
+    env = await connected({ tools: ["pim_update_event", "pim_delete_event"] });
     env.stalwart.jmap = answer({
       "CalendarEvent/get": { list: [invited], notFound: [] },
       "CalendarEvent/set": { updated: { ev2: null } },
@@ -127,7 +127,7 @@ describe("calendar", () => {
   });
 
   test("a single occurrence of a recurring event is not changed", async () => {
-    env = await connected({ writes: ["calendar"] });
+    env = await connected({ tools: ["pim_delete_event"] });
     env.stalwart.jmap = answer({
       "CalendarEvent/get": {
         list: [{ ...plain, id: "occ", baseEventId: "ev1" }],
@@ -141,7 +141,7 @@ describe("calendar", () => {
   });
 
   test("participants cannot even be supplied", async () => {
-    env = await connected({ writes: ["calendar"] });
+    env = await connected({ tools: ["pim_create_event"] });
     const result = await env.client.callTool({
       name: "pim_create_event",
       arguments: {
@@ -158,7 +158,7 @@ describe("calendar", () => {
 
 describe("contact", () => {
   test("creates a JSContact card", async () => {
-    env = await connected({ writes: ["contact"] });
+    env = await connected({ tools: ["pim_create_contact"] });
     env.stalwart.jmap = answer({
       "ContactCard/set": { created: { new: { id: "k9" } } },
     });
@@ -196,7 +196,7 @@ describe("contact", () => {
   });
 
   test("a display name alone is stored without components", async () => {
-    env = await connected({ writes: ["contact"] });
+    env = await connected({ tools: ["pim_create_contact"] });
     env.stalwart.jmap = answer({
       "ContactCard/set": { created: { new: { id: "k9" } } },
     });
@@ -215,7 +215,9 @@ describe("contact", () => {
   });
 
   test("updates replace the given fields and deletes are confirmed", async () => {
-    env = await connected({ writes: ["contact"] });
+    env = await connected({
+      tools: ["pim_update_contact", "pim_delete_contact"],
+    });
     env.stalwart.jmap = answer({
       "ContactCard/set": { updated: { k1: null }, destroyed: ["k1"] },
     });

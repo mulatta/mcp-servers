@@ -43,7 +43,7 @@ const patchAll = (ids: string[], patch: Record<string, unknown>) =>
 
 export const setEmailFlags = tool({
   name: "pim_set_email_flags",
-  group: "flag",
+  effect: "change",
   description:
     "Mark up to 100 emails read or unread (seen), flagged or not (flagged), and add or remove Bulwark tags by tag ID. Only the given fields change. Returns the email IDs the server confirmed and any it refused.",
   input: {
@@ -103,7 +103,7 @@ async function patchEmails(
 
 export const moveEmails = tool({
   name: "pim_move_emails",
-  group: "organize",
+  effect: "change",
   description:
     "Move up to 100 emails into one mailbox, taking them out of every other mailbox. To file an email in an extra mailbox while keeping it where it is, use pim_add_emails_to_mailbox.",
   input: { email_ids: emailIds, mailbox_id: id },
@@ -119,7 +119,7 @@ export const moveEmails = tool({
 
 export const addEmailsToMailbox = tool({
   name: "pim_add_emails_to_mailbox",
-  group: "organize",
+  effect: "change",
   description:
     "Also file up to 100 emails in a mailbox, keeping their other mailboxes (one email can be in several, like labels).",
   input: { email_ids: emailIds, mailbox_id: id },
@@ -135,7 +135,7 @@ export const addEmailsToMailbox = tool({
 
 export const removeEmailsFromMailbox = tool({
   name: "pim_remove_emails_from_mailbox",
-  group: "organize",
+  effect: "change",
   description:
     "Take up to 100 emails out of one mailbox while they stay in their others. The server refuses for an email that would be left in no mailbox; use pim_move_emails or pim_trash_emails for that.",
   input: { email_ids: emailIds, mailbox_id: id },
@@ -153,7 +153,7 @@ const mailboxName = z.string().min(1).max(255);
 
 export const createMailbox = tool({
   name: "pim_create_mailbox",
-  group: "organize",
+  effect: "change",
   description:
     "Create a mailbox (folder), optionally inside parent_id. Not idempotent: on WRITE_OUTCOME_UNKNOWN, list mailboxes before retrying.",
   input: { name: mailboxName, parent_id: id.optional() },
@@ -183,7 +183,7 @@ export const createMailbox = tool({
 
 export const updateMailbox = tool({
   name: "pim_update_mailbox",
-  group: "organize",
+  effect: "change",
   description:
     "Rename a mailbox and/or move it under another parent (parent_id null moves it to the top level).",
   input: {
@@ -212,11 +212,10 @@ export const updateMailbox = tool({
 
 export const deleteMailbox = tool({
   name: "pim_delete_mailbox",
-  group: "organize",
+  effect: "destroy",
   description:
     "Delete an empty mailbox with no child mailboxes. A mailbox that still holds emails is refused with MAILBOX_NOT_EMPTY; emails are never deleted along with it.",
   input: { mailbox_id: id },
-  destructive: true,
   async run(input, { jmap, signal, attempt }) {
     const [result] = await jmap.call(
       ["mail"],
@@ -236,7 +235,7 @@ export const deleteMailbox = tool({
 
 export const trashEmails = tool({
   name: "pim_trash_emails",
-  group: "delete",
+  effect: "change",
   description:
     "Move up to 100 emails to the Trash mailbox, out of all others. They can be moved back until the server purges Trash.",
   input: { email_ids: emailIds },
@@ -262,11 +261,10 @@ const placed = z.object({
 
 export const destroyEmails = tool({
   name: "pim_destroy_emails",
-  group: "delete",
+  effect: "destroy",
   description:
     "Permanently delete up to 100 emails. Only emails that are solely in Trash or Junk are accepted; any other email refuses the whole request with NOT_IN_TRASH before anything is deleted. Cannot be undone.",
   input: { email_ids: emailIds },
-  destructive: true,
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
     const byRole = await roles(jmap, signal);
