@@ -57,6 +57,9 @@ function instants(local: string, zone: string): number[] {
   return [...new Set(offsets)].map((offset) => wall - offset);
 }
 
+export const happensOnce = (local: string, zone: string) =>
+  !isTimeZone(zone) || instants(local, zone).length === 1;
+
 type Zone = string | null | undefined;
 const known = (zone: Zone) => (zone && isTimeZone(zone) ? zone : "UTC");
 
@@ -98,4 +101,21 @@ export function endInstant(start: string, duration: string, zone: Zone) {
   const local = Number.isNaN(day.valueOf()) ? "" : day.toISOString();
   const end = toInstant(local.replace(".000Z", ""), zone) + hours;
   return Number.isNaN(new Date(end).valueOf()) ? null : end;
+}
+
+// Stalwart 0.15.5 adds the duration to the local start, and stores or finds nothing when the start or the end is not one instant (groupware/src/calendar/expand.rs).
+export function isStorable(
+  start: string,
+  duration: string,
+  zone: string | null | undefined,
+): boolean {
+  if (!zone) return true;
+  const end = new Date(
+    Date.parse(`${start}Z`) + (toSeconds(duration) ?? 0) * 1000,
+  );
+  return (
+    !Number.isNaN(end.valueOf()) &&
+    happensOnce(start, zone) &&
+    happensOnce(end.toISOString().slice(0, 19), zone)
+  );
 }

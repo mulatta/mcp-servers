@@ -20,6 +20,7 @@ export type Capability = Exclude<keyof typeof using, "core">;
 export interface Attempt {
   dispatched: boolean;
   details?: WriteDetails;
+  /** What the call returns when a deadline stops the steps after its effect. */
   result?: Record<string, unknown>;
 }
 

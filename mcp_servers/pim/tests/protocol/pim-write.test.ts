@@ -128,6 +128,283 @@ describe("calendar", () => {
     expect(patch).toEqual({ start: "2026-11-13T10:00:00" });
   });
 
+  const weekday = (day: string, nthOfPeriod?: number) => ({
+    "@type": "NDay",
+    day,
+    ...(nthOfPeriod ? { nthOfPeriod } : {}),
+  });
+  const series = async (
+    recurrence: object,
+    fields: object = {},
+    shown: object[] = [],
+  ) => {
+    env = await connected({ tools: ["pim_create_event"] });
+    env.stalwart.jmap = answer({
+      "CalendarEvent/set": { created: { new: { id: "ev9" } } },
+      "CalendarEvent/get": { list: shown, notFound: [] },
+    });
+    return env.call("pim_create_event", {
+      calendar_id: "c1",
+      title: "Class",
+      start: "2026-11-12T09:30:00",
+      time_zone: "Asia/Seoul",
+      duration: "PT1H",
+      recurrence,
+      ...fields,
+    });
+  };
+
+  test.each<[string, object, object, string]>([
+    [
+      "weekly on named days until a date",
+      {
+        frequency: "weekly",
+        interval: 2,
+        by_day: ["th", "mo"],
+        until: "2026-12-31",
+      },
+      { interval: 2, byDay: [weekday("th"), weekday("mo")], count: 7 },
+      "2026-12-24",
+    ],
+    [
+      "monthly on numbered weekdays",
+      { frequency: "monthly", by_day: ["2th", "-1fr"], count: 6 },
+      { byDay: [weekday("th", 2), weekday("fr", -1)], count: 6 },
+      "2027-01-29",
+    ],
+    [
+      "monthly on every weekday and a numbered one",
+      { frequency: "monthly", by_day: ["th", "1fr"], count: 4 },
+      {
+        byDay: [1, 2, 3, 4, 5]
+          .map((n) => weekday("th", n))
+          .concat(weekday("fr", 1)),
+        count: 4,
+      },
+      "2026-12-03",
+    ],
+    [
+      "monthly on a day counted from the end",
+      { frequency: "monthly", by_month_day: [-19], until: "2027-01-31" },
+      { byMonthDay: [-19], count: 3 },
+      "2027-01-13",
+    ],
+    ["yearly", { frequency: "yearly" }, { count: 131 }, "2156-11-12"],
+    ["monthly", { frequency: "monthly" }, { count: 1561 }, "2156-11-12"],
+    ["weekly", { frequency: "weekly" }, { count: 3000 }, "2084-05-04"],
+    ["daily", { frequency: "daily" }, { count: 3000 }, "2035-01-28"],
+  ])("a series has a count: %s", async (_case, recurrence, rule, last_date) => {
+    const { structured } = await series(recurrence);
+    expect(setArgs("CalendarEvent/set").create.new.recurrenceRule).toEqual({
+      "@type": "RecurrenceRule",
+      frequency: (recurrence as { frequency: string }).frequency,
+      ...rule,
+    });
+    expect(structured).toMatchObject({
+      event_id: "ev9",
+      dates: (rule as { count: number }).count,
+      last_date,
+    });
+  });
+
+  test.each([
+    { start: "2026-11-20T20:00:00" },
+    { start: "2026-11-20T03:00:00", time_zone: "America/New_York" },
+    { start: "2026-11-20T20:00:00", time_zone: "America/New_York" },
+    {
+      start: "2026-11-20T00:00:00",
+      time_zone: undefined,
+      all_day: true,
+      duration: "P1D",
+    },
+  ])("until is the last date for %j", async (fields) => {
+    const { structured } = await series(
+      { frequency: "daily", until: "2026-11-22" },
+      fields,
+    );
+    expect(structured).toMatchObject({ dates: 3, last_date: "2026-11-22" });
+    const { recurrenceRule } = setArgs("CalendarEvent/set").create.new;
+    expect(recurrenceRule.count).toBe(3);
+    expect(recurrenceRule).not.toHaveProperty("until");
+  });
+
+  const newYork = (start: string) => ({ start, time_zone: "America/New_York" });
+  test.each<[string, string, object, object, string?]>([
+    [
+      "a start on another weekday",
+      "RECURRENCE_REFUSED",
+      { frequency: "weekly", by_day: ["mo"] },
+      {},
+    ],
+    [
+      "a start on another numbered weekday",
+      "RECURRENCE_REFUSED",
+      { frequency: "monthly", by_day: ["3th"] },
+      {},
+    ],
+    [
+      "a start on another day of the month",
+      "RECURRENCE_REFUSED",
+      { frequency: "monthly", by_month_day: [-1] },
+      {},
+    ],
+    [
+      "a start after until",
+      "RECURRENCE_REFUSED",
+      { frequency: "daily", until: "2026-11-11" },
+      {},
+    ],
+    [
+      "more dates than Stalwart shows",
+      "RECURRENCE_TOO_LONG",
+      { frequency: "daily", until: "2035-01-29" },
+      {},
+    ],
+    [
+      "a longer time than Stalwart can store",
+      "RECURRENCE_TOO_LONG",
+      { frequency: "yearly", count: 132 },
+      {},
+    ],
+    [
+      "an until that stands for never",
+      "RECURRENCE_TOO_LONG",
+      { frequency: "yearly", until: "9999-12-31" },
+      {},
+    ],
+    [
+      "an end that the clocks skip",
+      "CLOCK_CHANGE_REFUSED",
+      { frequency: "daily", count: 3 },
+      newYork("2027-03-13T01:30:00"),
+      "2027-03-14",
+    ],
+    [
+      "a start that the clocks repeat",
+      "CLOCK_CHANGE_REFUSED",
+      { frequency: "weekly" },
+      newYork("2027-10-31T01:30:00"),
+      "2027-11-07",
+    ],
+  ])("refuses %s", async (_case, code, recurrence, fields, date) => {
+    const { error } = await series(recurrence, fields);
+    expect(error).toMatchObject({
+      code,
+      ...(date ? { details: { date } } : {}),
+    });
+    expect(methods()).not.toContain("CalendarEvent/set");
+  });
+
+  test("a series that ends before the clocks change is written", async () => {
+    const { structured } = await series(
+      { frequency: "daily", until: "2027-03-13" },
+      newYork("2027-03-12T01:30:00"),
+    );
+    expect(structured).toMatchObject({ dates: 2 });
+  });
+
+  test("looks for the last date and says when it is not there", async () => {
+    const recurrence = { frequency: "daily", count: 3 };
+    const shown = {
+      id: "o3",
+      baseEventId: "ev9",
+      start: "2026-11-14T09:30:00",
+    };
+    for (const [found, confirmed] of [
+      [shown, true],
+      [{ ...shown, baseEventId: "ev8" }, false],
+      [{ ...shown, start: "2026-11-13T09:30:00" }, false],
+    ] as const) {
+      const { structured } = await series(recurrence, {}, [found]);
+      expect(structured).toEqual({
+        event_id: "ev9",
+        uid: expect.any(String),
+        dates: 3,
+        last_date: "2026-11-14",
+        ...(confirmed ? {} : { unconfirmed_dates: true }),
+      });
+      expect(setArgs("CalendarEvent/query")).toMatchObject({
+        filter: {
+          conditions: [
+            { after: "2026-11-13T09:30:00Z" },
+            { before: "2026-11-15T09:30:00Z" },
+          ],
+        },
+        expandRecurrences: true,
+      });
+      await env.stop();
+    }
+  });
+
+  test("a series stays created when the look at it fails", async () => {
+    env = await connected({ tools: ["pim_create_event"] });
+    env.stalwart.jmap = (calls) =>
+      calls[0]![0] === "CalendarEvent/set"
+        ? [["CalendarEvent/set", { created: { new: { id: "ev9" } } }, "c0"]]
+        : new Response(null, { status: 503 });
+    const { structured } = await env.call("pim_create_event", {
+      calendar_id: "c1",
+      title: "Class",
+      start: "2026-11-12T09:30:00",
+      time_zone: "Asia/Seoul",
+      duration: "PT1H",
+      recurrence: { frequency: "daily", count: 3 },
+    });
+    expect(structured).toMatchObject({
+      event_id: "ev9",
+      unconfirmed_dates: true,
+    });
+  });
+
+  test("a call that ends during that look names what was written", async () => {
+    env = await connected({
+      tools: ["pim_create_event", "pim_update_event"],
+      timeoutMs: 300,
+    });
+    const recurrenceRule = { frequency: "weekly" };
+    const replies = answer({
+      "CalendarEvent/get": {
+        list: [{ ...stored, recurrenceRule }],
+        notFound: [],
+      },
+      "CalendarEvent/set": {
+        created: { new: { id: "ev9" } },
+        updated: { ev1: null },
+      },
+    });
+    env.stalwart.jmap = (calls) =>
+      calls[0]![0] === "CalendarEvent/query"
+        ? new Promise(() => {})
+        : replies(calls);
+    const recurrence = { frequency: "daily", count: 3 };
+    const { structured: made } = await env.call("pim_create_event", {
+      calendar_id: "c1",
+      title: "Class",
+      start: "2026-11-12T09:30:00",
+      time_zone: "Asia/Seoul",
+      duration: "PT1H",
+      recurrence,
+    });
+    expect(made).toEqual({
+      event_id: "ev9",
+      uid: expect.any(String),
+      dates: 3,
+      last_date: "2026-11-14",
+      unconfirmed_dates: true,
+    });
+    const { structured: changed } = await env.call("pim_update_event", {
+      event_id: "ev1",
+      recurrence,
+    });
+    expect(changed).toEqual({
+      event_id: "ev1",
+      dates: 3,
+      last_date: "2026-11-14",
+      unconfirmed_dates: true,
+      replaced_recurrence_rule: recurrenceRule,
+    });
+  });
+
   const writing = async (...list: object[]) => {
     env = await connected({ tools: ["pim_update_event", "pim_delete_event"] });
     env.stalwart.jmap = answer({
@@ -217,6 +494,8 @@ describe("calendar", () => {
       { start: "2026-11-12T10:30:00" },
       { time_zone: "Europe/Paris" },
       { all_day: false },
+      { recurrence: { frequency: "daily" } },
+      { recurrence: null },
     ]) {
       const error = await refusal("pim_update_event", { event_id, ...change });
       expect(error?.code).toBe("EXCEPTIONS_REFUSED");
@@ -232,11 +511,218 @@ describe("calendar", () => {
     ).toBeUndefined();
   });
 
-  test("moves a series without exceptions", async () => {
-    await writing({ ...stored, recurrenceRule: { frequency: "weekly" } });
-    const start = "2026-11-12T10:30:00";
-    await env.call("pim_update_event", { event_id: "ev1", start });
-    expect(setArgs("CalendarEvent/set").update.ev1).toEqual({ start });
+  test("replaces the rule, keeps its first weekday and returns the old one", async () => {
+    const recurrenceRule = {
+      frequency: "weekly",
+      firstDayOfWeek: "su",
+      bySetPosition: [1],
+    };
+    await writing({ ...stored, recurrenceRule });
+    const event_id = "ev1";
+    expect(
+      (
+        await env.call("pim_update_event", {
+          event_id,
+          recurrence: {
+            frequency: "weekly",
+            interval: 2,
+            by_day: ["th", "su"],
+            count: 4,
+          },
+        })
+      ).structured,
+    ).toMatchObject({
+      event_id,
+      dates: 4,
+      last_date: "2026-12-06",
+      replaced_recurrence_rule: recurrenceRule,
+    });
+    expect(setArgs("CalendarEvent/set").update.ev1).toEqual({
+      recurrenceRule: {
+        "@type": "RecurrenceRule",
+        frequency: "weekly",
+        interval: 2,
+        byDay: [weekday("th"), weekday("su")],
+        count: 4,
+        firstDayOfWeek: "su",
+      },
+    });
+    env.stalwart.jmapRequests.length = 0;
+    await env.call("pim_update_event", { event_id, recurrence: null });
+    expect(setArgs("CalendarEvent/set").update.ev1).toEqual({
+      recurrenceRule: null,
+    });
+  });
+
+  const thursdays = { frequency: "weekly", byDay: [{ day: "th" }], count: 3 };
+  const nextDay = { start: "2026-11-13T09:30:00" };
+  const later = { start: "2026-11-12T11:30:00" };
+  const daily = (more: object) => ({
+    recurrenceRule: { frequency: "daily", ...more },
+  });
+  const night = { timeZone: "America/New_York", start: "2027-03-12T00:15:00" };
+  const longer = { duration: "PT2H" };
+  test.each<[string, object, object, string?]>([
+    ["another hour", { recurrenceRule: thursdays }, later],
+    [
+      "another day",
+      { recurrenceRule: thursdays },
+      nextDay,
+      "RECURRENCE_REFUSED",
+    ],
+    [
+      "another day and a rule that fits",
+      { recurrenceRule: thursdays },
+      { ...nextDay, recurrence: { frequency: "weekly", by_day: ["fr"] } },
+    ],
+    [
+      "a rule that names another day",
+      {},
+      { recurrence: { frequency: "weekly", by_day: ["fr"] } },
+      "RECURRENCE_REFUSED",
+    ],
+    [
+      "another hour of a series without an end",
+      daily({}),
+      later,
+      "RECURRENCE_REFUSED",
+    ],
+    [
+      "another hour of a series with a last moment",
+      daily({ until: "2026-11-20T23:59:59" }),
+      later,
+      "RECURRENCE_REFUSED",
+    ],
+    [
+      "another hour of a rule with parts that the input lacks",
+      daily({ count: 3, byHour: [9] }),
+      later,
+      "RECURRENCE_REFUSED",
+    ],
+    [
+      "only the title of such a series",
+      daily({ byHour: [9] }),
+      { title: "Moved" },
+    ],
+    [
+      "the title when Stalwart would lose the end",
+      {
+        timeZone: "America/New_York",
+        ...daily({ until: "2030-11-03T01:30:00" }),
+      },
+      { title: "Moved" },
+      "RECURRENCE_REFUSED",
+    ],
+    [
+      "another hour in a time zone that only the other client knows",
+      { timeZone: "Office Time", recurrenceRule: thursdays },
+      later,
+    ],
+    [
+      "a time zone whose clocks skip a start",
+      { start: "2027-03-12T02:30:00", ...daily({ count: 5 }) },
+      { time_zone: "America/New_York" },
+      "CLOCK_CHANGE_REFUSED",
+    ],
+    [
+      "a duration that ends when the clocks change",
+      { ...night, ...daily({}) },
+      longer,
+      "CLOCK_CHANGE_REFUSED",
+    ],
+    [
+      "such a duration where no date is on that night",
+      {
+        ...night,
+        recurrenceRule: { frequency: "weekly", byDay: [{ day: "fr" }] },
+      },
+      longer,
+    ],
+    [
+      "such a duration of a series that ends before that night",
+      { ...night, ...daily({ until: "2027-03-13T23:59:59" }) },
+      longer,
+    ],
+    [
+      "such a duration under a rule that the input lacks",
+      { ...night, ...daily({ bySetPosition: [1] }) },
+      longer,
+      "CLOCK_CHANGE_REFUSED",
+    ],
+    [
+      "such a duration when that date was cancelled",
+      {
+        ...night,
+        ...daily({ count: 4 }),
+        recurrenceOverrides: { "2027-03-14T00:15:00": { excluded: true } },
+      },
+      longer,
+    ],
+    [
+      "such a duration when another date was cancelled",
+      {
+        ...night,
+        ...daily({ count: 4 }),
+        recurrenceOverrides: { "2027-03-13T00:15:00": { excluded: true } },
+      },
+      longer,
+      "CLOCK_CHANGE_REFUSED",
+    ],
+    ...[
+      { byHour: [0, 13] },
+      { byMinute: [15, 45] },
+      { frequency: "hourly" },
+    ].map((rule): [string, object, object, string] => [
+      `a duration of dates at other times: ${JSON.stringify(rule)}`,
+      { ...night, ...daily({ count: 4, ...rule }) },
+      longer,
+      "RECURRENCE_REFUSED",
+    ]),
+    [
+      "the title of a series on that night",
+      { ...night, ...daily({}), ...longer },
+      { title: "Moved" },
+    ],
+  ])("a changed series fits: %s", async (_case, fields, change, code) => {
+    await writing({ ...stored, ...fields });
+    const error = await refusal("pim_update_event", {
+      event_id: "ev1",
+      ...change,
+    });
+    expect(error?.code).toBe(code);
+    expect(methods().includes("CalendarEvent/set")).toBe(!code);
+  });
+
+  test("an all-day series stays writable after its first change", async () => {
+    await writing({
+      ...stored,
+      uid: "a&b",
+      start: "2030-06-11T00:00:00",
+      duration: "P1D",
+      timeZone: null,
+      recurrenceRule: { frequency: "daily", until: "2030-06-30T00:00:00" },
+      iCalendar: {
+        name: "vevent",
+        convertedProperties: {
+          start: date,
+          duration: { ...date, name: "dtend" },
+        },
+      },
+    });
+    serveCalendars(env.stalwart).stored = { uid: "a&b", "@type": "Event" };
+    expect(
+      await refusal("pim_update_event", { event_id: "ev1", title: "Leave" }),
+    ).toBeUndefined();
+  });
+
+  test("a moved series keeps its rule and names its last date", async () => {
+    await writing({ ...stored, recurrenceRule: thursdays });
+    const { structured } = await env.call("pim_update_event", {
+      event_id: "ev1",
+      ...later,
+    });
+    expect(structured).toMatchObject({ dates: 3, last_date: "2026-11-26" });
+    expect(setArgs("CalendarEvent/set").update.ev1).toEqual(later);
   });
 
   const lines = (...all: string[]) =>
@@ -279,6 +765,8 @@ describe("calendar", () => {
       for (const change of [
         { start: "2026-11-13T00:00:00" },
         { all_day: true },
+        { recurrence: { frequency: "weekly" } },
+        { recurrence: null },
       ]) {
         env.stalwart.jmapRequests.length = 0;
         expect(
@@ -288,6 +776,25 @@ describe("calendar", () => {
       }
     },
   );
+
+  test.each([
+    ["America/Los_Angeles", "RECURRENCE_REFUSED"],
+    ["America/New_York", undefined],
+  ])("a flight that ends in %s", async (endTimeZone, code) => {
+    await writing({
+      ...stored,
+      timeZone: "America/New_York",
+      duration: "PT6H",
+      endTimeZone,
+    });
+    const error = await refusal("pim_update_event", {
+      event_id: "ev1",
+      recurrence: { frequency: "weekly", count: 2 },
+    });
+    expect(error?.code).toBe(code);
+    if (code) expect(error?.message).toContain("another time zone");
+    expect(methods().includes("CalendarEvent/set")).toBe(!code);
+  });
 
   describe("an all-day series of which a phone changed one date", () => {
     const vevent = (...lines: string[]) =>

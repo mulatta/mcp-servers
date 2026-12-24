@@ -22,7 +22,7 @@ const messages = {
   LOCATION_REFUSED:
     "The event has several locations, or one with more than a name, and a new location would drop them. Leave location out. Nothing was changed.",
   EXCEPTIONS_REFUSED:
-    "Single dates of this recurring event were cancelled, changed or added. They would stay at the old time while the series moves, so a cancelled date would come back. For an all-day series only its calendar file shows them, and this error also means that the file could not be read or begins with such a date. Leave start, time_zone and all_day out. If the call has none of them, call again once, and otherwise the person can change the event in a calendar app. Nothing was changed.",
+    "Single dates of this recurring event were cancelled, changed or added. They would stay at the old time while the series moves, so a cancelled date would come back. For an all-day series only its calendar file shows them, and this error also means that the file could not be read or begins with such a date. Leave start, time_zone, all_day and recurrence out. If the call has none of them, call again once, and otherwise the person can change the event in a calendar app. Nothing was changed.",
   CONTACT_ENTRY_REFUSED:
     "replaces has to equal one current value of its field exactly, as pim_get_contact shows it, and a value cannot be in the field twice. Read the contact again. If the card already holds the same value twice, change it in another client. Nothing was changed.",
   CONTACT_NAME_REFUSED:
@@ -39,6 +39,12 @@ const messages = {
     "A group names its members by UID, and one of these contacts has none. Nothing was changed.",
   NOT_A_GROUP:
     "The contact is not a group card. List the groups with pim_search_contacts and kind group. Nothing was changed.",
+  RECURRENCE_REFUSED:
+    "The start and the recurrence of this event would not fit each other. The start must be on a day that the recurrence names, and not after until. A stored rule moves with a new start, time_zone or all_day only if it has a count and no part that the recurrence input lacks. If its end is at a local time that a clock change skips or repeats, it cannot stay through any change. If it sets hours, minutes or seconds, it takes no new duration. An event that ends in another time zone than it starts in, such as a flight, takes no recurrence, because the mail server would end its later dates at a wrong time: create each date as an event of its own. Otherwise, give a recurrence that fits in the same call. Nothing was changed.",
+  RECURRENCE_TOO_LONG:
+    "The mail server shows at most 3000 dates of a series, and none are written later than 130 years after the start. Give a smaller count or an earlier until, or leave both out for the longest series. Nothing was changed.",
+  CLOCK_CHANGE_REFUSED:
+    "On details.date this series would start or end at a local time that the clocks of its time zone skip or repeat. The mail server would then show none of its dates, or that one at a wrong time. Give another start or duration, or end the series before that date. Nothing was changed.",
   NOT_A_DRAFT:
     "The email is not a draft in the Drafts mailbox. Nothing was changed.",
   SEND_UNFINISHED:
@@ -119,7 +125,7 @@ export interface EditDetails {
   found: number;
 }
 
-type Details = WriteDetails | SizeDetails | EditDetails;
+type Details = WriteDetails | SizeDetails | EditDetails | { date: string };
 
 export class SafeError extends Error {
   readonly code: ErrorCode;

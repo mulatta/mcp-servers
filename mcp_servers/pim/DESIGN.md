@@ -94,8 +94,8 @@ the blob, no client lists it, and it expires after
 | Area | Read | Write |
 | --- | --- | --- |
 | Mail | Search, one email, the contents of an attachment, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, reporting spam and taking a report back, trash, permanent deletion, drafts, replies to one person or to all, forwards, and sending with HTML and attachments |
-| Calendar | Calendars, events in a time range, one event | Create, change and delete events without participants, create, rename and colour a calendar |
-| Calendar, **not built yet** | Reminders | Recurring events, reminders |
+| Calendar | Calendars, events in a time range, one event | Create, change and delete events without participants, also recurring ones, create, rename and colour a calendar |
+| Calendar, **not built yet** | Reminders | Reminders |
 | Contacts | Address books, search, one card, the members of a group | Create, change, move and delete a card, create a group, add and remove members, create and rename an address book |
 | Tasks, **not built yet** | List by due date and progress, one task | Create, change, complete and delete a task |
 | Filters | Sieve scripts, checking a script, the vacation reply | Save, activate and delete scripts, set the vacation reply |
@@ -109,6 +109,8 @@ the blob, no client lists it, and it expires after
 1. **"Nothing was changed" is a fact.** A tool says so only when Stalwart
    confirmed that no part of the call applied. When a call has several steps and
    a later one failed, the error says which steps applied and names the IDs. A
+   step that only completes or checks a confirmed write is no reason for an error:
+   the result says what it did not do, also when the time of the call runs out. A
    call on a list of emails succeeds when at least one changed, and the result
    names the ones that did not.
 1. **A write touches only what the caller named.** Stalwart finds an object by a
@@ -382,9 +384,11 @@ deletes the old one, and three rules follow.
 - **A change fits the stored event.** Making an event all-day is refused when it
   would not start at midnight and last whole days. Setting the location is
   refused when the event has several, or one with more than a name. Moving a
-  series to another time is refused when single dates of it were cancelled,
-  changed or added, because Stalwart leaves those dates at the old time. For an
-  all-day series, the calendar file says so.
+  series to another time, or changing its rule, is refused when single dates of
+  it were cancelled, changed or added, because Stalwart leaves those dates at
+  the old time. For an all-day series, the calendar file says so. A series does not
+  start from an event that ends in another time zone, because Stalwart then works
+  out the wrong end for every later date.
 - **An all-day event is a date.** The calendar file says `DTSTART;VALUE=DATE`, because
   other apps show an event with times when it holds midnight instead. A time zone
   does not belong to a date, so the results have none.
@@ -414,6 +418,31 @@ deletes the old one, and three rules follow.
   becomes `Asia/Calcutta`, which is the same zone. An offset does not say when the
   clocks change, and an abbreviation such as `CST` names several zones, so both are
   refused.
+- **A series appears on every date that the caller asked for.** The tools work
+  out the dates and write the rule with their number as its `count`, never with an
+  `until`, which Stalwart compares in the wrong time zone. A count gives every
+  client the same dates. After the write they search for the last date. One date
+  that Stalwart cannot expand hides the whole series, so the last date stands for
+  all of them. When the search does not find it, the result says so with
+  `unconfirmed_dates`.
+- **Every series ends.** Stalwart shows at most 3000 dates of a series and loses
+  a series that spans more than 136 years. A series without an end therefore gets
+  as many dates as fit, at most 3000 and none later than 130 years after the
+  start, and the result names the last one. A count or an end beyond that is
+  refused.
+- **The start and the rule fit each other.** The start is on a day that the rule
+  names and not after its end. Stalwart otherwise leaves out the start without
+  an error. A stored rule moves with a new start only when it has a count and the
+  input can express it. Otherwise the call gives a new rule too, because the
+  tools do not change a rule on their own.
+- **No date of a series touches a clock change.** Stalwart hides the whole series
+  when one date ends at a local time that is skipped or happens twice, and shows
+  a date that starts then at a wrong time. The tools refuse such a series and name
+  the date. They also refuse every change of a stored series whose `until` is such
+  a time, because Stalwart would drop that end.
+- **A new rule replaces the whole old one.** The result returns the old rule,
+  because another client can write parts that the input does not take. The first
+  day of the week stays, because it decides which weeks count.
 
 ### Tasks
 

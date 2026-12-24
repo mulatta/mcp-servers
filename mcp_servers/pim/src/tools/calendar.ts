@@ -8,6 +8,7 @@ import { storedTimes, times, timesOf } from "./event-times.ts";
 import { requireShortId } from "./ids.ts";
 import { timeZone, toLocal } from "./local-time.ts";
 import { zoneNote, zoneRule } from "./person-zone.ts";
+import { storedRule } from "./recurrence.ts";
 import {
   entry,
   expect,
@@ -252,11 +253,15 @@ const storedEvent = z.object({
     .nullable()
     .optional(),
   participants: z.unknown().optional(),
-  recurrenceRule: z.record(z.string(), z.unknown()).nullable().optional(),
+  recurrenceRule: storedRule.nullable().optional(),
   recurrenceOverrides: z
     .record(
       z.string(),
-      z.object({ ...times, participants: z.unknown().optional() }),
+      z.object({
+        ...times,
+        excluded: z.boolean().optional(),
+        participants: z.unknown().optional(),
+      }),
     )
     .nullable()
     .optional(),

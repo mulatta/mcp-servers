@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { SafeError, type ErrorCode } from "../errors.ts";
+import { withDeadline } from "../deadline.ts";
 import type { Attempt } from "../jmap/client.ts";
+import type { ToolContext } from "./define.ts";
 import { expect } from "./schema.ts";
 
 // RFC 8620 5.3 and the object specifications: a SetError means that one
@@ -92,6 +94,28 @@ export function single(
   id: string,
 ) {
   outcome(answer, kind, [id]);
+}
+
+/**
+ * What the call returns after a confirmed write. Each step has the name of the
+ * mark that the result carries unless the step succeeds. No step can turn the
+ * write into an error.
+ */
+export async function afterWrite(
+  { signal, attempt }: ToolContext,
+  written: Record<string, unknown>,
+  steps: Record<string, (signal: AbortSignal) => Promise<boolean>>,
+) {
+  const marks = Object.fromEntries(
+    Object.keys(steps).map((mark) => [mark, true]),
+  );
+  attempt.result = { ...written, ...marks };
+  for (const [mark, step] of Object.entries(steps)) {
+    if (await withDeadline(signal, 10_000, step).catch(() => false))
+      delete marks[mark];
+    attempt.result = { ...written, ...marks };
+  }
+  return attempt.result;
 }
 
 export async function inReadState<T>(

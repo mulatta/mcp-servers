@@ -432,12 +432,12 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   both.
 - An all-day series in which another client changed one date has that date in the
   file as `RECURRENCE-ID;VALUE=DATE`. Stalwart leaves it out of
-  `recurrenceOverrides`, together with its participants. A new start over JMAP
-  then leaves the changed date behind and brings the old one back. When the file
-  begins with the changed date, JMAP shows that date in place of the series. The
-  VM test shows both. This server reads the file over CalDAV before it changes
-  or deletes such a series. JMAP does not say which file belongs to an event,
-  and two calendars can hold the same UID, so it reads every file with that UID.
+  `recurrenceOverrides`, together with its participants. A new start or a new
+  rule over JMAP then leaves the changed date behind. When the file begins with
+  the changed date, JMAP shows that date in place of the series. The VM test
+  shows both. This server reads the file over CalDAV before it changes or
+  deletes such a series. JMAP does not say which file belongs to an event, and
+  two calendars can hold the same UID, so it reads every file with that UID.
 - An all-day event (`DTSTART;VALUE=DATE`) loses `showWithoutTime` in an expanded
   query, and its `timeZone` is the `timeZone` of the request, or `Etc/UTC`. After a
   JMAP update the stored event has no `showWithoutTime` either. Only
@@ -508,6 +508,44 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   the event then floats. Such are an offset (`+09:00`), an abbreviation (`PST`),
   `SystemV/PST8PDT` and a name in small letters (`asia/seoul`). Node.js accepts all
   of them. The VM test shows it for an offset.
+- The VM test shows these faults of recurrence rules in 0.15.5:
+  - A start on a day that `byDay` does not name is not an occurrence.
+  - Stalwart writes `until` as an `UNTIL` in UTC and compares it with the local
+    time of each start (`src/datecalc/rrule_iter.rs` in calcard 0.3.2). East of UTC,
+    a series in the evening loses its last date. West of UTC, one in the night gets
+    a date too many. Other clients read the `UNTIL` rightly, so they show other
+    dates. A `count` gives the same dates everywhere, and this server writes only
+    that.
+  - An `until` at a local time that happens twice, or never, because the clocks
+    change is dropped, and the series never ends (never: source only,
+    `src/jscalendar/export/convert.rs` in calcard 0.3.2). Every JMAP change of an
+    event writes its rule anew, so a change of the title drops the end too (source
+    only). `pim_update_event` refuses it.
+  - Stalwart keeps the first 3000 occurrences of an event
+    (`calendar.max-recurrence-expansions`). A daily series without an end
+    disappears from searches after about eight years.
+  - Stalwart keeps the time from the first to the last occurrence as 32-bit
+    seconds (`crates/groupware/src/calendar/dates.rs`), so 136 years are cut off
+    as often as they fit. A search finds nothing after what remains. 3000
+    yearly dates leave less than five years, dates every six months about three,
+    every four months 47 and every three weeks 36. Weekly and daily dates end
+    before 136 years. A series with a count that stays below 136 years is found up
+    to its last date.
+  - A search expands every occurrence up to its end. When one of them ends at a
+    local time that is skipped or happens twice, the search shows no occurrence of
+    the series (`crates/groupware/src/calendar/expand.rs`). Because this server asks
+    for a wider range, the series is missing up to 14 hours earlier. An occurrence that
+    starts at such a time appears at that time in UTC. `pim_update_event` checks a
+    new duration on every date except cancelled ones. A rule with `byHour`,
+    `byMinute` or `bySecond` has dates that this server does not work out, so it
+    takes no new duration.
+  - A monthly `byDay` that mixes `mo` and `1fr` has no occurrence, because both
+    must hold. This server writes `mo` as `1mo` to `5mo` beside a numbered day.
+  - A monthly `byDay` with `nthOfPeriod` -5 makes the rule invalid, and the event
+    has no occurrence.
+- Not handled: the `start` of a new event at a local time that happens twice is
+  dropped, and the event is stored without one. An event without a rule that ends
+  at such a time is not found by a search (source only).
 - Not handled, read in the source only. Any JMAP change of an event writes its
   calendar file anew, and calcard 0.3.2 then drops an added date (`RDATE`) whose
   local time occurs twice because daylight saving time ends. A date added as a
