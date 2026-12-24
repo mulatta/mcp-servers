@@ -268,7 +268,9 @@ the word `include`, even in a comment or a string, `pim_save_sieve_script` and
 Each tool's description states its own caveats, because some clients (Hermes)
 pass only descriptions and error messages to the model.
 
-- **Sent once.** The server never repeats a write that Stalwart may have run.
+- **Sent once.** The server never repeats a write that Stalwart may have run. A
+  request that Stalwart refuses because too many run at once did not run, so the
+  server waits and sends it again until the call times out.
   After a 401, the call fails with `AUTH_REQUIRED` and nothing was changed,
   because Stalwart checks the password before it runs anything.
 - **Confirmed by Stalwart's answer.** A change counts only when the `/set`

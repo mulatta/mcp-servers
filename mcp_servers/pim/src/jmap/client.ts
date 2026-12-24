@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import { withDeadline } from "../deadline.ts";
 import { SafeError, type ErrorCode, type WriteDetails } from "../errors.ts";
@@ -66,6 +67,11 @@ const methodErrors: Record<string, ErrorCode> = {
   serverUnavailable: "UPSTREAM_UNAVAILABLE",
   serverPartialFail: "UPSTREAM_UNAVAILABLE",
 };
+
+const tooManyAtOnce = z.object({
+  type: z.literal("urn:ietf:params:jmap:error:limit"),
+  limit: z.literal("maxConcurrentRequests"),
+});
 
 interface Session {
   apiUrl: string;
@@ -161,18 +167,36 @@ export class Jmap {
         `c${index}`,
       ]),
     });
-    if (write) write.dispatched = true;
-    let response: Response;
-    try {
-      response = await this.fetch(session.apiUrl, {
-        method: "POST",
-        headers: { authorization, "content-type": "application/json" },
-        body,
-        redirect: "error",
-        signal,
+    const send = async () => {
+      if (write) write.dispatched = true;
+      try {
+        return await this.fetch(session.apiUrl, {
+          method: "POST",
+          headers: { authorization, "content-type": "application/json" },
+          body,
+          redirect: "error",
+          signal,
+        });
+      } catch {
+        throw this.failed(calls, write, "UPSTREAM_UNAVAILABLE");
+      }
+    };
+    let response = await send();
+    // A request above Stalwart's limit of simultaneous ones is refused before any method runs.
+    while (
+      response.status === 400 &&
+      tooManyAtOnce.safeParse(
+        await response
+          .clone()
+          .json()
+          .catch(() => undefined),
+      ).success
+    ) {
+      if (write) write.dispatched = false;
+      await sleep(200, undefined, { signal }).catch(() => {
+        throw new SafeError("UPSTREAM_UNAVAILABLE");
       });
-    } catch {
-      throw this.failed(calls, write, "UPSTREAM_UNAVAILABLE");
+      response = await send();
     }
     // Stalwart checks credentials before running any method.
     if (response.status === 401) {

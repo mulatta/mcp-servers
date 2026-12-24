@@ -53,6 +53,12 @@ application.
 - `GET /jmap/session` reports `apiUrl` from `http.url`. The server sends its
   password only to an `apiUrl` on the configured origin and refuses anything else
   with `UPSTREAM_CHANGED`, so `http.url` must match `PIM_SERVER_URL`.
+- Stalwart runs at most `jmap.protocol.request.max-concurrent` requests of one
+  account at the same time, 4 by default, counted over all its clients. It refuses
+  another one with HTTP 400 and the problem `urn:ietf:params:jmap:error:limit`
+  with the limit `maxConcurrentRequests`, before it runs any method
+  (`crates/common/src/auth/rate_limit.rs`). The VM showed this answer. The server
+  waits 200 ms and sends the request again.
 - The session lists `maxExpandedQueryDuration` `P52W1D` for calendars, and
   `pim_search_events` keeps to those 365 days. Stalwart 0.15.5 itself does not
   enforce the limit, see the table below.
