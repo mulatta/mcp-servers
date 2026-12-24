@@ -93,6 +93,33 @@ describe.skipIf(!reads)("live reads", () => {
   );
 
   test(
+    "a channel search finds a common word, pages on, and finds no made-up one",
+    async () => {
+      const search = {
+        channel_id: publicChannels[0],
+        query: "google",
+        limit: 50,
+      };
+      const first = await live.ok("youtube_get_channel_videos", search);
+      expect(items(first).length > 0).toBe(true);
+      expect(first.has_more).toBe(true);
+      const second = await live.ok("youtube_get_channel_videos", {
+        ...search,
+        cursor: first.next_cursor,
+      });
+      const seen = new Set(ids(items(first)));
+      expect(ids(items(second)).some((id) => !seen.has(id))).toBe(true);
+      const none = await live.ok("youtube_get_channel_videos", {
+        ...search,
+        query: "zqxjkvwpyhgfzqxjkvwpyhgf",
+      });
+      expect(items(none).length).toBe(0);
+      expect(none.has_more).toBe(false);
+    },
+    timeout,
+  );
+
+  test(
     "a filtered read equals the same filter over an unfiltered read",
     async () => {
       const tool = "youtube_get_watch_later";

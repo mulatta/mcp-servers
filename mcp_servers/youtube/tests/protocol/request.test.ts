@@ -72,6 +72,7 @@ test("a client sees one flat closed object per read tool", async () => {
         {
           ...paging,
           channel_id: { type: "string", pattern: "^UC[A-Za-z0-9_-]{22}$" },
+          query: text,
         },
         ["channel_id"],
       ),
@@ -113,7 +114,7 @@ test("a call reaches the reader as one parsed request", async () => {
   }
 });
 
-test("a refused filter names the argument and repeats no text", async () => {
+test("a refused argument is named and its text is not repeated", async () => {
   const { client, close } = await connect();
   const mistakes: [ToolName, Record<string, unknown>, RegExp][] = [
     ["youtube_get_watch_later", { title_contains: "  " }, /at title_contains/],
@@ -140,6 +141,12 @@ test("a refused filter names the argument and repeats no text", async () => {
       "youtube_get_watch_later",
       { max_duration_seconds: -1 },
       /at max_duration_seconds/,
+    ],
+    ["youtube_get_channel_videos", { channel_id, query: "  " }, /at query/],
+    [
+      "youtube_get_channel_videos",
+      { channel_id, query: "private words ".repeat(20) },
+      /at query/,
     ],
     [
       "youtube_get_liked_videos",
@@ -215,6 +222,13 @@ test("each list tool browses its own upstream page", () => {
     browseId: channel_id,
     params: "EgZ2aWRlb3PyBgQKAjoA",
   });
+  expect(
+    body("youtube_get_channel_videos", { channel_id, query: "a" }),
+  ).toEqual({
+    browseId: channel_id,
+    params: "EgZzZWFyY2jyBgQKAloA",
+    query: "a",
+  });
   expect(body("youtube_get_subscription_feed")).toEqual({
     browseId: "FEsubscriptions",
   });
@@ -246,7 +260,11 @@ const samples: {
   youtube_list_subscriptions: { base: {}, changed: { limit: 2 } },
   youtube_get_channel_videos: {
     base: { channel_id },
-    changed: { limit: 2, channel_id: "UCfixture000000000000002" },
+    changed: {
+      limit: 2,
+      channel_id: "UCfixture000000000000002",
+      query: "a",
+    },
   },
   youtube_get_subscription_feed: { base: {}, changed: { limit: 2 } },
 };

@@ -15,6 +15,7 @@ export async function libraryServer(
     pages?: number[];
     now?: () => number;
     cookieValue?: string;
+    onChannelSearch?: (body: Record<string, unknown>) => unknown;
     // Answers non-browse (write) routes; without it they fail like before.
     onWrite?: (
       path: string,
@@ -69,6 +70,8 @@ export async function libraryServer(
       if (body.browseId === "FEchannels") return Response.json(channels);
       if (body.browseId === "FEsubscriptions")
         return Response.json(subscriptionFeed);
+      if (options.onChannelSearch && (body.query || body.continuation))
+        return Response.json(options.onChannelSearch(body));
       if (/^UC/.test(body.browseId ?? "")) return Response.json(channelVideos);
       if (body.continuation === "fixture-next")
         return Response.json({

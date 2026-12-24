@@ -114,6 +114,12 @@ request.
 characters. With it, the tool returns only the entries that YouTube's own
 history search finds.
 
+`youtube_get_channel_videos` takes the same optional `query`. With it, the tool
+returns the videos that YouTube's search inside that channel finds. They come in
+YouTube's relevance order, not newest first, and playlists are left out. A
+channel without a search tab, such as a YouTube Music artist channel, fails with
+`UPSTREAM_CHANGED`.
+
 `youtube_get_playlist` and `youtube_get_watch_later` also take optional filters:
 
 | Input | Keeps videos |
@@ -135,7 +141,9 @@ without a channel name.
 responses carry identical JSON in `structuredContent` and the text block:
 
 - `account_id`: the verified, pinned channel ID of the account.
-- `items`: ordered summaries, including repeats and explicit placeholders.
+- `items`: ordered summaries, including repeats and explicit placeholders. Only
+  a channel search leaves repeats out: it returns each video once while you
+  follow its cursors.
 - `next_cursor`: opaque in-process cursor or `null`; `has_more` mirrors it.
 
 | Tool | Item fields |

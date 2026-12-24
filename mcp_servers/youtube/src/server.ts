@@ -35,7 +35,7 @@ const descriptions: Record<ReadToolName, string> = {
   youtube_list_subscriptions:
     "List the channels the authenticated account subscribes to, with each channel's notification setting.",
   youtube_get_channel_videos:
-    "Read a channel's uploads, newest first, by channel ID.",
+    "Read a channel's uploads by channel ID, newest first. query searches the channel's videos instead, in YouTube's relevance order and without playlists.",
   youtube_get_subscription_feed:
     "Read the newest videos from the channels the account subscribes to, newest first, with each video's channel ID (null for collaborations). Reading it may clear the Subscriptions 'new videos' dot in YouTube.",
   youtube_get_playlist_details:
