@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { SafeError } from "../errors.ts";
-import type { Jmap } from "../jmap/client.ts";
-import { tool } from "./define.ts";
+import type { Call } from "../jmap/client.ts";
+import { tool, type ToolContext } from "./define.ts";
+import { findEmails, foundEmails, requireShortId } from "./ids.ts";
 import { tagId, tagPrefix } from "./mail.ts";
 import { entry, expect, id, stateList, trueKeys } from "./schema.ts";
 import { created, inReadState, outcome, single } from "./set.ts";
@@ -18,19 +19,6 @@ const mailboxRoles = z.object({
     z.object({ id: z.string(), role: z.string().nullable().optional() }),
   ),
 });
-
-/** Mailbox IDs by role (inbox, drafts, sent, trash, junk, archive). */
-export async function roles(jmap: Jmap, signal: AbortSignal) {
-  const [result] = await jmap.call(
-    ["mail"],
-    [["Mailbox/get", { ids: null, properties: ["role"] }]],
-    signal,
-  );
-  const byRole = new Map<string, string>();
-  for (const box of expect(mailboxRoles, result).list)
-    if (box.role) byRole.set(box.role, box.id);
-  return byRole;
-}
 
 export function requireRole(byRole: Map<string, string>, role: string) {
   const found = byRole.get(role);
@@ -64,44 +52,78 @@ export const setEmailFlags = tool({
       ? "Give seen, flagged, add_tags or remove_tags"
       : undefined,
   idempotent: true,
-  async run(input, { jmap, signal, attempt }) {
+  async run(input, context) {
     const patch: Record<string, true | null> = {};
     if (input.seen !== undefined) patch["keywords/$seen"] = input.seen || null;
     if (input.flagged !== undefined)
       patch["keywords/$flagged"] = input.flagged || null;
     for (const tag of input.add_tags ?? []) patch[tagPointer(tag)] = true;
     for (const tag of input.remove_tags ?? []) patch[tagPointer(tag)] = null;
-    const [result] = await jmap.call(
-      ["mail"],
-      [["Email/set", { update: patchAll(input.email_ids, patch) }]],
-      signal,
-      { attempt },
-    );
-    const { done, failed } = outcome(result, "updated", input.email_ids);
-    return { updated: done, failed };
+    const { emails } = await readTargets(input.email_ids, context);
+    return patchEmails("updated", emails, patch, context);
   },
 });
 
+type Targets = ReturnType<typeof foundEmails>;
+
+/** The emails that exist, and the answers to `calls` from the same request. */
+async function readTargets(
+  ids: string[],
+  { jmap, signal }: ToolContext,
+  calls: Call[] = [],
+) {
+  const [emails, ...answers] = await jmap.call(
+    ["mail"],
+    [findEmails(ids), ...calls],
+    signal,
+  );
+  return { answers, emails: foundEmails(emails, ids) };
+}
+
+/** Like `readTargets`, with the mailbox IDs by role (inbox, drafts, sent, trash, junk, archive). */
+async function readRoles(
+  ids: string[],
+  context: ToolContext,
+  calls: Call[] = [],
+) {
+  const { emails, answers } = await readTargets(ids, context, [
+    ["Mailbox/get", { ids: null, properties: ["role"] }],
+    ...calls,
+  ]);
+  const byRole = new Map<string, string>();
+  for (const box of expect(mailboxRoles, answers.shift()).list)
+    if (box.role) byRole.set(box.role, box.id);
+  return { emails, byRole, answers };
+}
+
+/** Like `readTargets`, with the one mailbox that a tool names. */
+async function readFiling(
+  input: { email_ids: string[]; mailbox_id: string },
+  context: ToolContext,
+) {
+  requireShortId(input.mailbox_id);
+  const { answers, emails } = await readTargets(input.email_ids, context, [
+    ["Mailbox/get", { ids: [input.mailbox_id], properties: ["role"] }],
+  ]);
+  const box = entry(expect(mailboxRoles, answers[0]).list, input.mailbox_id);
+  if (!box) throw new SafeError("NOT_FOUND");
+  return { emails, role: box.role };
+}
+
 async function patchEmails(
   name: "moved" | "updated" | "trashed",
-  ids: string[],
+  { found, failed }: Targets,
   patch: Record<string, unknown>,
-  {
-    jmap,
-    signal,
-    attempt,
-  }: { jmap: Jmap; signal: AbortSignal; attempt: { dispatched: boolean } },
+  { jmap, signal, attempt }: ToolContext,
 ) {
   const [result] = await jmap.call(
     ["mail"],
-    [["Email/set", { update: patchAll(ids, patch) }]],
+    [["Email/set", { update: patchAll(found, patch) }]],
     signal,
-    {
-      attempt,
-    },
+    { attempt },
   );
-  const { done, failed } = outcome(result, "updated", ids);
-  return { [name]: done, failed };
+  const written = outcome(result, "updated", found);
+  return { [name]: written.done, failed: [...written.failed, ...failed] };
 }
 
 export const moveEmails = tool({
@@ -111,13 +133,15 @@ export const moveEmails = tool({
     "Move up to 100 emails into one mailbox, taking them out of every other mailbox. The server deletes mail in Trash or Junk for good after a while, 30 days by default. To file an email in an extra mailbox while keeping it where it is, use pim_add_emails_to_mailbox.",
   input: { email_ids: emailIds, mailbox_id: id },
   idempotent: true,
-  run: (input, context) =>
-    patchEmails(
+  async run(input, context) {
+    const { emails } = await readFiling(input, context);
+    return patchEmails(
       "moved",
-      input.email_ids,
+      emails,
       { mailboxIds: { [input.mailbox_id]: true } },
       context,
-    ),
+    );
+  },
 });
 
 export const addEmailsToMailbox = tool({
@@ -128,18 +152,12 @@ export const addEmailsToMailbox = tool({
   input: { email_ids: emailIds, mailbox_id: id },
   idempotent: true,
   async run(input, context) {
-    const [result] = await context.jmap.call(
-      ["mail"],
-      [["Mailbox/get", { ids: [input.mailbox_id], properties: ["role"] }]],
-      context.signal,
-    );
-    const box = entry(expect(mailboxRoles, result).list, input.mailbox_id);
-    if (!box) throw new SafeError("NOT_FOUND");
-    if (box.role === "trash" || box.role === "junk")
+    const { emails, role } = await readFiling(input, context);
+    if (role === "trash" || role === "junk")
       throw new SafeError("TRASH_REFUSED");
     return patchEmails(
       "updated",
-      input.email_ids,
+      emails,
       { [`mailboxIds/${input.mailbox_id}`]: true },
       context,
     );
@@ -153,13 +171,15 @@ export const removeEmailsFromMailbox = tool({
     "Take up to 100 emails out of one mailbox while they stay in their others. The server refuses for an email that would be left in no mailbox; use pim_move_emails or pim_trash_emails for that.",
   input: { email_ids: emailIds, mailbox_id: id },
   idempotent: true,
-  run: (input, context) =>
-    patchEmails(
+  async run(input, context) {
+    const { emails } = await readFiling(input, context);
+    return patchEmails(
       "updated",
-      input.email_ids,
+      emails,
       { [`mailboxIds/${input.mailbox_id}`]: null },
       context,
-    ),
+    );
+  },
 });
 
 const mailboxName = z.string().min(1).max(255);
@@ -171,6 +191,7 @@ export const createMailbox = tool({
     "Create a mailbox (folder), optionally inside parent_id. Not idempotent: on WRITE_OUTCOME_UNKNOWN, list mailboxes before retrying.",
   input: { name: mailboxName, parent_id: id.optional() },
   async run(input, { jmap, signal, attempt }) {
+    if (input.parent_id) requireShortId(input.parent_id);
     const [result] = await jmap.call(
       ["mail"],
       [
@@ -210,6 +231,8 @@ export const updateMailbox = tool({
       : undefined,
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
+    requireShortId(input.mailbox_id);
+    if (input.parent_id) requireShortId(input.parent_id);
     const patch: Record<string, unknown> = {};
     if (input.name !== undefined) patch.name = input.name;
     if (input.parent_id !== undefined) patch.parentId = input.parent_id;
@@ -233,6 +256,7 @@ export const deleteMailbox = tool({
     "Delete an empty mailbox with no child mailboxes. A mailbox that still holds emails is refused with MAILBOX_NOT_EMPTY; emails are never deleted along with it.",
   input: { mailbox_id: id },
   async run(input, { jmap, signal, attempt }) {
+    requireShortId(input.mailbox_id);
     const [result] = await jmap.call(
       ["mail"],
       [
@@ -257,13 +281,11 @@ export const trashEmails = tool({
   input: { email_ids: emailIds },
   idempotent: true,
   async run(input, context) {
-    const trash = requireRole(
-      await roles(context.jmap, context.signal),
-      "trash",
-    );
+    const { emails, byRole } = await readRoles(input.email_ids, context);
+    const trash = requireRole(byRole, "trash");
     return patchEmails(
       "trashed",
-      input.email_ids,
+      emails,
       { mailboxIds: { [trash]: true } },
       context,
     );
@@ -281,35 +303,31 @@ export const destroyEmails = tool({
     "Permanently delete up to 100 emails. Only emails that are solely in Trash or Junk are accepted; any other email refuses the whole request with NOT_IN_TRASH before anything is deleted. Cannot be undone.",
   input: { email_ids: emailIds },
   idempotent: true,
-  run: (input, { jmap, signal, attempt }) =>
-    inReadState(attempt, async () => {
-      const byRole = await roles(jmap, signal);
+  run: (input, context) =>
+    inReadState(context.attempt, async () => {
+      const { emails, byRole, answers } = await readRoles(
+        input.email_ids,
+        context,
+        [["Email/get", { ids: input.email_ids, properties: ["mailboxIds"] }]],
+      );
       const disposable = new Set(
         [byRole.get("trash"), byRole.get("junk")].filter(Boolean),
       );
-      const [current] = await jmap.call(
-        ["mail"],
-        [["Email/get", { ids: input.email_ids, properties: ["mailboxIds"] }]],
-        signal,
-      );
-      const { state, list } = expect(stateList, current);
-      // Stalwart reads several spellings of an ID as the same email but answers with one.
-      for (const found of list) {
-        const boxes = trueKeys(expect(placed, found).mailboxIds);
+      const { state, list } = expect(stateList, answers[0]);
+      for (const emailId of emails.found) {
+        const email = entry(list, emailId);
+        if (!email) throw new SafeError("STATE_CHANGED");
+        const boxes = trueKeys(expect(placed, email).mailboxIds);
         if (!boxes.length || boxes.some((box) => !disposable.has(box)))
           throw new SafeError("NOT_IN_TRASH");
       }
-      const checked = input.email_ids.filter((emailId) => entry(list, emailId));
-      const missing = input.email_ids.filter((id) => !checked.includes(id));
-      if (!checked.length) throw new SafeError("NOT_FOUND");
-      const [result] = await jmap.call(
+      const [result] = await context.jmap.call(
         ["mail"],
-        [["Email/set", { ifInState: state, destroy: checked }]],
-        signal,
-        { attempt },
+        [["Email/set", { ifInState: state, destroy: emails.found }]],
+        context.signal,
+        { attempt: context.attempt },
       );
-      const { done, failed } = outcome(result, "destroyed", checked);
-      const absent = missing.map((id) => ({ id, code: "NOT_FOUND" as const }));
-      return { destroyed: done, failed: [...failed, ...absent] };
+      const { done, failed } = outcome(result, "destroyed", emails.found);
+      return { destroyed: done, failed: [...failed, ...emails.failed] };
     }),
 });

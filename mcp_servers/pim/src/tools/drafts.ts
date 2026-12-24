@@ -9,6 +9,7 @@ import {
 } from "../errors.ts";
 import { argsOf, type Call, type Jmap } from "../jmap/client.ts";
 import { tool, type ToolContext } from "./define.ts";
+import { findEmails, foundEmails } from "./ids.ts";
 import { requireRole } from "./mail-write.ts";
 import {
   deliveriesOf,
@@ -126,37 +127,47 @@ async function prepare(
   emailIds: string[],
   moreProperties: string[] = [],
 ) {
-  const [boxes, who, emails] = await jmap.call(
+  const reads: Call[] = emailIds.length
+    ? [
+        findEmails(emailIds),
+        [
+          "Email/get",
+          {
+            ids: emailIds,
+            properties: [
+              "subject",
+              "messageId",
+              "inReplyTo",
+              "references",
+              "mailboxIds",
+              "keywords",
+              "from",
+              "to",
+              "cc",
+              "bcc",
+              ...moreProperties,
+            ],
+          },
+        ],
+      ]
+    : [];
+  const [boxes, who, real, emails] = await jmap.call(
     ["mail", "submission"],
     [
       ["Mailbox/get", { ids: null, properties: ["role"] }],
       ["Identity/get", { ids: null }],
-      [
-        "Email/get",
-        {
-          ids: emailIds,
-          properties: [
-            "subject",
-            "messageId",
-            "inReplyTo",
-            "references",
-            "mailboxIds",
-            "keywords",
-            "from",
-            "to",
-            "cc",
-            "bcc",
-            ...moreProperties,
-          ],
-        },
-      ],
+      ...reads,
     ],
     signal,
   );
   const roles = new Map<string, string>();
   for (const box of expect(mailboxes, boxes).list)
     if (box.role) roles.set(box.role, box.id);
-  const { state, list } = expect(stateList, emails);
+  if (real && foundEmails(real, emailIds).failed.length)
+    throw new SafeError("NOT_FOUND");
+  const { state, list } = emails
+    ? expect(stateList, emails)
+    : { state: "", list: [] };
   const found = (emailId: string) => {
     const email = entry(list, emailId);
     if (!email) throw new SafeError("NOT_FOUND");

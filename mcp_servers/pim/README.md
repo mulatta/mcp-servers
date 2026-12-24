@@ -131,8 +131,9 @@ is the next position bound to the inputs, not a snapshot.
 - Email summaries carry `flags` (`seen`, `flagged`, `answered`, `draft`),
   `tags` and other `keywords`. `pim_search_emails` filters by `mailbox_id`,
   `text`, `from`, `to`, `subject`, `after`, `before`, `tag`, `unread` and
-  `flagged`. The result field `has_attachment` is not a filter, because Stalwart
-  0.15 does not find a PDF by it.
+  `flagged`. A mailbox that does not exist is `NOT_FOUND`. The result field
+  `has_attachment` is not a filter, because Stalwart 0.15 does not find a PDF by
+  it.
 - Text filters on emails match whole words, and English words also in another
   form, such as `invoices` for `invoice`. An email address matches only in full.
 - `text` and `subject` ignore common English words, such as `it`, beside
@@ -241,6 +242,10 @@ pass only descriptions and error messages to the model.
   `WRITE_OUTCOME_UNKNOWN`: read the target before trying again. Batch tools
   return the confirmed IDs and `failed` entries with codes; a batch where
   nothing was confirmed is an error.
+- **Only what the call names.** Stalwart can take the ID of a thread for an email,
+  and an ID that nobody has for a mailbox. Every tool that takes the ID of an
+  email or a mailbox first makes sure that the ID is real, also the email that a
+  reply answers. See [docs/upstream.md](docs/upstream.md#ids).
 - **Drafts are not mail.** The draft tools create, replace and delete only
   messages with `$draft` in the Drafts mailbox (`NOT_A_DRAFT` otherwise) and
   never reach `EmailSubmission`. A reply (`reply_to_email_id`) threads under the
@@ -317,9 +322,9 @@ steps are `store_draft`, `submit`, `file_in_sent`, `check_recipients`,
 | Code | Meaning and what to do |
 | ----------------------- | --------------------------------------------------------------------------- |
 | `AUTH_REQUIRED` | Stalwart refused the password, which may be revoked. Issue a new one and restart. |
-| `NOT_FOUND` | The item does not exist or this account cannot see it. |
-| `RESULT_TOO_LARGE` | The result of a read would make a response above 16 MiB, and nothing of it is returned. `details` has the `size` and the `limit` in bytes. For `pim_get_email`, leave `include_html` out or give `max_body_bytes`. |
+| `NOT_FOUND` | The item does not exist, this account cannot see it, or the ID belongs to another kind of item. An email gets a new ID when Stalwart joins two conversations, so search again. |
 | `INVALID_REQUEST` | Stalwart rejected the input. |
+| `RESULT_TOO_LARGE` | The result of a read would make a response above 16 MiB, and nothing of it is returned. `details` has the `size` and the `limit` in bytes. For `pim_get_email`, leave `include_html` out or give `max_body_bytes`. |
 | `CURSOR_INVALID` | The cursor does not belong to these inputs. Start without a cursor. |
 | `PARTICIPANTS_REFUSED` | The event has participants, and this server does not change such events. Nothing was changed. |
 | `OCCURRENCE_REFUSED` | The ID names one occurrence of a recurring event. Pass its `base_event_id` for the whole series. Nothing was changed. |

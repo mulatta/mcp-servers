@@ -23,6 +23,11 @@ export function mailServer(
       if (name === "Mailbox/get") return [[name, { list: boxes }, id]];
       if (name === "Identity/get")
         return [[name, { list: identities, notFound: [] }, id]];
+      if (name === "Email/query") {
+        const { id: wanted } = args.filter as { id: string[] };
+        const ids = mail.emails.map((email) => email.id);
+        return [[name, { ids: ids.filter((x) => wanted.includes(x)) }, id]];
+      }
       if (name === "Email/get") {
         const ids = args.ids as string[];
         const properties = ["id", ...(args.properties as string[])];
@@ -109,7 +114,10 @@ export class Mail {
     const answer: Record<string, unknown> = { oldState: this.state };
     if (args.create) {
       const refusal = this.refuse("create");
-      const stored = { id: `new${this.changes + 1}`, ...args.create.draft };
+      const stored = {
+        id: `new${String.fromCharCode(97 + this.changes)}`,
+        ...args.create.draft,
+      };
       if (!refusal) {
         this.emails.push(stored);
         this.changes++;

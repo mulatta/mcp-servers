@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { SafeError } from "../errors.ts";
+import type { Call } from "../jmap/client.ts";
 import { decodeCursor, nextCursor } from "./cursor.ts";
 import { tool } from "./define.ts";
+import { findEmails, foundEmails, requireShortId } from "./ids.ts";
 import {
   entry,
   expect,
@@ -152,7 +154,12 @@ export const searchEmails = tool({
   input: searchInput,
   async run(input, { jmap, signal }) {
     const position = decodeCursor("pim_search_emails", input);
-    const [query, get] = await jmap.call(
+    const mailbox = input.mailbox_id;
+    if (mailbox) requireShortId(mailbox);
+    const exists: Call[] = mailbox
+      ? [["Mailbox/get", { ids: [mailbox], properties: ["role"] }]]
+      : [];
+    const [query, get, boxes] = await jmap.call(
       ["mail"],
       [
         [
@@ -172,9 +179,12 @@ export const searchEmails = tool({
             properties: summaryProperties,
           },
         ],
+        ...exists,
       ],
       signal,
     );
+    if (mailbox && !entry(expect(getList, boxes).list, mailbox))
+      throw new SafeError("NOT_FOUND");
     const page = expect(queryPage, query);
     const { list } = expect(getList, get);
     return {
@@ -252,7 +262,7 @@ export const getEmail = tool({
     max_body_bytes: z.number().int().min(1000).optional(),
   },
   async run(input, { jmap, signal }) {
-    const [result] = await jmap.call(
+    const [result, emails] = await jmap.call(
       ["mail"],
       [
         [
@@ -278,9 +288,11 @@ export const getEmail = tool({
             maxBodyValueBytes: input.max_body_bytes,
           },
         ],
+        findEmails([input.email_id]),
       ],
       signal,
     );
+    foundEmails(emails, [input.email_id]);
     const { list } = expect(getList, result);
     const value = entry(list, input.email_id);
     if (!value) throw new SafeError("NOT_FOUND");
@@ -347,6 +359,7 @@ export const getThread = tool({
     "Read a conversation by thread ID: summaries of all its emails, oldest first.",
   input: { thread_id: id },
   async run(input, { jmap, signal }) {
+    requireShortId(input.thread_id);
     const [thread, get] = await jmap.call(
       ["mail"],
       [

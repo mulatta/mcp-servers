@@ -11,6 +11,23 @@ Stalwart 0.15.5 on PostgreSQL, with every tool allowed by name:
 - a word in brackets at the start of an English and of a Korean subject, which no
   filter finds.
 
+## 2026-12-25: VM test of IDs
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes against
+Stalwart 0.15.5, with every tool allowed by name:
+
+- the ID of a thread given as an email, and an ID with the lower 32 bits of a
+  mailbox, are `NOT_FOUND` in every tool that reads or changes mail by ID, the
+  draft tools included, and as the email that a reply answers. Before the change,
+  Stalwart acted on another object in each of them, or a tool did not say that
+  the ID was wrong;
+- an email that got a new ID, because Stalwart joined two threads, is `NOT_FOUND`
+  under the old one;
+- a parent mailbox that does not exist is `INVALID_REQUEST`.
+
+Not shown: a server that lists fewer emails than a call names. A protocol test
+covers it with the fake server.
+
 ## 2026-12-25: whole emails
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. An email with
