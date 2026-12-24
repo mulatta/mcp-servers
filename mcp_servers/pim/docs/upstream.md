@@ -555,9 +555,15 @@ Shown by the VM test, except where the source of 0.15.5 is named.
     must hold. This server writes `mo` as `1mo` to `5mo` beside a numbered day.
   - A monthly `byDay` with `nthOfPeriod` -5 makes the rule invalid, and the event
     has no occurrence.
-- Not handled: the `start` of a new event at a local time that happens twice is
-  dropped, and the event is stored without one. An event without a rule that ends
-  at such a time is not found by a search (source only).
+- A `start` at a local time that comes twice, or never, because the clocks change is
+  dropped too, on creation and on a change, and the time zone goes with it. The
+  answer reports success. When only the end is such a time, the start stays, but no
+  search by date finds the event. The VM test shows both, and the tools refuse
+  both. `pim_get_event` shows no start for an event that another client stored at
+  such a time. Its calendar file keeps the start, also when its title changes over
+  JMAP. Node.js and Stalwart can hold different versions of the time zone data (source
+  only), so after a recent change of a zone the tools can take a time that Stalwart
+  drops.
 - Not handled, read in the source only. Any JMAP change of an event writes its
   calendar file anew, and calcard 0.3.2 then drops an added date (`RDATE`) whose
   local time occurs twice because daylight saving time ends. A date added as a

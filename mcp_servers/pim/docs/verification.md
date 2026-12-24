@@ -7,7 +7,9 @@ Stalwart 0.15.5. New checks:
 
 - a CalDAV `calendar-query` returns new events with their content, in the default
   calendar and in one whose name has special characters, also after a later change. It
-  returns an event of another JMAP client empty.
+  returns an event of another JMAP client empty;
+- an event that starts or ends at a local time that comes twice or never is refused,
+  and Stalwart loses such an event.
 
 Not tested: the order in which phones ask. A `calendar-multiget` was only read in the
 source.

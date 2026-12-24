@@ -456,6 +456,11 @@ pass only descriptions and error messages to the model.
   rule in the same call (`RECURRENCE_REFUSED`), unless the stored rule has a count
   and fits. An event that ends in another time zone than it starts in, such as a
   flight, takes no rule, because Stalwart would end its later dates at a wrong time.
+- **Nights when the clocks change.** An event cannot start or end at a local time
+  that comes twice or never in its `time_zone`, because Stalwart would lose it.
+  `pim_create_event` names the rule, and `pim_update_event` fails with
+  `TIME_REFUSED`. Give the time in UTC with the time zone `Etc/UTC`. For a series,
+  the error is `CLOCK_CHANGE_REFUSED`, because UTC would move its other dates.
 - **Reminders on the screen.** `reminders` lists minutes before the start, up to
   four weeks, and `0` is the start itself. A phone or a calendar app shows them.
   In `pim_update_event`, the list replaces the reminders of this kind. The others,
@@ -549,6 +554,7 @@ draft may still have the keyword. After a failed `delete_old_draft`,
 | `PARTICIPANTS_REFUSED` | The event has participants, and this server does not change such events. Nothing was changed. |
 | `OCCURRENCE_REFUSED` | The ID names one occurrence of a recurring event. Pass its `base_event_id` for the whole series. Nothing was changed. |
 | `ALL_DAY_REFUSED` | The event is all-day, or would become so, but its start is not midnight, its duration is missing or not whole days, or the call gives a `time_zone`. Nothing was changed. |
+| `TIME_REFUSED` | The event would start or end at a local time that comes twice or never because the clocks change, or it has such a start already. Give the time in UTC. Nothing was changed. |
 | `LOCATION_REFUSED` | The event has several locations, or one with more than a name, which a new one would drop. Nothing was changed. |
 | `EXCEPTIONS_REFUSED` | Single dates of the series were cancelled, changed or added, and would not move with it, or the calendar file of an all-day series could not be read. Leave `start`, `time_zone`, `all_day` and `recurrence` out. Nothing was changed. |
 | `RECURRENCE_REFUSED` | The start and the rule of the series would not fit each other, the stored rule does not move or take a new duration, or the event ends in another time zone than it starts in. In the first two cases, give `recurrence` in the same call. Nothing was changed. |

@@ -209,6 +209,21 @@ test.each<[string, Record<string, unknown>, string]>([
     },
     rule,
   ]),
+  ...(
+    [
+      ["a start that comes twice", "2030-11-03T01:30:00", "PT1H"],
+      ["a start that is skipped", "2030-03-10T02:30:00", "PT1H"],
+      ["an end that comes twice", "2030-11-03T00:30:00", "PT1H"],
+      ["an end that is skipped", "2030-03-09T02:30:00", "P1D"],
+      ["an end beyond every calendar", "2030-03-09T02:30:00", "P999999999W"],
+    ] as const
+  ).map(
+    ([title, start, duration]): [string, Record<string, unknown>, string] => [
+      "pim_create_event",
+      { ...event, title, start, duration, time_zone: "America/New_York" },
+      "Etc/UTC",
+    ],
+  ),
   ...["+09:00", "PST", "SystemV/PST8PDT", "Nowhere/Land"].flatMap(
     (time_zone): [string, Record<string, unknown>, string][] => [
       [

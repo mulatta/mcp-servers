@@ -4,7 +4,7 @@ import type { Jmap } from "../jmap/client.ts";
 import { loadEvent } from "./calendar.ts";
 import { findFiles } from "./calendar-entry.ts";
 import { createEntry, incompleteFile } from "./calendar-entry.ts";
-import { tool } from "./define.ts";
+import { type Settings, tool } from "./define.ts";
 import {
   type EventFields,
   isAllDay,
@@ -13,7 +13,7 @@ import {
   writeAsDates,
 } from "./event-properties.ts";
 import { requireShortId } from "./ids.ts";
-import { localDateTime, timeZone, zoneName } from "./local-time.ts";
+import { isStorable, localDateTime, timeZone, zoneName } from "./local-time.ts";
 import { zoneNote, zoneRule } from "./person-zone.ts";
 import {
   keepsSeries,
@@ -65,6 +65,14 @@ const repeating =
   "recurrence takes a frequency (daily, weekly, monthly or yearly), an interval (every 2 weeks: weekly and 2), and count or until (the last date, YYYY-MM-DD). by_day names weekdays for weekly (mo, we), and numbered ones for monthly too (2tu is the second Tuesday, -1fr the last Friday). by_month_day names days for monthly (15, -1 is the last day). start must be on a day that they name. A month without the day is skipped. A series is refused when one of its dates would start or end at a local time that a clock change skips or repeats (CLOCK_CHANGE_REFUSED). A series is stored with a count, also when until is given. Without count and until it gets every date that the mail server can show: at most 3000, which is 8 years of daily or 57 years of weekly dates, and none after 130 years. The result holds the count as dates, and last_date: tell the person when a series ends that they wanted without an end. unconfirmed_dates: true means that the series is stored, but that a search did not find its last date: look with pim_search_events before you say that it is there.";
 const reminding =
   "reminders lists minutes before the start (0 to 40320), shown on the person's devices and never sent by email.";
+const clocksRule =
+  "The clocks of time_zone change so that start, or start plus duration, comes twice or never, and the mail server would lose the event. Give the start in UTC, with time_zone Etc/UTC";
+
+/** The time zone of a new event. An all-day event has none. */
+const zoneOf = (
+  input: { all_day: boolean; time_zone?: string | undefined },
+  { timeZone }: Settings,
+) => (input.all_day ? null : (input.time_zone ?? timeZone));
 
 export const createEvent = tool({
   name: "pim_create_event",
@@ -84,16 +92,17 @@ export const createEvent = tool({
     reminders: reminders.optional(),
   },
   check(input, settings) {
-    if (!input.all_day && !(input.time_zone ?? settings.timeZone))
-      return zoneRule;
+    const zone = zoneOf(input, settings);
+    if (!input.all_day && !zone) return zoneRule;
     if (input.all_day && !wholeDays(input)) return wholeDaysRule;
     if (input.all_day && input.time_zone) return noZoneRule;
+    if (!input.recurrence && !isStorable(input.start, input.duration, zone))
+      return clocksRule;
     return input.recurrence && ruleProblem(input.recurrence);
   },
   async run(input, context) {
     requireShortId(input.calendar_id);
-    const { settings } = context;
-    const zone = input.all_day ? null : (input.time_zone ?? settings.timeZone);
+    const zone = zoneOf(input, context.settings);
     const starts =
       input.recurrence && plannedStarts(input.recurrence, { ...input, zone });
     return createEntry(
@@ -178,7 +187,7 @@ const isOnlyName = (place: Record<string, unknown>) =>
 export const updateEvent = tool({
   name: "pim_update_event",
   effect: "change",
-  description: `Change fields of a calendar event; only the given fields change, and null clears description or location. calendar_id moves it to another calendar. An all-day event, stored or made with all_day, needs a start at T00:00:00, a duration of whole days and no time_zone (ALL_DAY_REFUSED). location is refused when the event has several, or one with more than a name (LOCATION_REFUSED). start, time_zone, all_day and recurrence are refused for a series in which single dates were cancelled, changed or added (EXCEPTIONS_REFUSED), because those dates would not move with it. ${repeating} recurrence replaces the whole rule, and the result holds the old one as replaced_recurrence_rule; null keeps only the first date. A new start, time_zone or all_day needs a recurrence in the same call (RECURRENCE_REFUSED), unless the stored rule has a count and fits. ${reminding} The list replaces the reminders of this kind, and [] removes them. Reminders of other kinds stay, and the result names them in other_reminders. A date that was changed alone keeps its own reminders. An event with a reminder by email keeps its times, recurrence and reminders (EMAIL_REMINDER_REFUSED), because the mail server would send that mail at the new time. ${limits}`,
+  description: `Change fields of a calendar event; only the given fields change, and null clears description or location. calendar_id moves it to another calendar. An all-day event, stored or made with all_day, needs a start at T00:00:00, a duration of whole days and no time_zone (ALL_DAY_REFUSED). location is refused when the event has several, or one with more than a name (LOCATION_REFUSED). start, time_zone, all_day and recurrence are refused for a series in which single dates were cancelled, changed or added (EXCEPTIONS_REFUSED), because those dates would not move with it. ${repeating} recurrence replaces the whole rule, and the result holds the old one as replaced_recurrence_rule; null keeps only the first date. A new start, time_zone or all_day needs a recurrence in the same call (RECURRENCE_REFUSED), unless the stored rule has a count and fits. A start or an end at a local time that the clocks skip or repeat is refused (TIME_REFUSED). ${reminding} The list replaces the reminders of this kind, and [] removes them. Reminders of other kinds stay, and the result names them in other_reminders. A date that was changed alone keeps its own reminders. An event with a reminder by email keeps its times, recurrence and reminders (EMAIL_REMINDER_REFUSED), because the mail server would send that mail at the new time. ${limits}`,
   input: {
     event_id: id,
     calendar_id: id.optional(),
@@ -239,8 +248,9 @@ export const updateEvent = tool({
     )
       throw new SafeError("ALL_DAY_REFUSED");
     const rule = stored.recurrenceRule;
+    const start = input.start ?? stored.start;
     const times = {
-      start: input.start ?? stored.start ?? "",
+      start: start ?? "",
       duration: input.duration ?? stored.duration ?? "PT0S",
       zone: allDay
         ? null
@@ -248,6 +258,12 @@ export const updateEvent = tool({
           ? stored.timeZone
           : input.time_zone,
     };
+    const once = input.recurrence === null || (!input.recurrence && !rule);
+    if (
+      (moves || given(input.duration) || input.recurrence) &&
+      (!start || (once && !isStorable(start, times.duration, times.zone)))
+    )
+      throw new SafeError("TIME_REFUSED");
     if (
       input.recurrence &&
       times.zone &&

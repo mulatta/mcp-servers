@@ -436,6 +436,11 @@ deletes the old one, and three rules follow.
   as many dates as fit, at most 3000 and none later than 130 years after the
   start, and the result names the last one. A count or an end beyond that is
   refused.
+- **An event happens at a time that exists once.** When the clocks of a time zone
+  change, some local times come twice and others never. Stalwart 0.15 stores an
+  event without its start when the start is such a time. When the end is one, no
+  search by date finds the event. The tools refuse both. The error asks for the
+  time in UTC.
 - **The start and the rule fit each other.** The start is on a day that the rule
   names and not after its end. Stalwart otherwise leaves out the start without
   an error. A stored rule moves with a new start only when it has a count and the

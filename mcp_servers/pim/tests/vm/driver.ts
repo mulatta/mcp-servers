@@ -3055,6 +3055,59 @@ await step("new events in a calendar query", async () => {
   }
 });
 
+await step("events on a night when the clocks change", async () => {
+  const calendar_id = (await call("pim_list_calendars")).items[0].calendar_id;
+  const event = {
+    calendar_id,
+    title: `${marker} night`,
+    duration: "PT1H",
+    time_zone: "America/New_York",
+  };
+  const found = async () =>
+    (
+      await call("pim_search_events", {
+        after: "2030-01-01T00:00:00Z",
+        before: "2030-12-30T00:00:00Z",
+        time_zone: "Etc/UTC",
+        limit: 100,
+      })
+    ).items.filter((one: Result) => one.title === event.title).length;
+  const { event_id } = await call("pim_create_event", {
+    ...event,
+    start: "2030-11-02T01:30:00",
+  });
+  check((await found()) === 1, "the night before");
+  for (const [start, keepsStart] of [
+    ["2030-11-03T01:30:00", false],
+    ["2030-03-10T02:30:00", false],
+    ["2030-11-03T00:30:00", true],
+    ["2030-03-10T01:30:00", true],
+  ] as const) {
+    await refused("TIME_REFUSED", "pim_update_event", { event_id, start });
+    await rejected("Etc/UTC", "pim_create_event", { ...event, start });
+    check((await found()) === 1, "nothing was changed");
+    await jmap("CalendarEvent/set", { update: { [event_id]: { start } } });
+    check(
+      (await found()) === 0 &&
+        (await call("pim_get_event", { event_id })).start ===
+          (keepsStart ? start : null),
+      `Stalwart 0.15 loses an event at ${start}`,
+    );
+    await jmap("CalendarEvent/set", {
+      update: {
+        [event_id]: { start: "2030-11-02T01:30:00", timeZone: event.time_zone },
+      },
+    });
+  }
+  await call("pim_update_event", {
+    event_id,
+    start: "2030-11-03T05:30:00",
+    time_zone: "Etc/UTC",
+  });
+  check((await found()) === 1, "the same night in UTC");
+  await call("pim_delete_event", { event_id });
+});
+
 await step("what overlaps a range", async () => {
   const calendar_id = (await call("pim_list_calendars")).items[0].calendar_id;
   const title = `${marker} leave`;
