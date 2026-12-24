@@ -66,6 +66,9 @@ test.each<[string, Record<string, unknown>, string]>([
     { event_id: "ev1", all_day: true, time_zone: "Asia/Seoul" },
     "Leave time_zone out",
   ],
+  ["pim_create_calendar", { name: "가".repeat(86) }, "shorter than 256 bytes"],
+  ["pim_create_calendar", { name: "x", color: "red" }, "#RRGGBB"],
+  ["pim_update_calendar", { calendar_id: "c1" }, "Give at least one field"],
   ["pim_create_contact", { address_book_id: "b1" }, "Give name, given_name, "],
   ["pim_update_contact", { contact_id: "k1" }, "Give at least one field"],
   [
@@ -98,6 +101,7 @@ test.each<[string, Record<string, unknown>, string]>([
     { contact_id: "k1", from_address_book_id: "b1", to_address_book_id: "b1" },
     "must differ",
   ],
+  ["pim_update_address_book", { address_book_id: "b1", name: "" }, "name"],
   ["pim_search_emails", { has_attachment: true }, "has_attachment"],
 ])("%s with %j says what is wrong", async (name, args, rule) => {
   const result = await env.client.callTool({ name, arguments: args });

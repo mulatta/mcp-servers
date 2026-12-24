@@ -95,10 +95,9 @@ the blob, no client lists it, and it expires after
 | --- | --- | --- |
 | Mail | Search, one email, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, reporting spam and taking a report back, trash, permanent deletion, drafts, sending |
 | Mail, **not built yet** | Attachment contents | HTML bodies, attachments, reply to all, forwarding |
-| Calendar | Calendars, events in a time range, one event | Create, change and delete events without participants |
-| Calendar, **not built yet** | Reminders | Recurring events, reminders, creating and renaming a calendar |
-| Contacts | Address books, search, one card, the members of a group | Create, change, move and delete a card, create a group, add and remove members |
-| Contacts, **not built yet** | | Creating and renaming an address book |
+| Calendar | Calendars, events in a time range, one event | Create, change and delete events without participants, create, rename and colour a calendar |
+| Calendar, **not built yet** | Reminders | Recurring events, reminders |
+| Contacts | Address books, search, one card, the members of a group | Create, change, move and delete a card, create a group, add and remove members, create and rename an address book |
 | Tasks, **not built yet** | List by due date and progress, one task | Create, change, complete and delete a task |
 | Filters | Sieve scripts, checking a script, the vacation reply | Save, activate and delete scripts, set the vacation reply |
 
@@ -257,6 +256,17 @@ Stalwart has no JMAP interface for tasks. A task is a calendar entry of type
   **Not built yet.**
 - Stalwart cannot filter or sort by type, due date or progress, so the server
   does both after it reads the entries. **Not built yet.**
+
+### Calendars and address books
+
+- **Only the account's own.** Every request names the account. A calendar or
+  address book that another person shares is not there, so it is neither listed
+  nor changed.
+- **A rename changes the name alone.** The ID, the CalDAV or CardDAV address and
+  the entries stay, so a phone keeps its copy.
+- **A calendar has two colours.** Stalwart keeps the colour from JMAP apart from
+  the one that a phone sets over CalDAV. The tools read and write the first, and
+  their descriptions say so.
 
 ### Contacts
 

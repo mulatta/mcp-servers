@@ -9,6 +9,7 @@ import {
   expect,
   getList,
   id,
+  shorterThan,
   stateList,
   utcDate,
 } from "./schema.ts";
@@ -380,14 +381,6 @@ function enabledBodies({
   if (htmlBody?.trim()) return { textBody: null, htmlBody };
   throw new SafeError("VACATION_TEXT_REQUIRED");
 }
-
-const shorterThan = (bytes: number) =>
-  z
-    .string()
-    .max(bytes - 1)
-    .refine((value) => Buffer.byteLength(value) < bytes, {
-      error: `must be shorter than ${bytes} bytes in UTF-8`,
-    });
 
 export const setVacation = tool({
   name: "pim_set_vacation",

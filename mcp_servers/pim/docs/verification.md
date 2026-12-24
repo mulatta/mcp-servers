@@ -1,5 +1,21 @@
 # Verification record
 
+## 2026-12-25: VM test of calendars and address books
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes against
+Stalwart 0.15.5, with every tool allowed by name:
+
+- an event in a new calendar and a contact in a new address book are still there
+  after a rename, for the tools and over CalDAV and CardDAV, which show the new
+  names at the same addresses;
+- the colour that a tool sets and the one that a phone sets over CalDAV do not
+  change each other;
+- a calendar and an address book that the second account shares, with the right
+  to change them, are neither listed nor changed.
+
+Not shown: how a phone or Bulwark displays a new calendar, its new name or its
+colour.
+
 ## 2026-12-25: VM test of contacts
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes against
