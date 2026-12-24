@@ -25,6 +25,12 @@ next call after the person deletes that password is `AUTH_REQUIRED` while the
 account's other application password still works, and the Unix password no
 longer signs in to mail.
 
+## 2026-12-24: VM test with Kanidm 1.12
+
+The same check passes on x86_64-linux with Kanidm 1.12.4 and nixpkgs' own
+`stalwart_0_15` and web admin bundle, without the packaging workarounds the
+test carried before.
+
 ## 2026-11-12: live read check
 
 With the owner's approval, the owner's account on the production server was

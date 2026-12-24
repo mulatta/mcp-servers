@@ -69,12 +69,3 @@ Each was found by the VM test or the live read check and is covered by a protoco
   and the event has participants. This server always sends `false` and refuses
   events with participants regardless, since other clients (CalDAV) may still
   schedule.
-
-## Packaging used by the VM test
-
-| Issue | Upstream status (2026-11-11) | What the test does |
-| --- | --- | --- |
-| The web admin bundle's build tool (`trunk`) fails on the pinned nixpkgs | NixOS/nixpkgs#584299 merged to master, not yet in nixos-unstable | Points `webadmin.resource` at a missing file |
-
-Revisit these rows when the flake's nixpkgs moves; drop each workaround once
-its fix is in the pinned revision.

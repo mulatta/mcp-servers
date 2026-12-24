@@ -57,8 +57,7 @@ in, and the flakelet artifact with every write group. It:
 Kanidm requires a second factor for people by default; the test lowers the
 policy to a password so that it can sign people in without a terminal.
 
-It takes about a minute once Stalwart is built. [UPSTREAM.md](UPSTREAM.md) lists
-the packaging workarounds it carries.
+It takes about a minute once Stalwart is built.
 
 ## Live checks
 

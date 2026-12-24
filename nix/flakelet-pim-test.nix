@@ -162,10 +162,6 @@ in
         };
         # Every recipient is the local account; nothing leaves the VM.
         queue.strategy.route = "'local'";
-        # The test needs no web UI; the webadmin bundle's build tool (trunk)
-        # fails on the pinned nixpkgs until NixOS/nixpkgs#584299 reaches
-        # nixos-unstable.
-        webadmin.resource = pkgs.lib.mkForce "file:///var/empty/webadmin.zip";
       };
     };
 
