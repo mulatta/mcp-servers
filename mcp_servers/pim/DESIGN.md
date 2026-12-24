@@ -79,11 +79,15 @@ personal one.
 
 One case escapes both refusals. Another client can activate a script between the
 check and the write, and `ifInState` does not help, because activating a script
-leaves the state as it was.
+leaves the state as it was. For the same reason, changing only the subject of a
+reply that is on turns it on again when another client activated a filter in that
+moment. The result names the filter that stopped, unless the active script
+changed during the write itself.
 
 Checking a Sieve script has the effect `read`. Stalwart checks only source that
 was uploaded, so the tool uploads it as a temporary blob. No script refers to
-the blob, no client lists it, and it expires after an hour.
+the blob, no client lists it, and it expires after
+`jmap.protocol.upload.ttl`, an hour by default.
 
 ## Scope
 
@@ -177,7 +181,7 @@ deletes the old one, and three rules follow.
 - The new draft keeps what the caller does not change: the sender, the cc and
   bcc, the thread headers, the mailboxes, the tags and every other keyword.
 - A draft that holds something the tool cannot carry over is refused and stays
-  as it is. That is an attachment, an HTML part, or a header that is not known to
+  as it is. That is anything besides a single part of plain text, or a header that is not known to
   be safe to lose. Safe are the headers that the tool or every client writes,
   `User-Agent`, and `X-Bulwark-Signature`. The last one says whether the old text
   ends with the signature, which the new text makes obsolete. Without it, Bulwark
@@ -194,8 +198,8 @@ deletes the old one, and three rules follow.
 - **Any ID from a search works.** Stalwart gives every search result an ID of
   its own, even for an event that does not recur. The server finds the stored
   event behind an ID. A write to one occurrence of a recurring event is refused,
-  and the error points at `base_event_id`, which names the series in every
-  result.
+  and the error points at `base_event_id`, which names the series in search
+  results.
 - **A read shows the rule and the people.** Recurrence rules come from the
   stored event, because Stalwart leaves them out of an occurrence. Participants
   carry their address, and the organizer is named.

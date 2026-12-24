@@ -25,7 +25,7 @@ attachment filter, of a draft with the headers `User-Agent` and
 `X-Bulwark-Signature`, of a tag with a slash and of a stored all-day event ran
 with the last changes. The
 answers of the fake server in the protocol tests were compared with answers
-recorded in the VM. `npm test`: 198 tests in 12 files pass, also inside the Nix
+recorded in the VM. `npm test`: 211 tests in 12 files pass, also inside the Nix
 package build.
 
 Not shown by the VM test: a change by another client in the moment between a

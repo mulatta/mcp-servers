@@ -12,7 +12,7 @@ import type { Tool } from "./tools/define.ts";
 export const instructions = [
   "This server reads, and when enabled changes, one Stalwart mail account: mail, calendars and contacts.",
   "Use IDs from read results; IDs are opaque.",
-  "Writes are sent once and never retried. WRITE_OUTCOME_UNKNOWN means the change may have happened: read the target before trying again, because repeating a create or send can duplicate it.",
+  "A write that may have run is never repeated. WRITE_OUTCOME_UNKNOWN means the change may have happened: read the target before trying again, because repeating a create or send can duplicate it.",
   "Tags are Bulwark webmail labels, shown by their ID only.",
 ].join(" ");
 
