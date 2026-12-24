@@ -154,9 +154,14 @@ async function jmap(
     method: "POST",
     headers,
     body: JSON.stringify({
-      using: ["core", "blob", "mail", "calendars", "contacts"].map(
-        (name) => `urn:ietf:params:jmap:${name}`,
-      ),
+      using: [
+        "core",
+        "blob",
+        "mail",
+        "submission",
+        "calendars",
+        "contacts",
+      ].map((name) => `urn:ietf:params:jmap:${name}`),
       methodCalls: [[method, { accountId, ...args }, "c0"]],
     }),
   });
@@ -369,6 +374,74 @@ await step("reply and send a draft", async () => {
   check(copy.email_id === draftId && !copy.flags.draft, "draft filed in Sent");
 });
 
+await step("a draft is sent once", async () => {
+  const create = async (name: string): Promise<string> =>
+    (
+      await call("pim_create_draft", {
+        to: [{ email: friend }],
+        subject: `${marker} ${name}`,
+        text_body: "Only once.",
+      })
+    ).email_id;
+  const submissions = async (email_id: string) =>
+    (await jmap("EmailSubmission/query", { filter: { emailIds: [email_id] } }))
+      .ids.length;
+
+  for (const round of [1, 2, 3, 4, 5]) {
+    const email_id = await create(`once ${round}`);
+    const outcomes = await Promise.all(
+      Array.from({ length: 16 }, () =>
+        call("pim_send_draft", { email_id }).then(
+          () => "sent",
+          (error: Error) => error.message,
+        ),
+      ),
+    );
+    const known = ["sent", "SEND_UNFINISHED", "NOT_A_DRAFT", "STATE_CHANGED"];
+    check(
+      (await submissions(email_id)) === 1 &&
+        outcomes.filter((outcome) => outcome === "sent").length === 1 &&
+        outcomes.every((outcome) => known.includes(outcome)),
+      `one of 16 calls sends: ${await submissions(email_id)} submissions, ${outcomes.sort().join()}`,
+    );
+    const { flags, mailbox_ids } = await call("pim_get_email", { email_id });
+    check(
+      mailbox_ids.join() === roles.sent &&
+        !flags.draft &&
+        !flags.send_unfinished,
+      "the sent draft is in Sent without the mark",
+    );
+  }
+
+  const email_id = await create("replaced");
+  const mark = () =>
+    jmap("Email/set", {
+      update: { [email_id]: { "keywords/$pim-sending": true } },
+    });
+  const first = await mark();
+  const second = await mark();
+  check(
+    first.newState !== first.oldState &&
+      email_id in second.updated &&
+      second.newState === second.oldState,
+    "Stalwart confirms a mark that was there, but keeps the state",
+  );
+  await refused("SEND_UNFINISHED", "pim_send_draft", { email_id });
+  check((await submissions(email_id)) === 0, "nothing was submitted");
+  const left = await call("pim_get_email", { email_id });
+  check(
+    left.flags.send_unfinished && left.flags.draft && !left.keywords.length,
+    "the draft shows the unfinished send",
+  );
+  const fresh = await call("pim_update_draft", {
+    email_id,
+    to: [{ email: friend }],
+    subject: `${marker} replaced`,
+    text_body: "Checked with the owner.",
+  });
+  await call("pim_send_draft", { email_id: fresh.email_id });
+});
+
 await step("drafts of other clients", async () => {
   const original = await call("pim_get_email", { email_id: mailId });
   const subject = `Re: ${marker} hello`;
@@ -560,8 +633,10 @@ await step("refused recipients", async () => {
   const inDrafts = async (email_id: string) => {
     const email = await call("pim_get_email", { email_id });
     check(
-      email.mailbox_ids.join() === roles.drafts && email.flags.draft,
-      "a refused email is a draft in Drafts only",
+      email.mailbox_ids.join() === roles.drafts &&
+        email.flags.draft &&
+        !email.flags.send_unfinished,
+      "a refused email is a draft in Drafts only, ready to be sent",
     );
   };
   const mail = { subject: `${marker} refused`, text_body: "Hello?" };

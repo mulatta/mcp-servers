@@ -290,6 +290,18 @@ Shown by the VM test, except where the source of 0.15.5 is named.
 - `Email/set` compares `ifInState` once, before it reads the emails to delete
   (`crates/jmap/src/email/set.rs`), so a change after that moment goes
   unnoticed.
+- `Email/set` confirms an update that changes nothing in `updated`, and
+  `newState` then equals `oldState`. A call that adds a keyword can therefore pass
+  the check of the state, find the keyword of a faster call and still read as
+  successful. `pim_send_draft` counts its mark only when the state changed, and
+  reads the draft back in the same request.
+- `Email/get` shows at most 99 different keywords of an account that are not
+  system flags (`crates/email/src/cache/email.rs`, source only). Above that,
+  `send_unfinished` can be missing from a draft that has the mark. Sending it is
+  still refused.
+- Two writes that change one email at the same moment do not both apply. The later
+  one is refused with `forbidden`
+  (`crates/jmap/src/email/set.rs`, source only).
 - `Email/set` with an old `ifInState` fails with `stateMismatch` and changes
   nothing. The state covers all emails of the account, so new mail changes it.
   The `newState` of the answer that stored a draft fits the next `Email/set`.

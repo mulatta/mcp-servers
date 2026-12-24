@@ -1,5 +1,19 @@
 # Verification record
 
+## 2026-12-25: a draft is sent once
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. Five
+drafts were each sent by 16 calls of `pim_send_draft` at the same moment. For each
+draft one call succeeded, Stalwart held one submission, and the second account
+received one email. The other calls were refused with `SEND_UNFINISHED` or
+`NOT_A_DRAFT`. Before the change, the same step made 10
+submissions of one draft, and the second account received it 10 times.
+
+The calls went to one server process. The process shares no lock between calls, so
+Stalwart alone decides which one sends, but two processes were not run. An unknown
+outcome, a refused removal of the mark and a change between the check of the state
+and the write are covered by the protocol tests with the fake server only.
+
 ## 2026-12-25: VM test of calendars and address books
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes against
