@@ -105,6 +105,12 @@ in
         # The session's API URL must share the origin the server is configured with.
         http.url = "'http://127.0.0.1:8080'";
         email.auto-expunge = "1s";
+        # Stalwart trains its filter only with 100 samples of each kind by default.
+        spam-filter.classifier.samples = {
+          min-ham = 1;
+          min-spam = 1;
+        };
+        tracing.level."spam.train-sample-added" = "info";
         # Stalwart 0.15.5 asks the directory again only while a cached sign-in is younger than this.
         oauth.expiry.token = "5s";
         store.postgresql = {
@@ -200,6 +206,7 @@ in
   testScript = ''
     import json
     import re
+    from datetime import date
 
     machine.wait_for_unit("multi-user.target")
     machine.wait_for_unit("kanidm.service")
@@ -430,6 +437,121 @@ in
             machine.sleep(1)
         assert made["inbox"]["id"] in ids, ids
         assert made["trash"]["id"] not in ids and made["junk"]["id"] not in ids, ids
+
+    with subtest("reports teach the spam filter"):
+        def mail(method, arguments):
+            return jmap("${username}", phone_secret, [method, arguments])[0][1]
+
+        def tool(name, /, **arguments):
+            answer = json.loads(call(name, json.dumps(arguments)))["result"]
+            assert not answer.get("isError"), answer
+            return answer["structuredContent"]
+
+        def stalwart_log(pattern):
+            return re.findall(pattern, machine.succeed("journalctl -u stalwart.service -o cat"))
+
+        def lessons():
+            return stalwart_log(r'spam\.train-sample-added.*details = "(ham|spam)"')
+
+        def train():
+            """Trains the filter and returns how many samples it used, and how many of them are new spam."""
+            finished = r"spam\.train-completed.* total = (\d+)(?:, details = \[\d+, (\d+)\])?"
+            before = len(stalwart_log(finished))
+            machine.succeed("curl -sf -u admin:${adminPassword} http://127.0.0.1:8080/api/spam-filter/train/start")
+            for _ in range(30):
+                trained = stalwart_log(finished)
+                if len(trained) > before:
+                    return trained[-1]
+                machine.sleep(1)
+            raise Exception("the filter was not trained")
+
+        boxes = {box["role"]: box["id"] for box in mail("Mailbox/get", {"ids": None})["list"] if box["role"]}
+        roles = {box_id: role for role, box_id in boxes.items()}
+        folder = tool("pim_create_mailbox", name="lessons")["mailbox_id"]
+        roles[folder] = "folder"
+        made = mail("Email/set", {"create": {
+            name: {
+                "mailboxIds": {folder: True},
+                "from": [{"email": "someone@example.org"}],
+                "subject": name,
+                "textBody": [{"partId": "body", "type": "text/plain"}],
+                "bodyValues": {"body": {"value": name}},
+            }
+            for name in ["pills", "picnic", "untaught"]
+        }})["created"]
+        spam, wanted, untaught = (made[name]["id"] for name in ["pills", "picnic", "untaught"])
+
+        taught = lessons()
+
+        # Stalwart takes the ID of a thread for the first email in it.
+        [email] = mail("Email/get", {"ids": [wanted], "properties": ["threadId"]})["list"]
+        for name in ["pim_report_spam", "pim_report_not_spam"]:
+            answer = call(name, json.dumps({"email_ids": [email["threadId"]]}))
+            assert "NOT_FOUND" in answer, (name, answer)
+
+        def expect(action, email_id, lesson, places, marks):
+            """Checks where the email is and its marks now, and notes what the filter should have learned."""
+            action()
+            [email] = mail("Email/get", {"ids": [email_id], "properties": ["mailboxIds", "keywords"]})["list"]
+            found = {roles[box_id] for box_id in email["mailboxIds"]}, set(email["keywords"])
+            assert found == (places, marks), (found, places, marks)
+            taught.extend(lesson)
+
+        def report(name, email_id):
+            return lambda: tool(name, email_ids=[email_id])
+
+        def file(name, email_id, role):
+            return lambda: tool(name, email_ids=[email_id], mailbox_id=boxes[role])
+
+        expect(report("pim_report_not_spam", wanted), wanted, ["ham"], {"inbox", "folder"}, {"$notjunk"})
+        expect(report("pim_report_not_spam", wanted), wanted, [], {"inbox", "folder"}, {"$notjunk"})
+        expect(report("pim_report_spam", wanted), wanted, ["spam"], {"junk"}, {"$junk"})
+        expect(lambda: mail("Email/set", {"update": {wanted: {f"mailboxIds/{folder}": True}}}),
+               wanted, [], {"junk", "folder"}, {"$junk"})
+        expect(file("pim_remove_emails_from_mailbox", wanted, "junk"), wanted, ["ham"], {"folder"}, {"$junk"})
+        expect(report("pim_report_not_spam", wanted), wanted, ["ham"], {"inbox", "folder"}, {"$notjunk"})
+
+        expect(report("pim_report_spam", spam), spam, ["spam"], {"junk"}, {"$junk"})
+        expect(report("pim_report_spam", spam), spam, [], {"junk"}, {"$junk"})
+        expect(report("pim_trash_emails", spam), spam, [], {"trash"}, {"$junk"})
+        expect(report("pim_report_not_spam", spam), spam, ["ham"], {"inbox"}, {"$notjunk"})
+        expect(file("pim_move_emails", spam, "junk"), spam, ["spam"], {"junk"}, {"$notjunk"})
+        expect(file("pim_move_emails", spam, "sent"), spam, ["ham"], {"sent"}, {"$notjunk"})
+        expect(report("pim_report_spam", spam), spam, ["spam"], {"junk"}, {"$junk"})
+        for _ in range(30):
+            if len(lessons()) >= len(taught):
+                break
+            machine.sleep(1)
+        assert lessons() == taught, (lessons(), taught)
+
+        # Of the lessons that an email gave on one day, only the last one counts.
+        assert train()[1] == "1"
+
+        # Stalwart 0.15.5 skips samples of a day on which it has trained already; see docs/upstream.md.
+        tool("pim_report_not_spam", email_ids=[spam])
+        assert train() == ("0", "")
+
+        tool("pim_trash_emails", email_ids=[spam, wanted, untaught])
+        tool("pim_destroy_emails", email_ids=[spam, wanted, untaught])
+        tool("pim_delete_mailbox", mailbox_id=folder)
+
+    with subtest("Stalwart keeps deleted mail that taught the spam filter"):
+        def stored(word):
+            return machine.succeed(
+                "sudo -u postgres psql -d stalwart-mail -tAc "
+                f"\"SELECT count(*) FROM t WHERE position(convert_to('{word}', 'UTF8') in v) > 0\""
+            ).strip()
+
+        assert stored("untaught") == "1"
+        machine.succeed("curl -sf -u admin:${adminPassword} http://127.0.0.1:8080/api/store/purge/blob")
+        for _ in range(30):
+            if stored("untaught") == "0":
+                break
+            machine.sleep(1)
+        kept = {word: stored(word) for word in ["untaught", "pills", "picnic"]}
+        assert kept == {"untaught": "0", "pills": "1", "picnic": "1"}, kept
+        [(taught_on, until)] = stalwart_log(r"(\S+)T\S+ INFO .*spam\.train-sample-added.*expires = (\S+)T")[-1:]
+        assert (date.fromisoformat(until) - date.fromisoformat(taught_on)).days == 180, (taught_on, until)
 
     with subtest("nothing secret reaches the journal"):
         journal = machine.succeed("journalctl -u pim-mcp.service -o cat")

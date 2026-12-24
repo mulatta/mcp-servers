@@ -96,7 +96,7 @@ export function foundRoles(roles: string[], answers: Args[]) {
 /** Like `readTargets`, with the ID of the mailbox that has each of the roles. */
 async function readRoles(
   ids: string[],
-  roles: ("trash" | "junk")[],
+  roles: ("inbox" | "trash" | "junk")[],
   context: ToolContext,
   calls: Call[] = [],
 ) {
@@ -123,7 +123,7 @@ async function readFiling(
 }
 
 async function patchEmails(
-  name: "moved" | "updated" | "trashed",
+  name: "moved" | "updated" | "reported" | "trashed",
   { found, failed }: Targets,
   patch: Record<string, unknown>,
   { jmap, signal, attempt }: ToolContext,
@@ -142,7 +142,7 @@ export const moveEmails = tool({
   name: "pim_move_emails",
   effect: "change",
   description:
-    "Move up to 100 emails into one mailbox, taking them out of every other mailbox. The server deletes mail in Trash or Junk for good after a while, 30 days by default. To file an email in an extra mailbox while keeping it where it is, use pim_add_emails_to_mailbox.",
+    "Move up to 100 emails into one mailbox, taking them out of every other mailbox. The server deletes mail in Trash or Junk for good after a while, 30 days by default. Moving an email into Junk teaches the spam filter that it is spam, and moving it out of Junk to anywhere but Trash teaches that it is not. Use pim_report_spam and pim_report_not_spam for that, because this tool leaves the spam mark that other mail clients read as it is. The server keeps a copy of an email that taught the filter for 180 days by default, even when the email is deleted for good before that. To file an email in an extra mailbox while keeping it where it is, use pim_add_emails_to_mailbox.",
   input: { email_ids: emailIds, mailbox_id: id },
   idempotent: true,
   async run(input, context) {
@@ -180,7 +180,7 @@ export const removeEmailsFromMailbox = tool({
   name: "pim_remove_emails_from_mailbox",
   effect: "change",
   description:
-    "Take up to 100 emails out of one mailbox while they stay in their others. The server refuses for an email that would be left in no mailbox; use pim_move_emails or pim_trash_emails for that.",
+    "Take up to 100 emails out of one mailbox while they stay in their others. The server refuses for an email that would be left in no mailbox; use pim_move_emails or pim_trash_emails for that. Taking an email out of Junk teaches the spam filter that it is not spam, unless the email is in Trash too. To train the filter, the server keeps a copy of the email for 180 days by default, even when the email is deleted for good before that.",
   input: { email_ids: emailIds, mailbox_id: id },
   idempotent: true,
   async run(input, context) {
@@ -285,11 +285,66 @@ export const deleteMailbox = tool({
   },
 });
 
+export const reportSpam = tool({
+  name: "pim_report_spam",
+  effect: "change",
+  description:
+    "Report up to 100 emails as spam: move them to Junk, out of every other mailbox, mark them as spam for other mail clients, and teach the server's spam filter. The filter learns in its next training, not at once, and it can miss a report that follows a training on the same day. To train the filter, the server keeps a copy of the email for 180 days by default, even when the email is deleted for good before that. An email that is already in Junk and marked, such as one that the filter put there, teaches nothing new. The server deletes mail in Junk for good after a while, 30 days by default. To take a report back, use pim_report_not_spam.",
+  input: { email_ids: emailIds },
+  idempotent: true,
+  async run(input, context) {
+    const { emails, byRole } = await readRoles(
+      input.email_ids,
+      ["junk"],
+      context,
+    );
+    const junk = requireRole(byRole, "junk");
+    return patchEmails(
+      "reported",
+      emails,
+      {
+        mailboxIds: { [junk]: true },
+        "keywords/$junk": true,
+        "keywords/$notjunk": null,
+      },
+      context,
+    );
+  },
+});
+
+export const reportNotSpam = tool({
+  name: "pim_report_not_spam",
+  effect: "change",
+  description:
+    "Report up to 100 emails as not spam, or take back pim_report_spam: move them out of Junk and Trash into the Inbox, mark them as not spam for other mail clients, and teach the server's spam filter. The filter learns in its next training, not at once, and it can miss a report that follows a training on the same day. To train the filter, the server keeps a copy of the email for 180 days by default, even when the email is deleted for good before that. The server does not remember where an email was before a report, so it goes to the Inbox. It also stays in the mailboxes besides Junk and Trash that it is in now.",
+  input: { email_ids: emailIds },
+  idempotent: true,
+  async run(input, context) {
+    const { emails, byRole } = await readRoles(
+      input.email_ids,
+      ["inbox", "trash", "junk"],
+      context,
+    );
+    return patchEmails(
+      "reported",
+      emails,
+      {
+        [`mailboxIds/${requireRole(byRole, "junk")}`]: null,
+        [`mailboxIds/${requireRole(byRole, "trash")}`]: null,
+        [`mailboxIds/${requireRole(byRole, "inbox")}`]: true,
+        "keywords/$junk": null,
+        "keywords/$notjunk": true,
+      },
+      context,
+    );
+  },
+});
+
 export const trashEmails = tool({
   name: "pim_trash_emails",
   effect: "change",
   description:
-    "Move up to 100 emails to the Trash mailbox, out of all others. They can be moved back until the server deletes them for good, after 30 days by default.",
+    "Move up to 100 emails to the Trash mailbox, out of all others. They can be moved back until the server deletes them for good, after 30 days by default. This teaches the spam filter nothing, also for an email that was in Junk. Use pim_report_spam for spam.",
   input: { email_ids: emailIds },
   idempotent: true,
   async run(input, context) {
@@ -316,7 +371,7 @@ export const destroyEmails = tool({
   name: "pim_destroy_emails",
   effect: "destroy",
   description:
-    "Permanently delete up to 100 emails. Only emails that are solely in Trash or Junk are accepted; any other email refuses the whole request with NOT_IN_TRASH before anything is deleted. Cannot be undone.",
+    "Permanently delete up to 100 emails. Only emails that are solely in Trash or Junk are accepted; any other email refuses the whole request with NOT_IN_TRASH before anything is deleted. Cannot be undone. The server still keeps a copy of an email that taught the spam filter, for 180 days after the last lesson by default.",
   input: { email_ids: emailIds },
   idempotent: true,
   run: (input, context) =>

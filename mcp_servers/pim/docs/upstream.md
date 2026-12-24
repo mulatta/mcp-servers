@@ -195,6 +195,40 @@ Shown by the VM test for PostgreSQL, except where the source of 0.15.5 is named.
   whole email, wherever else it is (`crates/email/src/message/delete.rs`). The VM
   test shortens the wait and starts the purge to show this.
 
+## Spam filter
+
+Shown by the VM test, except where the source of 0.15.5 is named.
+
+- `Email/set` teaches the filter that an email is spam when it adds the mailbox
+  Junk or the keyword `$junk`. It teaches the opposite when it adds `$notjunk`,
+  removes `$junk`, or takes the email out of Junk while it is not in Trash. When
+  a change of the mailbox and one of the keywords disagree, the mailbox decides
+  (`crates/jmap/src/email/set.rs`). A change of `$junk` alone and a disagreement:
+  source only.
+- A change that leaves mailboxes and keywords as they are teaches nothing. An
+  email that the filter put in Junk has `$junk` already
+  (`crates/email/src/message/ingest.rs`, source only), so a report of it teaches
+  nothing.
+- Creating an email in the Inbox teaches that it is not spam, and creating one in
+  Junk that it is (`crates/email/src/message/ingest.rs`, source only).
+- Stalwart keeps one lesson per email and day (UTC), and the last one counts.
+- With each lesson, Stalwart keeps the whole email with its attachments until
+  `spam-filter.classifier.samples.hold-for` has passed, 180 days by default,
+  counted from the start of that day in UTC
+  (`crates/email/src/message/ingest.rs`). This holds for every change that teaches,
+  not only for reports. The lesson is a link of its own to the stored message, so
+  neither the deletion of the email nor the purge of unused messages removes it.
+  The VM test deletes emails, starts that purge and finds only those that taught
+  the filter in the database. In the source of 1.3.2 the lessons still have this
+  time.
+- It trains every 12 hours by default, once the whole server has 100 emails of
+  each kind (`crates/common/src/config/spamfilter.rs`, source only).
+- Stalwart 0.15.5 skips lessons of a day on which it has trained already, because
+  the next training starts after the day of the last lesson that it used
+  (`crates/spam-filter/src/modules/classifier.rs`). A report that is taken back
+  after a training on the same day is therefore not unlearned. The VM test starts
+  the training to show this. Later releases were not checked.
+
 ## Sending
 
 Shown by the VM test, except where the source of 0.15.5 is named.

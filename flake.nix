@@ -120,6 +120,8 @@
                   "pim_create_mailbox"
                   "pim_update_mailbox"
                   "pim_delete_mailbox"
+                  "pim_report_spam"
+                  "pim_report_not_spam"
                   "pim_trash_emails"
                   "pim_destroy_emails"
                   "pim_create_draft"

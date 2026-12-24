@@ -288,24 +288,26 @@ test("a create whose answer cannot be read is an unknown outcome", async () => {
   expect(writes(0)).toHaveLength(1);
 });
 
-test.each(["pim_trash_emails", "pim_destroy_emails"])(
-  "%s works when the first 500 mailboxes have no role",
-  async (tool) => {
-    env = await connected({ tools: [tool] });
-    env.stalwart.jmap = answer({
-      ...mailboxes,
-      ...known("e1"),
-      "Mailbox/get": { list: [{ id: "m3", role: null, name: "Bills" }] },
-      "Email/get": {
-        state: "m1",
-        list: [{ id: "e1", mailboxIds: { trash: true } }],
-      },
-      "Email/set": { updated: { e1: null }, destroyed: ["e1"] },
-    });
-    const { structured } = await env.call(tool, { email_ids: ["e1"] });
-    expect(structured?.failed).toEqual([]);
-  },
-);
+test.each([
+  "pim_report_spam",
+  "pim_report_not_spam",
+  "pim_trash_emails",
+  "pim_destroy_emails",
+])("%s works when the first 500 mailboxes have no role", async (tool) => {
+  env = await connected({ tools: [tool] });
+  env.stalwart.jmap = answer({
+    ...mailboxes,
+    ...known("e1"),
+    "Mailbox/get": { list: [{ id: "m3", role: null, name: "Bills" }] },
+    "Email/get": {
+      state: "m1",
+      list: [{ id: "e1", mailboxIds: { trash: true } }],
+    },
+    "Email/set": { updated: { e1: null }, destroyed: ["e1"] },
+  });
+  const { structured } = await env.call(tool, { email_ids: ["e1"] });
+  expect(structured?.failed).toEqual([]);
+});
 
 test("a draft is saved when the first 500 mailboxes have no role", async () => {
   env = await connected({ tools: ["pim_create_draft"] });
@@ -332,6 +334,8 @@ describe("IDs of something else", () => {
     ["pim_move_emails", { mailbox_id: "m3" }],
     ["pim_add_emails_to_mailbox", { mailbox_id: "m3" }],
     ["pim_remove_emails_from_mailbox", { mailbox_id: "m3" }],
+    ["pim_report_spam", {}],
+    ["pim_report_not_spam", {}],
     ["pim_trash_emails", {}],
     ["pim_destroy_emails", {}],
   ];
@@ -454,6 +458,48 @@ describe("IDs of something else", () => {
       expect(sent("Email/set")).toEqual([]);
     },
   );
+});
+
+describe("spam", () => {
+  test.each([
+    {
+      tool: "pim_report_spam",
+      patch: {
+        mailboxIds: { junk: true },
+        "keywords/$junk": true,
+        "keywords/$notjunk": null,
+      },
+    },
+    {
+      tool: "pim_report_not_spam",
+      patch: {
+        "mailboxIds/inbox": true,
+        "mailboxIds/junk": null,
+        "mailboxIds/trash": null,
+        "keywords/$junk": null,
+        "keywords/$notjunk": true,
+      },
+    },
+  ])("$tool moves and marks in one change", async ({ tool, patch }) => {
+    env = await connected({ tools: [tool] });
+    env.stalwart.jmap = answer({
+      ...mailboxes,
+      ...known("e1", "e2"),
+      "Email/set": {
+        updated: { e1: null },
+        notUpdated: { e2: { type: "notFound" } },
+      },
+    });
+    expect(
+      (await env.call(tool, { email_ids: ["e1", "e2"] })).structured,
+    ).toEqual({
+      reported: ["e1"],
+      failed: [{ id: "e2", code: "NOT_FOUND" }],
+    });
+    expect(env.stalwart.jmapRequests).toHaveLength(2);
+    expect(writes(1)).toHaveLength(1);
+    expect(writes(1)[0]![1].update).toEqual({ e1: patch, e2: patch });
+  });
 });
 
 describe("delete", () => {

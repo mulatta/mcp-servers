@@ -206,14 +206,16 @@ tools under [Read tools](#read-tools) have the effect `read`. The others are:
 | Write tool | Effect | Notes |
 | ---------- | ------ | ----- |
 | `pim_set_email_flags` | `change` | Seen, flagged, add or remove tags |
-| `pim_move_emails` | `change` | |
+| `pim_move_emails` | `change` | Into or out of Junk, it teaches the spam filter |
 | `pim_add_emails_to_mailbox` | `change` | Never Trash or Junk |
-| `pim_remove_emails_from_mailbox` | `change` | |
+| `pim_remove_emails_from_mailbox` | `change` | Out of Junk, it teaches the spam filter |
 | `pim_create_mailbox` | `change` | |
 | `pim_update_mailbox` | `change` | |
 | `pim_delete_mailbox` | `destroy` | Empty mailboxes only |
-| `pim_trash_emails` | `change` | |
-| `pim_destroy_emails` | `destroy` | Only mail solely in Trash or Junk |
+| `pim_report_spam` | `change` | Moves to Junk, marks as spam and teaches the spam filter |
+| `pim_report_not_spam` | `change` | Moves from Junk or Trash to the Inbox, marks as not spam and teaches the spam filter |
+| `pim_trash_emails` | `change` | Teaches the spam filter nothing |
+| `pim_destroy_emails` | `destroy` | Only mail solely in Trash or Junk. Stalwart keeps a copy of mail that taught the spam filter |
 | `pim_create_draft` | `change` | |
 | `pim_update_draft` | `change` | Replaces the draft. Refuses one with attachments, HTML or headers that it would lose |
 | `pim_delete_draft` | `destroy` | |
@@ -286,6 +288,16 @@ pass only descriptions and error messages to the model.
 - **Checked before sending.** `pim_destroy_emails` reads every email first and
   refuses the whole batch with `NOT_IN_TRASH` unless each is solely in Trash or
   Junk. `pim_delete_mailbox` never deletes the mail in it.
+- **Reports teach the spam filter.** `pim_report_spam` and `pim_report_not_spam`
+  move an email and set its spam marks, `$junk` and `$notjunk`, in one change. The
+  filter learns when Stalwart trains it, twice a day by default and only once the
+  whole server has 100 emails of each kind. Stalwart 0.15 misses a report that
+  follows a training on the same day (UTC), see
+  [docs/upstream.md](docs/upstream.md#spam-filter).
+- **What teaches the filter is kept.** For training, Stalwart keeps a copy of each
+  email that a report, or a move into or out of Junk, taught the filter. The copy
+  stays for 180 days by default (`spam-filter.classifier.samples.hold-for`), also
+  after `pim_destroy_emails` or the deletion of old mail in Junk.
 - **The active Sieve script stays.** `pim_save_sieve_script` reads the script it
   is to replace first and refuses with `SCRIPT_ACTIVE` when that one is active.
 - **One script filters mail, and the vacation reply is one.** Turning the reply
