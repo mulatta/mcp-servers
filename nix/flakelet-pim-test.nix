@@ -104,6 +104,8 @@ in
         };
         # The session's API URL must share the origin the server is configured with.
         http.url = "'http://127.0.0.1:8080'";
+        # Stalwart 0.15.5 asks the directory again only while a cached sign-in is younger than this.
+        oauth.expiry.token = "5s";
         # PostgreSQL for everything, as on the cask host.
         store.postgresql = {
           type = "postgresql";
@@ -367,13 +369,24 @@ in
         # systemd copies the credential at start, so a new password needs a
         # restart; until then the server stops asking Stalwart, whose
         # auto-ban counts failed sign-ins per address.
-        _, renewed = app_password("${username}", "pim-renewed")
+        renewed_id, renewed = app_password("${username}", "pim-renewed")
         write_password(renewed)
         assert "AUTH_REQUIRED" in call("pim_list_mailboxes")
         machine.succeed("systemctl restart pim-mcp.service")
         machine.wait_until_succeeds("curl -s -o /dev/null http://127.0.0.1:8766/mcp", timeout=30)
         result = call("pim_list_mailboxes")
         assert '"role":"inbox"' in result, result
+
+    with subtest("a revoked password whose cached sign-in expired works until Stalwart restarts"):
+        # Stalwart 0.15.5 accepts an expired cached sign-in without asking the directory; see docs/upstream.md.
+        machine.sleep(6)
+        revoke("${username}", renewed_id)
+        result = call("pim_list_mailboxes")
+        assert '"role":"inbox"' in result, result
+        machine.succeed("systemctl restart stalwart.service")
+        machine.wait_until_succeeds("curl -sf http://127.0.0.1:8080/.well-known/jmap", timeout=60)
+        result = call("pim_list_mailboxes")
+        assert "AUTH_REQUIRED" in result, result
 
     with subtest("the Unix password no longer signs in to mail"):
         assert status("${username}", "${unixPassword}") == "401"

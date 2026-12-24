@@ -236,7 +236,7 @@ belief about the server, so knowledge of Stalwart has one direction:
 1. The VM test runs each behaviour that a tool depends on against the real
    server. **Not built yet** for the behaviours that this file marks.
 1. [docs/upstream.md](docs/upstream.md) records each departure, with the version that has
-   it and the version that fixes it. **Not built yet** for the fixing version.
+   it and the version that fixes it.
 1. The fake server in the protocol tests answers with shapes that the VM test
    has seen, never with shapes taken from a specification. **Not built yet.**
 

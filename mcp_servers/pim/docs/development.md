@@ -50,6 +50,11 @@ in, and the flakelet artifact with every tool allowed by name. It:
 1. has the person delete the `pim` password and checks that the next call is
    `AUTH_REQUIRED` while `phone` still signs in;
 1. issues a new password, restarts the server and checks that it signs in;
+1. waits until the cached sign-in expires, has the person delete that password,
+   and checks that it still works until Stalwart restarts. This is a fault of
+   Stalwart 0.15.5. When an upgrade makes the step fail, correct
+   [upstream.md](upstream.md#authentication) and the revocation steps in
+   [README.md](../README.md#signing-in);
 1. checks that the Unix password no longer signs in to mail.
 
 Kanidm requires a second factor for people by default; the test lowers the

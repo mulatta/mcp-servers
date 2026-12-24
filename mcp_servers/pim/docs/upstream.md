@@ -24,9 +24,21 @@ application, as planned for the production host.
   delete them (`idm_acp_self_write`), and the person needs a privileged
   session for it. Stalwart has one bind template, so every password sign-in to
   mail goes through the application.
-- Stalwart caches neither Basic sign-ins nor bind results across requests: the
-  VM test deletes the server's application password and the next request is
-  refused, while the account's other application passwords keep working.
+- Stalwart 0.15.5 can accept a password after it was deleted in the directory.
+  It caches each successful HTTP sign-in, but the check of the entry's age is
+  the wrong way round (`crates/http/src/auth/authenticate.rs`). While the entry
+  is younger than `oauth.expiry.token` (default `1h`), Stalwart drops it and
+  asks the directory again. Once the entry is older, Stalwart accepts the
+  password without asking and never renews the entry.
+  - A deleted password that is used before its entry expires is refused, and it
+    stays refused because the entry is gone. The VM test shows this, and that
+    the account's other application passwords keep working.
+  - A deleted password whose entry had expired is still accepted. The VM test
+    shows this, and that a restart of Stalwart ends it. In the source, Stalwart
+    also drops the entry when its cache is full or when it reloads the account.
+  - 0.16.0 corrects the comparison (source only). It then trusts an entry that
+    is younger than `oauth.expiry.token`, so a deleted password can work for up
+    to that long.
 - Failed sign-ins count toward `server.auto-ban.auth.rate` (default `100/1d`)
   per address (`crates/common/src/listener/blocked.rs`), so the server stops
   sending a refused password.
@@ -41,26 +53,31 @@ application, as planned for the production host.
 - `GET /jmap/session` reports `apiUrl` from `http.url`. The server sends its
   password only to an `apiUrl` on the configured origin and refuses anything else
   with `UPSTREAM_CHANGED`, so `http.url` must match `PIM_SERVER_URL`.
-- The session lists `maxExpandedQueryDuration` `P52W1D` for calendars, which
-  bounds `pim_search_events` to 365 days.
+- The session lists `maxExpandedQueryDuration` `P52W1D` for calendars, and
+  `pim_search_events` keeps to those 365 days. Stalwart 0.15.5 itself does not
+  enforce the limit, see the table below.
 
 ## Where Stalwart 0.15 departs from the specifications
 
-Each was found by the VM test or the live read check and is covered by a protocol test.
+The VM test or the live read check found each of these, except where a row says
+"source only", and a protocol test covers the effect on this server.
 
-| Behaviour | Effect on this server |
-| --- | --- |
-| `Email/query` and `ContactCard/query` reject `filter: null` with `invalidArguments` | Searches without conditions omit `filter` |
-| `CalendarEvent/get` on an event read directly reports the event's own ID as `baseEventId`; expanded occurrences report the series | `base_event_id` is null when it equals the event, and only a different base marks an occurrence |
-| Recurrence expansion needs both `after` and `before` and at most `P52W1D` | `pim_search_events` requires both, at most 365 days apart |
-| `SieveScript/set` resolves blob creation IDs (`#script`) but `SieveScript/validate` does not (`blobNotFound`) | Validation uploads first, then validates the returned blob ID |
-| The set answer does not report which Sieve script became active | Activation reads the scripts back in the same request |
-| Contact name and text search use name components only, not `name.full`, and match whole words | Contacts are written with given-name and surname components |
-| Identities are created on first `Identity/get` only for addresses that pass `sanitize_email`, which checks the public suffix list | Test accounts use a reserved domain with a real suffix (`example.org`) |
-| A delivered message whose Message-ID the account already holds is skipped as a duplicate | Mail sent to the account itself never reaches its Inbox; tests send to a second account |
-| Text search reads the search index, written shortly after an object | Tests poll; descriptions warn that new items appear in text searches after a moment |
-| Missing calendar properties are omitted rather than null | Event schemas treat them as optional |
-| `VacationResponse/get` reports the singleton in `notFound` until the account first sets one; `VacationResponse/set` updates it anyway, creating it | An absent singleton reads as the reply being off |
+**Fixed in** is the first release whose source no longer has the behaviour. It
+comes from reading the release tags up to 1.3.2, not from running them.
+
+| Behaviour | Effect on this server | Fixed in |
+| --- | --- | --- |
+| `Email/query` and `ContactCard/query` reject `filter: null` with `invalidArguments` | Searches without conditions omit `filter` | 0.16.10 |
+| `CalendarEvent/get` on an event read directly reports the event's own ID as `baseEventId`; expanded occurrences report the series | `base_event_id` is null when it equals the event, and only a different base marks an occurrence | 0.16.22, which reports null |
+| Recurrence expansion does not enforce the advertised `maxExpandedQueryDuration`. The limit is the number of occurrences in one query, `calendar.max-recurrence-expansions`, 3000 by default; above it the query fails with `invalidArguments` (source only) | `pim_search_events` checks the 365 days itself. A range with more than 3000 occurrences fails with `INVALID_REQUEST` | 1.0.0, which enforces the duration too |
+| `SieveScript/set` resolves blob creation IDs (`#script`) but `SieveScript/validate` does not (`blobNotFound`) | Validation uploads first, then validates the returned blob ID | Not in 1.3.2 |
+| The set answer does not report activation of a script that the same request neither created nor updated | Activation reads the scripts back in the same request | 1.2.0 |
+| Contact name and text search use name components only, not `name.full`, and match whole words | Contacts are written with given-name and surname components | 1.0.0 also searches the display name. Whole words: not checked |
+| Identities are created on first `Identity/get` only for addresses that pass `sanitize_email`, which checks the public suffix list | Test accounts use a reserved domain with a real suffix (`example.org`) | 0.16.6 also accepts reserved domains such as `.test`. Other unknown suffixes are still refused in 1.3.2 |
+| A delivered message whose Message-ID the account already holds is skipped as a duplicate, unless the copy is in the Inbox or Junk (the exception: source only) | Mail sent to the account itself never reaches its Inbox; tests send to a second account | 0.16.0, which skips only when the copy is in the Inbox or Junk |
+| Text search reads the search index, written shortly after an object | Tests poll; descriptions warn that new items appear in text searches after a moment | Not in 1.3.2, by design |
+| Missing calendar properties are omitted rather than null | Event schemas treat them as optional | Not in 1.3.2 |
+| `VacationResponse/get` reports the singleton in `notFound` until the account first sets one; `VacationResponse/set` updates it anyway, creating it | An absent singleton reads as the reply being off | 0.16.0 |
 
 ## Calendars and scheduling
 
