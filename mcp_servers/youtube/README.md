@@ -1,344 +1,140 @@
 # YouTube MCP
 
-MCP server for one YouTube account, written in TypeScript for Node.js. It reads the
-account's library and, when enabled per group, changes playlists, ratings,
-subscriptions and notification bells. Authentication comes from a signed-in
-Chromium browser over CDP; cookies stay in process memory. The server speaks
-MCP over stdio or authenticated HTTP.
+An MCP server for your own YouTube account. An assistant can use it to:
 
-- Reads are always available. Writes are off unless `YOUTUBE_WRITES` names
-  their group.
-- Every tool has run against one live account. The write tools have not been
-  checked live since the server moved to Node.js. [docs/verification.md](docs/verification.md)
-  lists the results and the gaps.
+- read playlists, Watch Later, liked videos, the watch history, subscriptions and the
+  subscription feed
+- search the watch history, search or sort a channel's videos, and filter a playlist
+- change playlists, likes, subscriptions and notification bells, if you allow it
 
-| Document | Content |
-| --- | --- |
-| [docs/operations.md](docs/operations.md) | HTTP request checks, the browser session, logging |
-| [docs/development.md](docs/development.md) | setup, tests, live checks, measuring latency |
-| [docs/upstream.md](docs/upstream.md) | the YouTube and YouTube.js behaviour that the server depends on |
-| [docs/verification.md](docs/verification.md) | what has been checked against live YouTube, and what has not |
+## How it works
 
-## Configuration
-
-| Variable | Default | Meaning |
-| ---------------------------- | ----------------------- | ------------------------------------------------------------- |
-| `YOUTUBE_CDP_URL` | `http://127.0.0.1:9222` | CDP endpoint of the signed-in browser |
-| `YOUTUBE_WRITES` | unset (read-only) | Write groups to expose, see [Writes](#writes) |
-| `YOUTUBE_LOG_LEVEL` | `info` | `error`, `warn`, `info` or `debug` |
-| `YOUTUBE_TRANSPORT` | `stdio` | `stdio` or `http` |
-| `YOUTUBE_HTTP_PORT` | required for HTTP | TCP port, 1–65535 |
-| `YOUTUBE_HTTP_TOKEN_FILE` | required for HTTP | File holding the bearer token on one line |
-| `YOUTUBE_HTTP_HOST` | `127.0.0.1` | Listen address |
-| `YOUTUBE_HTTP_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated hostnames accepted in `Host` |
-
-An invalid log level, transport, HTTP setting or write group logs
-`config.invalid` with a fixed code (`INVALID_LOG_LEVEL`, `INVALID_TRANSPORT`,
-`INVALID_HTTP_CONFIG`, `INVALID_WRITES`) and exits 1 before serving. An invalid
-`YOUTUBE_CDP_URL` fails later: every tool call returns `BROWSER_UNAVAILABLE`.
-`server.start` lists the enabled write groups. The flakelet module exposes the
-same settings as `listenAddress`, `port`, `allowedHosts`, `tokenFile`,
-`cdpUrl`, `logLevel` and `writes`.
-
-### Run over stdio
-
-From `mcp_servers/youtube`, run `node src/index.ts`. Configure an MCP client with
-command `node`, argument `src/index.ts`, and the absolute path of
-`mcp_servers/youtube` as working directory. Stdout carries only MCP messages;
-diagnostics go to stderr. Tool discovery needs no browser or credentials.
-
-### Run over HTTP
-
-```sh
-YOUTUBE_TRANSPORT=http \
-YOUTUBE_HTTP_PORT=8765 \
-YOUTUBE_HTTP_TOKEN_FILE=/run/credentials/youtube-mcp/token \
-node src/index.ts
+```mermaid
+flowchart LR
+    client["MCP client"] -->|"stdio or HTTP"| server["YouTube MCP server"]
+    server -->|"reads cookies over CDP"| browser["Your browser,<br/>signed in to YouTube"]
+    server -->|"sends requests with the cookies"| youtube["YouTube"]
 ```
 
-The server answers stateless Streamable HTTP at `/mcp`. The token must be at
-least 32 visible ASCII characters with no whitespace; one trailing newline is
-ignored. Generate it with `openssl rand -hex 32`.
+The server has no login of its own. It reads the YouTube cookies from a browser in which you
+are signed in, over the Chrome DevTools Protocol (CDP). It then sends its requests to YouTube
+itself, and does not click or open pages in the browser.
 
-Keep the listener on loopback and put TLS in front, because the server speaks
-plain HTTP. [docs/operations.md](docs/operations.md) covers the request checks and
-what concurrent clients share.
+## Prerequisites
 
-Client configuration (Claude Code):
+- A YouTube account that has a channel. The server identifies the account by its channel ID.
+- Chrome or Chromium.
+- [Nix](https://nixos.org/download/) with flakes, or Node.js 24.2 or newer with npm and git.
+
+## Local setup
+
+### 1. Start the browser and sign in
+
+Start the browser with a debugging port and a profile of its own. The separate profile keeps
+your everyday browsing out of the server's reach.
+
+```sh
+chromium --remote-debugging-port=9222 --user-data-dir="$HOME/.local/share/youtube-mcp-browser"
+```
+
+The command may have another name on your system, such as `google-chrome`. Sign in to YouTube in
+that window, and keep the page open.
+
+### 2. Add the server to your client
+
+Your client starts the server itself, so there is no address to enter. Add a stdio server with
+one of the configurations below. Many clients take it as JSON in this form. Others have their own
+format or a command for it, with the same values.
+
+#### With Nix
 
 ```json
 {
-  "type": "http",
-  "url": "https://youtube-mcp.example/mcp",
-  "headers": { "Authorization": "Bearer <token>" }
+  "mcpServers": {
+    "youtube": {
+      "command": "nix",
+      "args": ["run", "github:mulatta/mcp-servers#youtube"]
+    }
+  }
 }
 ```
 
-## Browser sign-in
+The first start builds the server. If your client gives up waiting, run
+`nix run github:mulatta/mcp-servers#youtube` once by hand.
 
-The server uses the session of a browser that you sign in to YouTube. It reads the
-cookies over CDP on the first call. It never signs in, opens a tab, navigates or
-switches accounts.
+#### Without Nix
 
-Keep a page open in the browser's default context. On `AUTH_REQUIRED`, sign in to
-the intended account in that browser and call again.
+Get the server and its dependencies:
 
-Never expose the CDP port, because it gives full control of the browser. Run the
-server on the browser's host, or reach a remote browser through an SSH tunnel.
+```sh
+git clone https://github.com/mulatta/mcp-servers
+cd mcp-servers/mcp_servers/youtube
+npm ci
+```
 
-## Read tools
-
-| Tool | Returns | Required input |
-| ---------------------------- | ---------------------------------- | -------------- |
-| `youtube_list_playlists` | Account playlists | None |
-| `youtube_get_playlist` | Playlist contents | `playlist_id` |
-| `youtube_get_watch_later` | Watch Later | None |
-| `youtube_get_liked_videos` | Liked videos | None |
-| `youtube_get_watch_history` | Watch history | None |
-| `youtube_list_subscriptions` | Subscribed channels and their bell | None |
-| `youtube_get_channel_videos` | A channel's uploads, newest first by default | `channel_id` |
-| `youtube_get_playlist_details` | One playlist's title, description, privacy | `playlist_id` |
-| `youtube_get_subscription_feed` | Newest videos from subscribed channels | None |
-
-List tools take optional `limit` (1–100, default 50) and `cursor`;
-`youtube_get_playlist_details` takes only `playlist_id`. All read tools declare
-read-only, non-destructive annotations. Playlist IDs contain letters,
-digits, `_` or `-`; channel IDs are `UC` plus 22 such characters. URLs and
-handles are not accepted, and unknown arguments are rejected before any
-request.
+Then use the full path of `src/index.ts`:
 
 ```json
-{ "name": "youtube_get_playlist", "arguments": { "playlist_id": "WL", "limit": 20 } }
-```
-
-`youtube_get_watch_history` also takes an optional `query` of 1 to 200
-characters. With it, the tool returns only the entries that YouTube's own
-history search finds.
-
-`youtube_get_channel_videos` takes an optional `sort`: `latest`, `popular` or
-`oldest`. Without it, uploads come newest first, as with `latest`. YouTube does
-the sorting. It shows no sort menu on some channels with few uploads, where
-`popular` and `oldest` fail with `SORT_UNAVAILABLE`.
-
-`youtube_get_channel_videos` also takes the same optional `query`, but not
-together with `sort`. With it, the tool returns the videos that YouTube's search
-inside that channel finds. They come in YouTube's relevance order, not newest
-first, and playlists are left out. A channel without a search tab, such as a
-YouTube Music artist channel, fails with `UPSTREAM_CHANGED`.
-
-`youtube_get_playlist` and `youtube_get_watch_later` also take optional filters:
-
-| Input | Keeps videos |
-| --- | --- |
-| `title_contains` | whose title contains this text, 1 to 200 characters |
-| `channel_name_contains` | whose channel name contains this text, 1 to 200 characters |
-| `min_duration_seconds` | at least this long, a whole number from 0 |
-| `max_duration_seconds` | at most this long, a whole number from 0 |
-
-A video must meet every filter given. Text is matched as one piece. Letter case
-and Unicode width or composition are ignored, but accents count. A `null` value
-never meets a filter on it, so a duration filter leaves out live streams and
-other videos without an exact length, and a channel filter leaves out videos
-without a channel name.
-
-### Results
-
-[Validated examples](examples/results.json) cover every list tool. Successful
-responses carry identical JSON in `structuredContent` and the text block:
-
-- `account_id`: the verified, pinned channel ID of the account.
-- `items`: ordered summaries, including repeats and explicit placeholders. Only
-  a channel search leaves repeats out: it returns each video once while you
-  follow its cursors.
-- `next_cursor`: opaque in-process cursor or `null`; `has_more` mirrors it.
-
-| Tool | Item fields |
-| ---------------------------- | ---------------------------------------------------------------------------------- |
-| `youtube_list_playlists` | `playlist_id`, `title`, `video_count` |
-| video lists | `video_id`, `title`, `url`, `channel_name`, `availability`, `watched_percent`, `duration_seconds` |
-| `youtube_get_watch_history` | video fields plus `watched_at`, `group_label` |
-| `youtube_get_channel_videos` | video fields plus `published_text`; `channel_name` is `null` |
-| `youtube_get_subscription_feed` | video fields plus `published_text`, `channel_id`, `is_upcoming` |
-| `youtube_list_subscriptions` | `channel_id`, `title`, `handle`, `subscriber_count_text`, `notification` |
-
-- `availability`: `available`, `private`, `deleted`, `unavailable` or `null`.
-
-- `watched_percent`: the 0–100 progress shown on the thumbnail, or `null` when
-  none is shown (unwatched or unknown; never `0`).
-
-- `duration_seconds`: from the exact length or an `H:MM:SS`/`M:SS` label, and
-  `null` without one. Live streams have none, and Shorts usually have none.
-
-- `watched_at` is always `null`: history carries no exact timestamps.
-  Relative labels such as `Today` stay in `group_label`.
-
-- `published_text`: YouTube's relative upload label, such as `2 days ago`.
-
-- The subscription feed lists the chronological feed only; YouTube's "Most
-  relevant" and Shorts shelves on its first page are skipped. `channel_id` is
-  `null` for collaborations, which name several channels. Every feed answer
-  tells the web client to clear the Subscriptions "new videos" dot, so reading
-  the feed may clear it.
-
-- `handle` is the `@name`; `subscriber_count_text` is shown as YouTube displays
-  it; `notification` is `all`, `personalized` or `none`, read from the icon of
-  the channel's current bell state.
-
-`youtube_get_playlist_details` returns `account_id`, `playlist_id`, `title`,
-`description` and `privacy`, without items or a cursor. `description` is `null`
-when the playlist has none. `privacy` is `private`, `unlisted` or `public`, read
-from the page header's label. Only the account's own playlists carry that label,
-so it is `null` for `WL`, `LL` and playlists saved from other channels.
-
-Unknown values are `null`, never guessed from display text. Explicit private
-or deleted entries stay in the list. YouTube may hide unavailable items; this
-server cannot recover them. An unsupported response is an error, not an empty
-success. An unknown channel ID returns `CHANNEL_UNAVAILABLE`; a channel
-without a Videos tab (no regular uploads, for example only Shorts) reads as an
-empty list.
-
-### Pagination
-
-Use [examples/walk.ts](examples/walk.ts) with an initialized MCP SDK client:
-
-```ts
-for await (const page of walk(client, "youtube_get_watch_later", { limit: 20 })) {
-  consume(page.items);
+{
+  "mcpServers": {
+    "youtube": {
+      "command": "node",
+      "args": ["/path/to/mcp-servers/mcp_servers/youtube/src/index.ts"]
+    }
+  }
 }
 ```
 
-When passing `next_cursor`, call the same tool and repeat every other argument
-of the call that returned it. Any difference returns `CURSOR_INVALID`. Replaying
-a still-valid cursor returns the same page. Empty `items` with a non-null cursor
-is valid: follow the cursor. Without a filter, the server makes at most three
-additional upstream requests per page. The first page of a `popular` or `oldest`
-read takes one more, because only the newest-first page has the sort menu.
+To update, run `git pull` and `npm ci` there.
 
-YouTube has no playlist filter, so the server reads the list and filters it. A
-filtered call starts no new upstream page once 15 seconds have passed. It still
-reads at least one page, unless the matches it already holds fill the answer.
-Empty `items` with `has_more: true` means no match so far. Only
-`has_more: false` means that the whole list was read.
+## Try it
 
-A read that fails with `TIMEOUT`, `RATE_LIMITED` or `UPSTREAM_UNAVAILABLE` does
-not use up its cursor. Repeat the call with the same cursor to continue from the
-same place.
+Ask the assistant, for example:
 
-Cursors last at most five minutes and exist only in this process, limited to
-128 cursors and 16 MiB of retained data, evicted by LRU. Session refresh,
-restart and eviction produce `CURSOR_EXPIRED`: discard the partial result and
-start without a cursor. This is not a snapshot; concurrent edits may reorder
-entries between pages.
+- "Which videos in my Watch Later are shorter than ten minutes?"
+- "Find the video about sourdough that I watched recently."
+- "What are the most popular videos of the first channel I subscribe to?"
+- "Make a playlist from these videos." This one needs [write access](#allow-writes).
 
-## Writes
+## If it does not work
 
-`YOUTUBE_WRITES` is a comma-separated subset of `playlist`, `rating`,
-`subscription` and `notification`, or `all` on its own. Unset or empty keeps
-the server read-only. Anything else, including `all` beside a group name,
-refuses to start with `INVALID_WRITES`, so a typo cannot silently enable or
-drop a group. A tool whose group is off is neither listed nor callable.
+| Error | What to do |
+| --- | --- |
+| `BROWSER_UNAVAILABLE` | Start the browser as in step 1, and keep a page open. |
+| `AUTH_REQUIRED` | Sign in to YouTube in that browser. |
 
-| Group | Tool | Input | Destructive |
-| -------------- | ----------------------------------- | -------------------------------------------------------------------- | ----------- |
-| `playlist` | `youtube_create_playlist` | `title` (1–150), optional `privacy` (`PRIVATE` default, `UNLISTED`, `PUBLIC`), `description` (≤5000) | No |
-| `playlist` | `youtube_delete_playlist` | `playlist_id` (`PL…`) | Yes |
-| `playlist` | `youtube_add_to_playlist` | `playlist_id` (`PL…` or `WL`), `video_ids` (1–50, unique) | No |
-| `playlist` | `youtube_remove_from_playlist` | `playlist_id` (`PL…` or `WL`), `video_ids` (1–50, unique) | Yes |
-| `playlist` | `youtube_update_playlist` | `playlist_id` (`PL…`), any of `title`, `description`, `privacy` | No |
-| `playlist` | `youtube_move_in_playlist` | `playlist_id` (`PL…` or `WL`), `video_id`, one of `after_video_id` or `before_video_id` | No |
-| `rating` | `youtube_like_video` | `video_id` | No |
-| `rating` | `youtube_remove_rating` | `video_id` | Yes |
-| `subscription` | `youtube_subscribe` | `channel_id` | No |
-| `subscription` | `youtube_unsubscribe` | `channel_id` | Yes |
-| `notification` | `youtube_set_channel_notifications` | `channel_id`, `setting` (`all`, `personalized`, `none`) | No |
+[Errors](docs/errors.md) lists the other codes.
 
-Liked videos (`LL`), mixes and uploads lists are not editable as playlists;
-likes change through the rating tools. There are no dislike or comment tools.
+## Security
 
-### How a write behaves
+Never open port 9222 to a network. It gives full control of the browser and of the accounts in
+it. To use a browser on another machine, forward the port over SSH.
 
-Each write tool's description states its own caveats, because some clients
-(Hermes 0.23) pass only tool descriptions and error messages to the model.
-The server's MCP `instructions` summarize the same rules for clients that
-read them.
+## Allow writes
 
-- **Sent once.** A write is never retried, not even after an authentication
-  failure, and every write uses the same pinned account as reads.
+The server only reads by default. `YOUTUBE_WRITES` turns on groups of write tools: `playlist`,
+`rating`, `subscription`, `notification`, or `all`. Turn on only what you need, because some of
+the tools delete things. [Write tools](docs/write-tools.md) describes each one.
 
-- **Confirmed by YouTube's answer, not by the HTTP status.** A write succeeds
-  only when the response proves the requested change:
+Set it in the client, next to `command`:
 
-  | Tool | Required in the response |
-  | ------------------------------------ | ----------------------------------------------------------------- |
-  | create | a new `PL` playlist ID |
-  | add, remove, update, move | `status: STATUS_SUCCEEDED` |
-  | like, remove rating | the video's new like status, `LIKE` or `INDIFFERENT` |
-  | subscribe, unsubscribe | a subscribe-button update for that channel with the new state |
-  | notification bell | the channel's new notification state |
-  | delete | a successful response (YouTube returns no further detail) |
+```json
+"env": { "YOUTUBE_WRITES": "playlist" }
+```
 
-- **`WRITE_OUTCOME_UNKNOWN`.** If a write was sent and YouTube did not refuse
-  it with a 4xx status, any other ending (timeout, client cancellation,
-  dropped connection, 5xx, or an answer without the confirmation above) is
-  reported as unknown. The change may have happened: read the target before
-  trying again.
+## Documentation
 
-- **Checked before sending.** A move first reads the whole playlist (at most 60
-  pages) to find each entry's set ID and refuses with
-  `PLAYLIST_ITEM_NOT_FOUND`, `PLAYLIST_ITEM_AMBIGUOUS` (the video is listed more
-  than once) or `PLAYLIST_TOO_LONG` without sending anything. A bell change
-  first finds the channel in the subscription list and refuses with
-  `CHANNEL_NOT_SUBSCRIBED`; it then posts the params YouTube offers in that
-  channel's own bell menu.
+To use the server:
 
-- **Removal is by video ID** and removes every entry of that video in the
-  playlist, including duplicates. A move names the video to follow
-  (`after_video_id`) or to precede (`before_video_id`); passing the current
-  first video as `before_video_id` moves to the top.
+- [Read tools](docs/read-tools.md): inputs, result fields, paging
+- [Write tools](docs/write-tools.md): groups, inputs, how a write is confirmed
+- [Errors](docs/errors.md): each code and what to do
+- [Configuration](docs/configuration.md): environment variables, stdio and HTTP
+- [Operations](docs/operations.md): HTTP request checks, the browser session, logs
 
-- **Results** name the target and the new state, for example
-  `{ "account_id", "playlist_id", "video_ids" }` or
-  `{ "account_id", "channel_id", "notification" }`.
+To work on it:
 
-### Read-after-write delay
-
-YouTube applies a confirmed write before its lists show it. Observed delays
-until a read reflected the change:
-
-| Change | Delay |
-| ------------------------------------------------------ | ------------ |
-| playlist created, renamed or edited (ordinary playlist) | about 0.2–3.5 s |
-| Watch Later add, remove or move | about 11–16 s |
-| like or rating removed, in liked videos | about 3–6 s |
-| subscribe, unsubscribe, bell, in subscriptions | about 6 s |
-
-A newly created playlist may briefly read as `PLAYLIST_UNAVAILABLE`, then as
-empty.
-
-## Errors
-
-Failures return `isError: true` with a text block holding JSON
-`{ "code", "message" }`. Raw upstream errors are never returned. Requests
-running past 30 seconds return `TIMEOUT` (writes: `WRITE_OUTCOME_UNKNOWN` once
-sent).
-
-| Code | Meaning and what to do |
-| ------------------------- | ---------------------------------------------------------------------------- |
-| `BROWSER_UNAVAILABLE` | CDP is unreachable or has no default-context page. Check the browser. |
-| `AUTH_REQUIRED` | Not signed in, or YouTube refused the session. Sign in in the browser. |
-| `ACCOUNT_CHANGED` | The browser now holds another account. Confirm it and restart the server. |
-| `CURSOR_INVALID` | The cursor does not match this request. Repeat every argument of the call that returned it, or start without a cursor. |
-| `CURSOR_EXPIRED` | The cursor's session ended. Start again without a cursor. |
-| `PLAYLIST_UNAVAILABLE` | The playlist does not exist or this account cannot use it. |
-| `PLAYLIST_ITEM_NOT_FOUND` | A video to move is not in the playlist. Nothing was sent. |
-| `PLAYLIST_ITEM_AMBIGUOUS` | A video to move is listed twice. Nothing was sent. |
-| `PLAYLIST_TOO_LONG` | The playlist exceeds 60 pages for a move. Nothing was sent. |
-| `CHANNEL_UNAVAILABLE` | The channel does not exist or is unavailable. |
-| `SORT_UNAVAILABLE` | YouTube shows no such order for this channel. Read it again without `sort` for newest first. |
-| `CHANNEL_NOT_SUBSCRIBED` | A bell change for a channel the account does not follow. Nothing was sent. |
-| `RATE_LIMITED` | YouTube rate limited the request. Wait. |
-| `UPSTREAM_BLOCKED` | YouTube asked for a bot check. Stop and check the browser. |
-| `UPSTREAM_CHANGED` | YouTube answered in a shape this server does not support. |
-| `UPSTREAM_UNAVAILABLE` | YouTube or the network failed, or the request was cancelled before sending. |
-| `TIMEOUT` | A read took longer than 30 seconds. |
-| `WRITE_OUTCOME_UNKNOWN` | A sent write may or may not have applied. Read the target before retrying. |
+- [Development](docs/development.md): setup, tests, live checks
+- [YouTube behaviour](docs/upstream.md): what the server depends on and does not control
+- [Verification](docs/verification.md): what has been checked against live YouTube. Writes have
+  not been checked live since the server moved to Node.js.
