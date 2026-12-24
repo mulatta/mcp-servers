@@ -26,6 +26,8 @@ export const utcDate = z.iso
   .datetime({ offset: true })
   .transform((value) => new Date(value).toISOString().replace(".000Z", "Z"));
 
+export const sortOrder = z.enum(["asc", "desc"]).default("desc");
+
 /** The `list` of a /get answer; entries are parsed by the caller. */
 export const getList = z.object({
   list: z.array(z.looseObject({ id: z.string() })),

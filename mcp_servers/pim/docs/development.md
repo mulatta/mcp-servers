@@ -54,12 +54,13 @@ allowed by name. It:
    `pim_update_draft` would lose. It imports mail in English and in Korean and
    finds the same word in both. It checks which mail a common English word
    finds, and that Stalwart misses the last word of a very long email and a word
-   in brackets at the start of a subject. It gives IDs that Stalwart takes for
-   an email or a mailbox that they do not name, and checks that nothing changes.
-   It also checks that Stalwart 0.15 does not find a PDF by `hasAttachment`,
-   ignores `ifInState` for events and contacts, and looks for a word in one
-   language only. When an upgrade makes one of these checks fail, the server can
-   use the feature or drop its workaround;
+   in brackets at the start of a subject. It searches imported mail in every
+   order and with every filter. It gives IDs that Stalwart takes for an email or
+   a mailbox that they do not name, and checks that nothing changes. It also
+   checks that Stalwart 0.15 does not find a PDF by `hasAttachment`, ignores
+   `ifInState` for events and contacts, looks for a word in one language only,
+   and wraps a large `minSize` around. When an upgrade makes one of these checks
+   fail, the server can use the feature or drop its workaround;
 1. checks that the second account received the mail;
 1. purges the second account and checks that Stalwart deletes mail that is in
    Trash or Junk, also when it is in the Inbox too;

@@ -786,13 +786,190 @@ await step("words in mail of any language", async () => {
     "a word that is not a common English one counts",
   );
   check(
-    (await found({ text: "rollout" })) === long &&
-      (await found({ text: "rollback" })) === "",
+    (await found({ body: "rollout" })) === long &&
+      (await found({ body: "rollback" })) === "",
     "Stalwart 0.15 finds no word after the first 650,000 bytes",
   );
   await call("pim_trash_emails", { email_ids: ids });
   await call("pim_destroy_emails", { email_ids: ids });
   await call("pim_delete_mailbox", { mailbox_id });
+});
+
+await step("search order and filters", async () => {
+  const box = async (name: string) =>
+    (await call("pim_create_mailbox", { name: `${marker} ${name}` }))
+      .mailbox_id as string;
+  const [here, there] = [await box("here"), await box("there")];
+  const names: Record<string, string> = {};
+  const add = async (name: string, mail: Result) => {
+    names[await importMail({ mailboxes: [here], ...mail })] = name;
+  };
+  await add("A", {
+    received: "2030-02-01T00:00:00Z",
+    headers: [
+      "Date: Thu, 03 Jan 2030 09:00:00 +0000",
+      "From: Ada <zoe@example.org>",
+      "To: Zed <a@example.org>",
+      "Subject: Re: Banana",
+    ],
+    body: `${english.repeat(6)} invoice`,
+  });
+  await add("B", {
+    received: "2030-02-03T00:00:00Z",
+    headers: [
+      "From: Bea@example.org",
+      "To: Yan@example.org",
+      "Subject: [Zoo] Apple invoice",
+    ],
+    body: english.repeat(9),
+  });
+  await add("C", {
+    mailboxes: [here, there],
+    keywords: ["$forwarded", "Custom", "검토 중"],
+    received: "2030-02-02T00:00:00Z",
+    headers: [
+      "Date: Tue, 01 Jan 2030 09:00:00 +0000",
+      "From: Dora <ann@example.org>",
+      "Subject: Cherry",
+    ],
+    body: "invoice",
+  });
+  await add("D", {
+    received: "2030-02-04T00:00:00Z",
+    headers: [
+      "Date: Wed, 02 Jan 2030 09:00:00 +0000",
+      "From: Carol <zed@example.org>",
+      "To: Bob@example.org",
+      "Cc: Dana Copy <dana@copies.example.org>",
+      "Bcc: Hidden Reader <reader@example.org>",
+      "Subject: Fwd: Damson",
+    ],
+    body: `${korean.repeat(4)} invoice`,
+  });
+  await add("E", {
+    mailboxes: [there],
+    received: "2030-02-02T12:00:00Z",
+    headers: [
+      "Date: Fri, 04 Jan 2030 09:00:00 +0000",
+      "From: Ada <zoe@example.org>",
+      "To: Xia <b@example.org>",
+    ],
+    body: english,
+  });
+
+  const named = (items: Result[]) =>
+    items.flatMap(({ email_id }) => names[email_id] ?? []).join("");
+  const found = async (input: Result) =>
+    named((await call("pim_search_emails", { limit: 100, ...input })).items);
+  const expectFound = async (input: Result, wanted: string) => {
+    const got = await found(input);
+    check(got === wanted, `${JSON.stringify(input)}: ${got}, not ${wanted}`);
+  };
+  await until("all five in the search index", async () =>
+    (await found({ text: marker })).length === 5 ? true : undefined,
+  );
+
+  await expectFound({}, "DBECA");
+  for (const [sort, asc, desc] of [
+    ["received", "ACEBD", "DBECA"],
+    ["sent", "CDAEB", "BEADC"],
+    ["size", "CEDAB", "BADEC"],
+    ["from", "EABDC", "CDBEA"],
+    ["to", "DEBAC", "CABED"],
+    ["subject", "BACDE", "EDCAB"],
+  ] as const) {
+    await expectFound({ sort, order: "asc" }, asc);
+    await expectFound({ sort }, desc);
+    await expectFound(
+      { sort, order: "asc", mailbox_id: here },
+      asc.replace("E", ""),
+    );
+  }
+
+  const first = { mailbox_id: here, sort: "from", order: "asc", limit: 3 };
+  const page = await call("pim_search_emails", first);
+  const cursor = page.next_cursor;
+  const rest = await call("pim_search_emails", { ...first, cursor });
+  check(
+    page.total === 4 &&
+      named([...page.items, ...rest.items]) === "ABDC" &&
+      rest.next_cursor === null,
+    "pages keep the order",
+  );
+  await refused("CURSOR_INVALID", "pim_search_emails", {
+    ...first,
+    order: "desc",
+    cursor,
+  });
+
+  const [id] = Object.entries(names).find(([, name]) => name === "D")!;
+  const { size } = await call("pim_get_email", { email_id: id });
+  for (const [input, wanted] of [
+    [{ cc: "Dana" }, "D"],
+    [{ cc: "dana@copies.example.org" }, "D"],
+    [{ bcc: "reader@example.org" }, "D"],
+    [{ to: "Dana" }, ""],
+    [{ body: "invoice" }, "DCA"],
+    [{ min_size: size }, "DBA"],
+    [{ max_size: size }, "EC"],
+    [{ min_size: size, max_size: size + 1 }, "D"],
+    [{ keyword: "$forwarded" }, "C"],
+    [{ keyword: "Custom" }, "C"],
+    [{ keyword: "custom" }, ""],
+    [{ keyword: "검토 중" }, "C"],
+    [{ not_in_mailbox_id: there }, "DBA"],
+    [{ mailbox_id: here, not_in_mailbox_id: there }, "DBA"],
+    [{ not_in_mailbox_id: there, body: "invoice" }, "DA"],
+    [
+      {
+        not_in_mailbox_id: there,
+        mailbox_id: here,
+        text: "invoice",
+        min_size: size + 1,
+        unread: true,
+        sort: "size",
+        order: "asc",
+      },
+      "AB",
+    ],
+  ] as [Result, string][])
+    await expectFound(input, wanted);
+  await refused("NOT_FOUND", "pim_search_emails", {
+    not_in_mailbox_id: "zzzz",
+  });
+  const others = await jmap("Email/query", {
+    filter: { inMailboxOtherThan: [there] },
+  });
+  check(
+    !others.ids.some((id: string) => names[id] === "C"),
+    "inMailboxOtherThan of Stalwart 0.15 leaves out mail that is elsewhere too",
+  );
+  const huge = await jmap("Email/query", { filter: { minSize: 3e9 } });
+  check(huge.ids.length >= 5, "Stalwart 0.15 finds all mail above 3 GB");
+
+  const several = await box("several");
+  for (const [name, received, second] of [
+    ["F", "2030-02-05T00:00:00Z", "Amy <amy@example.org>"],
+    ["G", "2030-02-06T00:00:00Z", "Zoe <zoe@example.org>"],
+  ] as const)
+    await add(name, {
+      mailboxes: [several],
+      received,
+      headers: [`To: Ada <ada@example.org>, ${second}`, "Subject: several"],
+      body: english,
+    });
+  await until("both in the search index", async () =>
+    (await found({ mailbox_id: several, text: marker })).length === 2
+      ? true
+      : undefined,
+  );
+  await expectFound({ mailbox_id: several, sort: "to", order: "asc" }, "FG");
+
+  const email_ids = Object.keys(names);
+  await call("pim_trash_emails", { email_ids });
+  await call("pim_destroy_emails", { email_ids });
+  for (const mailbox_id of [here, there, several])
+    await call("pim_delete_mailbox", { mailbox_id });
 });
 
 await step("mailboxes and filing", async () => {
@@ -891,6 +1068,7 @@ await step("IDs of something else", async () => {
     ["pim_get_email", { email_id: thread_id }],
     ["pim_get_thread", { thread_id: email_id }],
     ["pim_search_emails", { mailbox_id: like(here) }],
+    ["pim_search_emails", { not_in_mailbox_id: like(here) }],
     ["pim_set_email_flags", { email_ids: [thread_id], flagged: true }],
     [
       "pim_add_emails_to_mailbox",

@@ -94,7 +94,7 @@ the blob, no client lists it, and it expires after
 | Area | Read | Write |
 | --- | --- | --- |
 | Mail | Search, one email, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, trash, permanent deletion, drafts, sending |
-| Mail, **not built yet** | Sort order, more filters, attachment contents | HTML bodies, attachments, reply to all, forwarding, reporting spam and taking a report back |
+| Mail, **not built yet** | Attachment contents | HTML bodies, attachments, reply to all, forwarding, reporting spam and taking a report back |
 | Calendar | Calendars, events in a time range, one event | Create, change and delete events without participants |
 | Calendar, **not built yet** | Reminders | Recurring events, reminders, creating and renaming a calendar |
 | Contacts | Address books, search, one card | Create, change and delete a card |
@@ -259,12 +259,13 @@ Stalwart has no JMAP interface for tasks. A task is a calendar entry of type
 - Results have a stated order. For mail and contacts, the caller can choose
   another one that Stalwart can sort by. Contacts sort by the date they were
   created or changed, because Stalwart refuses to sort them by name. Events are
-  always sorted by start. **Not built yet** for the choice and for contacts.
+  always sorted by start. **Not built yet** for contacts.
 - Filters are named inputs that all have to match. There is no input for a raw
   JMAP filter, because a wrong one fails in ways that an agent cannot correct.
   Some combinations also give different results on different search stores.
-- A filter that names a mailbox that does not exist is an error, because Stalwart
-  can take the ID of something else for a mailbox.
+- A filter that names a mailbox that does not exist is an error. The one that
+  leaves out a mailbox would find everything instead, and Stalwart can take the ID
+  of something else for a mailbox.
 - A filter that gives wrong answers is not offered. Stalwart 0.15 does not count
   a PDF or an image as an attachment in searches, so there is no
   `has_attachment` input until the server runs a version that does. The result

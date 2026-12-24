@@ -121,16 +121,113 @@ describe("pim_search_emails", () => {
     });
   });
 
-  test("refuses a mailbox_id that names no mailbox", async () => {
+  const found = (...ids: string[]) =>
+    answer({
+      "Email/query": { ids, position: 0, total: 3, queryState: "q" },
+      "Email/get": { list: ids.map((id) => email(id)), notFound: [] },
+      "Mailbox/get": { list: [{ id: "m1", role: null }], notFound: [] },
+    });
+  const queried = (request = 0) =>
+    env.stalwart.jmapRequests[request]!.calls[0]![1];
+
+  test.each([
+    ["received", [{ property: "receivedAt" }]],
+    ["sent", [{ property: "sentAt" }, { property: "receivedAt" }]],
+    ["size", [{ property: "size" }, { property: "receivedAt" }]],
+    ["from", [{ property: "from" }, { property: "receivedAt" }]],
+    ["to", [{ property: "to" }, { property: "receivedAt" }]],
+    ["subject", [{ property: "subject" }, { property: "receivedAt" }]],
+  ])("sorts by %s and then newest received first", async (sort, wanted) => {
+    env.stalwart.jmap = found("e1");
+    for (const input of [{ sort }, { sort, order: "asc" }])
+      await env.call("pim_search_emails", input);
+    for (const [request, isAscending] of [false, true].entries())
+      expect(queried(request).sort).toEqual(
+        wanted.map((comparator, index) => ({
+          ...comparator,
+          isAscending: index === 0 && isAscending,
+        })),
+      );
+  });
+
+  test("combines the filters", async () => {
+    env.stalwart.jmap = found("e1");
+    await env.call("pim_search_emails", {
+      cc: "Dana",
+      bcc: "reader@example.test",
+      body: "invoice",
+      min_size: 0,
+      max_size: 2_000,
+      keyword: "$forwarded",
+      not_in_mailbox_id: "m1",
+    });
+    const { operator, conditions } = queried().filter as Record<string, any>;
+    expect(operator).toBe("AND");
+    expect(conditions).toHaveLength(7);
+    expect(conditions).toEqual(
+      expect.arrayContaining([
+        { cc: "Dana" },
+        { bcc: "reader@example.test" },
+        {
+          operator: "OR",
+          conditions: [{ body: "en:invoice" }, { body: "ko:invoice" }],
+        },
+        { minSize: 0 },
+        { maxSize: 2_000 },
+        { hasKeyword: "$forwarded" },
+        { operator: "NOT", conditions: [{ inMailbox: "m1" }] },
+      ]),
+    );
+  });
+
+  test("takes every keyword that a result shows", async () => {
+    const keyword = "검토 중";
     env.stalwart.jmap = answer({
       "Email/query": { ids: ["e1"], position: 0, total: 1, queryState: "q" },
-      "Email/get": { list: [email("e1")], notFound: [] },
-      "Mailbox/get": { list: [{ id: "m1" }, { id: "eaaaaac" }] },
+      "Email/get": { list: [email("e1", { keywords: { [keyword]: true } })] },
     });
-    for (const mailbox_id of ["m2", "eaaaaac"])
+    const shown = await env.call("pim_search_emails", {});
+    expect(shown.structured!.items[0].keywords).toEqual([keyword]);
+    await env.call("pim_search_emails", { keyword });
+    expect(queried(1).filter).toEqual({
+      operator: "AND",
+      conditions: [{ hasKeyword: keyword }],
+    });
+  });
+
+  test.each(["mailbox_id", "not_in_mailbox_id"])(
+    "refuses a %s that names no mailbox",
+    async (filter) => {
+      env.stalwart.jmap = (calls) =>
+        found("e1")(calls).map(([name, args, id]) =>
+          name === "Mailbox/get"
+            ? [name, { list: [{ id: "m1" }, { id: "eaaaaac" }] }, id]
+            : [name, args, id],
+        );
+      for (const mailbox of ["m2", "eaaaaac"])
+        expect(
+          (await env.call("pim_search_emails", { [filter]: mailbox })).error
+            ?.code,
+        ).toBe("NOT_FOUND");
+    },
+  );
+
+  test("a cursor belongs to one order and one set of filters", async () => {
+    env.stalwart.jmap = found("e1");
+    const search = { sort: "from", order: "asc", max_size: 2_000 };
+    const { structured } = await env.call("pim_search_emails", search);
+    const cursor = structured!.next_cursor as string;
+    for (const other of [
+      { ...search, sort: "to" },
+      { ...search, order: "desc" },
+      { ...search, max_size: 2_001 },
+      { sort: "from", order: "asc" },
+    ])
       expect(
-        (await env.call("pim_search_emails", { mailbox_id })).error?.code,
-      ).toBe("NOT_FOUND");
+        (await env.call("pim_search_emails", { ...other, cursor })).error?.code,
+      ).toBe("CURSOR_INVALID");
+    await env.call("pim_search_emails", { ...search, cursor });
+    expect(queried(1).position).toBe(1);
   });
 
   test("pages with a cursor tied to the same search", async () => {
@@ -180,11 +277,16 @@ describe("pim_search_emails", () => {
     expect(result.structured!.items).toHaveLength(1);
   });
 
-  test("rejects malformed dates and tag IDs before any request", async () => {
+  test("rejects malformed input before any request", async () => {
     for (const args of [
       { after: "yesterday" },
       { tag: "has space" },
       { limit: 0 },
+      { sort: "cc" },
+      { order: "newest" },
+      { keyword: "" },
+      { min_size: 3_000_000_000 },
+      { max_size: 0 },
     ]) {
       const result = await env.client.callTool({
         name: "pim_search_emails",

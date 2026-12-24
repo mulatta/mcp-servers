@@ -79,6 +79,8 @@ them.
 | A delivered message whose Message-ID the account already holds is skipped as a duplicate, unless the copy is in the first mailbox of this delivery or in Junk (the exception: source only) | Mail sent to the account itself never reaches its Inbox; tests send to a second account | 0.16.0, which skips only when the copy is in one of these two |
 | Text search reads the search index, written shortly after an object | Tests poll; descriptions warn that new items appear in text searches after a moment | Not in 1.3.2, by design |
 | On PostgreSQL, `Email/query` compares `text`, `subject` and `body` in the one language that Stalwart detects in the query. The words of an email are stored in the language detected there. `invoice` is reduced to a stem in English and kept in the other languages, so an English query misses it in a Korean email. A prefix such as `en:` or `ko:` names the language of the query (`crates/nlp/src/language/mod.rs`) | `pim_search_emails` looks for the words in English and in Korean, which stands for every language without stems. This covers all mail while `store.<id>.languages` of the PostgreSQL store is unset, which means English only | Not checked |
+| On PostgreSQL, `Email/query` compares `minSize` and `maxSize` as 32-bit numbers. `minSize` of 3000000000 becomes negative and finds all mail | `pim_search_emails` refuses more than 2147483647 bytes | Not checked |
+| `Email/query` with `inMailboxOtherThan` leaves out an email that is in the named mailbox and in another one too, while RFC 8621 keeps it | `not_in_mailbox_id` sends `NOT` with `inMailbox`, which means the same everywhere | Not checked |
 | `Email/query` finds a message by `hasAttachment` only when Stalwart indexed the text of an attachment, so it misses a PDF or an image (the image: source only, `crates/email/src/message/index/search.rs`). `Email/get` reports `hasAttachment` correctly | `pim_search_emails` has no such filter | 0.16.0 |
 | `CalendarEvent/set`, `ContactCard/set` and `EmailSubmission/set` ignore `ifInState` without an error (submissions: source only, `crates/jmap/src/submission/set.rs`) | A change between the check of an event and the write goes unnoticed | 0.16.14 for events and contacts, 1.2.0 for submissions |
 | Missing calendar properties are omitted rather than null | Event schemas treat them as optional | Not in 1.3.2 |
@@ -121,6 +123,28 @@ Shown by the VM test, except where the source of 0.15.5 is named.
 - Stalwart counts the numbers of emails up and never gives one again
   (`crates/email/src/message/ingest.rs`, source only). An ID that was real in the
   check cannot mean another email in the write after it.
+
+## Search order of emails
+
+Shown by the VM test, except where the source of 0.15.5 is named.
+
+- PostgreSQL sorts by columns of the search index. `from` and `to` hold the names
+  and addresses of all people in the field as one text, each name before its
+  address, cut at 255 characters (the cut: source only). Two emails with the same
+  first person are therefore ordered by the next one, not by date. To sort by the
+  first person alone, this server would have to read every email that the search
+  finds. `subject` is stored without its `Re:` and `Fwd:`, and without a
+  part in brackets at its start. The locale of the
+  database decides how letters compare, so capitals can come first
+  (`crates/store/src/backend/postgres/search.rs`, source only).
+- An email without the sorted header comes first in descending order and last in
+  ascending order.
+- Equal emails have no order of their own. Without a second property to sort by,
+  a page could repeat or miss one, so this server adds the received date.
+- An email that has just arrived is not in the search index yet. Until then, a
+  search with a filter on a mailbox or a keyword lists it last in any order, and
+  another search leaves it out (`crates/store/src/dispatch/search.rs`, source
+  only).
 
 ## Words in emails
 

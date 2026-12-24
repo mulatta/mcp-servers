@@ -10,6 +10,7 @@ import {
   getList,
   id,
   queryPage,
+  sortOrder,
   trueKeys,
   utcDate,
 } from "./schema.ts";
@@ -101,24 +102,48 @@ const summaries = (list: z.infer<typeof getList>["list"], ids: string[]) =>
     return found ? [summarize(found)] : [];
   });
 
+const sortProperties = {
+  received: "receivedAt",
+  sent: "sentAt",
+  size: "size",
+  from: "from",
+  to: "to",
+  subject: "subject",
+} as const;
+const words = z.string().min(1).max(500);
+// Stalwart 0.15 stores sizes on PostgreSQL in 32 bits, and a larger number wraps around to a negative one.
+const maxSize = 2 ** 31 - 1;
+
 const searchInput = {
   mailbox_id: id.optional(),
-  text: z.string().min(1).max(500).optional(),
-  from: z.string().min(1).max(500).optional(),
-  to: z.string().min(1).max(500).optional(),
-  subject: z.string().min(1).max(500).optional(),
+  not_in_mailbox_id: id.optional(),
+  text: words.optional(),
+  from: words.optional(),
+  to: words.optional(),
+  cc: words.optional(),
+  bcc: words.optional(),
+  subject: words.optional(),
+  body: words.optional(),
   after: utcDate.optional(),
   before: utcDate.optional(),
+  min_size: z.number().int().min(0).max(maxSize).optional(),
+  max_size: z.number().int().min(1).max(maxSize).optional(),
   tag: tagId.optional(),
+  // Stalwart cuts a keyword at 128 characters, and one of them can count as two here.
+  keyword: z.string().min(1).max(256).optional(),
   unread: z.boolean().optional(),
   flagged: z.boolean().optional(),
+  sort: z
+    .enum(["received", "sent", "size", "from", "to", "subject"])
+    .default("received"),
+  order: sortOrder,
   limit: z.number().int().min(1).max(100).default(25),
   cursor: z.string().min(1).max(512).optional(),
 };
 type SearchInput = z.infer<z.ZodObject<typeof searchInput>>;
 
 // On PostgreSQL, Stalwart 0.15 finds an English word by its stem in English mail only, and in other mail only when the query names another language.
-const inAnyLanguage = (key: "text" | "subject", value: string) => ({
+const inAnyLanguage = (key: "text" | "subject" | "body", value: string) => ({
   operator: "OR",
   conditions: ["en", "ko"].map((language) => ({
     [key]: `${language}:${value}`,
@@ -128,12 +153,22 @@ const inAnyLanguage = (key: "text" | "subject", value: string) => ({
 function filterOf(input: SearchInput) {
   const conditions: Record<string, unknown>[] = [];
   if (input.mailbox_id) conditions.push({ inMailbox: input.mailbox_id });
-  for (const key of ["text", "subject"] as const)
+  if (input.not_in_mailbox_id)
+    conditions.push({
+      operator: "NOT",
+      conditions: [{ inMailbox: input.not_in_mailbox_id }],
+    });
+  for (const key of ["text", "subject", "body"] as const)
     if (input[key] !== undefined)
       conditions.push(inAnyLanguage(key, input[key]));
-  for (const key of ["from", "to", "after", "before"] as const)
+  for (const key of ["from", "to", "cc", "bcc", "after", "before"] as const)
     if (input[key] !== undefined) conditions.push({ [key]: input[key] });
+  if (input.min_size !== undefined)
+    conditions.push({ minSize: input.min_size });
+  if (input.max_size !== undefined)
+    conditions.push({ maxSize: input.max_size });
   if (input.tag) conditions.push({ hasKeyword: `${tagPrefix}${input.tag}` });
+  if (input.keyword) conditions.push({ hasKeyword: input.keyword });
   if (input.unread !== undefined)
     conditions.push({
       [input.unread ? "notKeyword" : "hasKeyword"]: systemFlags.seen,
@@ -146,18 +181,26 @@ function filterOf(input: SearchInput) {
   return conditions.length ? { filter: { operator: "AND", conditions } } : {};
 }
 
+const newestFirst = { property: "receivedAt", isAscending: false };
+const sortOf = ({ sort, order }: SearchInput) => [
+  { property: sortProperties[sort], isAscending: order === "asc" },
+  ...(sort === "received" ? [] : [newestFirst]),
+];
+
 export const searchEmails = tool({
   name: "pim_search_emails",
   effect: "read",
   description:
-    "Search emails, newest first. All given filters must match: mailbox_id, text (anywhere), from, to, subject, after/before (received, ISO 8601), tag (a Bulwark tag ID), unread, flagged. text and subject ignore common English words (it, for, the) beside another word, so 'IT audit' finds every audit; alone, such a word finds only mail that is not in English, and with text also mail that has it in a name or address. No filter finds the words of a part in brackets at the start of a subject, such as [Notice]: search by from or date instead and read the subjects. text sees only the first 650,000 bytes of a body, and does not say when it misses a later word. Returns summaries with flags, tags and other keywords; read one with pim_get_email. Pass next_cursor with the same filters and limit for the next page; positions shift if mail arrives meanwhile.",
+    "Search emails, newest received first. sort takes received, sent, size, from, to or subject, and order takes desc (default) or asc. from and to sort by one text of all the people in that field, each name before its address, so the people after the first one count too; subject sorts without Re: and Fwd:, and without a part in brackets at the start, such as [Notice]. Emails without the sorted value, such as a sent date, come first in desc and last in asc. Equal ones are newest received first. All given filters must match: mailbox_id, not_in_mailbox_id (leaves out all mail in that mailbox, also when it is in another one too), text (anywhere), from, to, cc, bcc, subject, body, after/before (received, ISO 8601), min_size (bytes, that size or larger), max_size (bytes, smaller than that), tag (a Bulwark tag ID), keyword (one of the result field keywords, in the same case), unread, flagged. Text filters match whole words, and an email address only in full. text, subject and body ignore common English words (it, for, the) beside another word, so 'IT audit' finds every audit; alone, such a word finds only mail that is not in English, and with text also mail that has it in a name or address. No filter finds the words of a part in brackets at the start of a subject, such as [Notice]: search by from or date instead and read the subjects. text and body see only the first 650,000 bytes of a body, and do not say when they miss a later word. Returns summaries with flags, tags and other keywords; read one with pim_get_email. Pass next_cursor with the same other inputs for the next page; positions shift if mail arrives meanwhile.",
   input: searchInput,
   async run(input, { jmap, signal }) {
     const position = decodeCursor("pim_search_emails", input);
-    const mailbox = input.mailbox_id;
-    if (mailbox) requireShortId(mailbox);
-    const exists: Call[] = mailbox
-      ? [["Mailbox/get", { ids: [mailbox], properties: ["role"] }]]
+    const named = [input.mailbox_id, input.not_in_mailbox_id].filter(
+      (mailbox) => mailbox !== undefined,
+    );
+    requireShortId(...named);
+    const exist: Call[] = named.length
+      ? [["Mailbox/get", { ids: named, properties: ["role"] }]]
       : [];
     const [query, get, boxes] = await jmap.call(
       ["mail"],
@@ -166,7 +209,7 @@ export const searchEmails = tool({
           "Email/query",
           {
             ...filterOf(input),
-            sort: [{ property: "receivedAt", isAscending: false }],
+            sort: sortOf(input),
             position,
             limit: input.limit,
             calculateTotal: true,
@@ -179,12 +222,15 @@ export const searchEmails = tool({
             properties: summaryProperties,
           },
         ],
-        ...exists,
+        ...exist,
       ],
       signal,
     );
-    if (mailbox && !entry(expect(getList, boxes).list, mailbox))
-      throw new SafeError("NOT_FOUND");
+    if (named.length) {
+      const { list } = expect(getList, boxes);
+      if (!named.every((mailbox) => entry(list, mailbox)))
+        throw new SafeError("NOT_FOUND");
+    }
     const page = expect(queryPage, query);
     const { list } = expect(getList, get);
     return {
