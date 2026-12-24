@@ -79,6 +79,14 @@ comes from reading the release tags up to 1.3.2, not from running them.
 | Missing calendar properties are omitted rather than null | Event schemas treat them as optional | Not in 1.3.2 |
 | `VacationResponse/get` reports the singleton in `notFound` until the account first sets one; `VacationResponse/set` updates it anyway, creating it | An absent singleton reads as the reply being off | 0.16.0 |
 
+## Trash and Junk
+
+- An email counts as deleted from the moment that one of its mailboxes is Trash
+  or Junk (`crates/email/src/message/index/mod.rs`). Once `email.auto-expunge`
+  has passed, 30 days by default, the daily purge of the account deletes the
+  whole email, wherever else it is (`crates/email/src/message/delete.rs`). The VM
+  test shortens the wait and starts the purge to show this.
+
 ## Calendars and scheduling
 
 - `CalendarEvent/set` takes `sendSchedulingMessages`, default `false` over JMAP

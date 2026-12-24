@@ -44,8 +44,10 @@ in, and the flakelet artifact with every tool allowed by name. It:
    sending to the second account, replies, flags and tags, mailboxes, trash
    and destroy, Sieve, vacation, calendar and contacts, then removes what it
    made;
-1. checks that the second account received the mail and that the journal holds
-   no password, token, address or test subject;
+1. checks that the second account received the mail;
+1. purges the second account and checks that Stalwart deletes mail that is in
+   Trash or Junk, also when it is in the Inbox too;
+1. checks that the journal holds no password, token, address or test subject;
 1. restarts Stalwart and checks that the server stays signed in;
 1. has the person delete the `pim` password and checks that the next call is
    `AUTH_REQUIRED` while `phone` still signs in;

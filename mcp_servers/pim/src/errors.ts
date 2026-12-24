@@ -11,6 +11,8 @@ const messages = {
     "The email is not a draft in the Drafts mailbox. Nothing was changed.",
   NOT_IN_TRASH:
     "Only emails that are solely in Trash or Junk can be destroyed. Trash them first. Nothing was changed.",
+  TRASH_REFUSED:
+    "The mailbox is Trash or Junk. The mail server deletes an email that is in one of them for good after a while, also from its other mailboxes. Move it there instead, with pim_trash_emails or pim_move_emails. Nothing was changed.",
   MAILBOX_NOT_EMPTY:
     "The mailbox still holds emails or child mailboxes. Nothing was changed.",
   SCRIPT_ACTIVE:

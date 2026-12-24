@@ -123,7 +123,10 @@ describe("organize", () => {
         "pim_remove_emails_from_mailbox",
       ],
     });
-    env.stalwart.jmap = answer({ "Email/set": { updated: { e1: null } } });
+    env.stalwart.jmap = answer({
+      ...mailboxes,
+      "Email/set": { updated: { e1: null } },
+    });
     await env.call("pim_move_emails", { email_ids: ["e1"], mailbox_id: "m2" });
     await env.call("pim_add_emails_to_mailbox", {
       email_ids: ["e1"],
@@ -133,12 +136,38 @@ describe("organize", () => {
       email_ids: ["e1"],
       mailbox_id: "m3",
     });
-    expect(writes(0)[0]![1].update).toEqual({
-      e1: { mailboxIds: { m2: true } },
-    });
-    expect(writes(1)[0]![1].update).toEqual({ e1: { "mailboxIds/m3": true } });
-    expect(writes(2)[0]![1].update).toEqual({ e1: { "mailboxIds/m3": null } });
+    const updates = env.stalwart.jmapRequests
+      .flatMap((request) => request.calls)
+      .filter(([name]) => name === "Email/set")
+      .map(([, args]) => args.update);
+    expect(updates).toEqual([
+      { e1: { mailboxIds: { m2: true } } },
+      { e1: { "mailboxIds/m3": true } },
+      { e1: { "mailboxIds/m3": null } },
+    ]);
   });
+
+  test.each(["trash", "junk"])(
+    "add refuses the %s mailbox and changes nothing",
+    async (mailbox_id) => {
+      env = await connected({ tools: ["pim_add_emails_to_mailbox"] });
+      env.stalwart.jmap = answer({
+        ...mailboxes,
+        "Email/set": { updated: { e1: null } },
+      });
+      const { error } = await env.call("pim_add_emails_to_mailbox", {
+        email_ids: ["e1"],
+        mailbox_id,
+      });
+      expect(error?.code).toBe("TRASH_REFUSED");
+      expect(error?.message).toContain("pim_trash_emails");
+      expect(
+        env.stalwart.jmapRequests.flatMap((request) =>
+          request.calls.map(([name]) => name),
+        ),
+      ).not.toContain("Email/set");
+    },
+  );
 
   test("mailboxes are created, renamed and deleted only when empty", async () => {
     env = await connected({

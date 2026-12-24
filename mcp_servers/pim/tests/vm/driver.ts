@@ -248,6 +248,11 @@ await step("mailboxes and filing", async () => {
       email.mailbox_ids.includes(roles.sent),
     "in both",
   );
+  for (const role of ["trash", "junk"])
+    await refused("TRASH_REFUSED", "pim_add_emails_to_mailbox", {
+      email_ids: [mailId],
+      mailbox_id: roles[role],
+    });
   await call("pim_remove_emails_from_mailbox", {
     email_ids: [mailId],
     mailbox_id,
