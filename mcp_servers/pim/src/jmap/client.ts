@@ -121,6 +121,14 @@ export class Jmap {
     options: { attempt?: Attempt } = {},
   ): Promise<Args[]> {
     const answers = await this.answers(capabilities, calls, signal, options);
+    // Stalwart runs the other calls of a request when one of them fails.
+    const refused = answers.some(([first]) => first && "error" in first);
+    const wrote = answers.some(
+      ([first], index) =>
+        calls[index]![0].endsWith("/set") && first && "args" in first,
+    );
+    if (options.attempt && refused && wrote)
+      throw new SafeError("WRITE_OUTCOME_UNKNOWN");
     return answers.map(([first]) => {
       if (!first) throw this.failed(calls, options.attempt, "UPSTREAM_CHANGED");
       return argsOf(first);

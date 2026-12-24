@@ -577,3 +577,20 @@ describe("vacation", () => {
     ).toBe(false);
   });
 });
+
+test("a reply that was turned on is not reported as refused", async () => {
+  const filters = await account({}, ["pim_set_vacation"]);
+  env.stalwart.jmap = (calls) =>
+    filters
+      .handle(calls)
+      .map(([name, args, id]) =>
+        name === "SieveScript/get"
+          ? ["error", { type: "forbidden" }, id]
+          : [name, args, id],
+      );
+  const { error } = await env.call("pim_set_vacation", {
+    enabled: true,
+    text_body: "Away",
+  });
+  expect(error?.code).toBe("WRITE_OUTCOME_UNKNOWN");
+});
