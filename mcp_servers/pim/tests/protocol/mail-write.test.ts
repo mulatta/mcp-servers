@@ -25,6 +25,9 @@ const mailboxes = {
       { id: "sent", role: "sent", name: "Sent" },
     ],
   },
+  "Mailbox/query": ({ filter }: Record<string, any>) => ({
+    ids: [filter.role],
+  }),
 };
 
 describe("flag", () => {
@@ -283,6 +286,44 @@ test("a create whose answer cannot be read is an unknown outcome", async () => {
     (await env.call("pim_create_mailbox", { name: "X" })).error?.code,
   ).toBe("WRITE_OUTCOME_UNKNOWN");
   expect(writes(0)).toHaveLength(1);
+});
+
+test.each(["pim_trash_emails", "pim_destroy_emails"])(
+  "%s works when the first 500 mailboxes have no role",
+  async (tool) => {
+    env = await connected({ tools: [tool] });
+    env.stalwart.jmap = answer({
+      ...mailboxes,
+      ...known("e1"),
+      "Mailbox/get": { list: [{ id: "m3", role: null, name: "Bills" }] },
+      "Email/get": {
+        state: "m1",
+        list: [{ id: "e1", mailboxIds: { trash: true } }],
+      },
+      "Email/set": { updated: { e1: null }, destroyed: ["e1"] },
+    });
+    const { structured } = await env.call(tool, { email_ids: ["e1"] });
+    expect(structured?.failed).toEqual([]);
+  },
+);
+
+test("a draft is saved when the first 500 mailboxes have no role", async () => {
+  env = await connected({ tools: ["pim_create_draft"] });
+  const mail = new Mail();
+  env.stalwart.jmap = (calls) =>
+    mail
+      .handle(calls)
+      .map(([name, args, id]) => [
+        name,
+        name === "Mailbox/get" ? { list: [{ id: "m3", role: null }] } : args,
+        id,
+      ]);
+  const { structured } = await env.call("pim_create_draft", {
+    to: [{ email: "a@example.test" }],
+    subject: "Lunch",
+    text_body: "Hi",
+  });
+  expect(mail.ids).toEqual([structured?.email_id]);
 });
 
 describe("IDs of something else", () => {

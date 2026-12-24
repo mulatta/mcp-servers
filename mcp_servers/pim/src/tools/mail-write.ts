@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { SafeError } from "../errors.ts";
-import type { Call } from "../jmap/client.ts";
+import type { Args, Call } from "../jmap/client.ts";
 import { tool, type ToolContext } from "./define.ts";
-import { findEmails, foundEmails, requireShortId } from "./ids.ts";
+import { findEmails, foundEmails, foundIds, requireShortId } from "./ids.ts";
 import { tagId, tagPrefix } from "./mail.ts";
 import { entry, expect, id, stateList, trueKeys } from "./schema.ts";
 import { created, inReadState, outcome, single } from "./set.ts";
@@ -80,19 +80,31 @@ async function readTargets(
   return { answers, emails: foundEmails(emails, ids) };
 }
 
-/** Like `readTargets`, with the mailbox IDs by role (inbox, drafts, sent, trash, junk, archive). */
+export const findRoles = (roles: string[]) =>
+  roles.map((role): Call => ["Mailbox/query", { filter: { role } }]);
+
+/** The ID of the mailbox that has each of the roles, from the answers to `findRoles`. */
+export function foundRoles(roles: string[], answers: Args[]) {
+  const byRole = new Map<string, string>();
+  roles.forEach((role, index) => {
+    const [box] = expect(foundIds, answers[index]).ids;
+    if (box) byRole.set(role, box);
+  });
+  return byRole;
+}
+
+/** Like `readTargets`, with the ID of the mailbox that has each of the roles. */
 async function readRoles(
   ids: string[],
+  roles: ("trash" | "junk")[],
   context: ToolContext,
   calls: Call[] = [],
 ) {
   const { emails, answers } = await readTargets(ids, context, [
-    ["Mailbox/get", { ids: null, properties: ["role"] }],
+    ...findRoles(roles),
     ...calls,
   ]);
-  const byRole = new Map<string, string>();
-  for (const box of expect(mailboxRoles, answers.shift()).list)
-    if (box.role) byRole.set(box.role, box.id);
+  const byRole = foundRoles(roles, answers.splice(0, roles.length));
   return { emails, byRole, answers };
 }
 
@@ -281,7 +293,11 @@ export const trashEmails = tool({
   input: { email_ids: emailIds },
   idempotent: true,
   async run(input, context) {
-    const { emails, byRole } = await readRoles(input.email_ids, context);
+    const { emails, byRole } = await readRoles(
+      input.email_ids,
+      ["trash"],
+      context,
+    );
     const trash = requireRole(byRole, "trash");
     return patchEmails(
       "trashed",
@@ -307,12 +323,11 @@ export const destroyEmails = tool({
     inReadState(context.attempt, async () => {
       const { emails, byRole, answers } = await readRoles(
         input.email_ids,
+        ["trash", "junk"],
         context,
         [["Email/get", { ids: input.email_ids, properties: ["mailboxIds"] }]],
       );
-      const disposable = new Set(
-        [byRole.get("trash"), byRole.get("junk")].filter(Boolean),
-      );
+      const disposable = new Set(byRole.values());
       const { state, list } = expect(stateList, answers[0]);
       for (const emailId of emails.found) {
         const email = entry(list, emailId);

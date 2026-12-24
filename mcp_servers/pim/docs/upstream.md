@@ -153,6 +153,15 @@ Shown by the VM test for PostgreSQL, except where the source of 0.15.5 is named.
   therefore changes the keyword `$label:work`, without an error. This server
   writes the slash in a tag as `~1`, which the VM test covers.
 
+## Mailboxes
+
+- `Mailbox/get` without IDs stops at `jmap.protocol.get.max-objects`, 500 by
+  default, and does not say so (`crates/jmap/src/mailbox/get.rs`, source only). An
+  account holds at most `object-quota.mailbox` mailboxes, 250 by default, so this
+  matters only after an operator changed one of the two. `Mailbox/query` with the
+  filter `role` has no such limit, and every tool that needs the mailbox of a role
+  uses it. `pim_list_mailboxes` still reads the list.
+
 ## Trash and Junk
 
 - An email counts as deleted from the moment that one of its mailboxes is Trash

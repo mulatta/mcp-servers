@@ -25,8 +25,9 @@ Stalwart 0.15.5, with every tool allowed by name:
   under the old one;
 - a parent mailbox that does not exist is `INVALID_REQUEST`.
 
-Not shown: a server that lists fewer emails than a call names. A protocol test
-covers it with the fake server.
+Not shown: an account with more mailboxes than one answer lists, and a server
+that lists fewer emails than a call names. The protocol tests cover both with the
+fake server.
 
 ## 2026-12-25: whole emails
 

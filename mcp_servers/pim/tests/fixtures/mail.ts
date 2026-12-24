@@ -23,6 +23,11 @@ export function mailServer(
       if (name === "Mailbox/get") return [[name, { list: boxes }, id]];
       if (name === "Identity/get")
         return [[name, { list: identities, notFound: [] }, id]];
+      if (name === "Mailbox/query") {
+        const { role } = args.filter as { role: string };
+        const found = boxes.filter((box) => box.role === role);
+        return [[name, { ids: found.map((box) => box.id) }, id]];
+      }
       if (name === "Email/query") {
         const { id: wanted } = args.filter as { id: string[] };
         const ids = mail.emails.map((email) => email.id);

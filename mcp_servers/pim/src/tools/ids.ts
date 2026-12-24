@@ -20,7 +20,7 @@ export const findEmails = (ids: string[]): Call => [
   { filter: { id: ids.filter((id) => readable.test(id)) } },
 ];
 
-const foundIds = z.object({ ids: z.array(z.string()) });
+export const foundIds = z.object({ ids: z.array(z.string()) });
 
 const confirmed = foundIds.extend({ limit: z.number().optional() });
 
