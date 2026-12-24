@@ -115,17 +115,21 @@ const searchInput = {
 };
 type SearchInput = z.infer<z.ZodObject<typeof searchInput>>;
 
+// On PostgreSQL, Stalwart 0.15 finds an English word by its stem in English mail only, and in other mail only when the query names another language.
+const inAnyLanguage = (key: "text" | "subject", value: string) => ({
+  operator: "OR",
+  conditions: ["en", "ko"].map((language) => ({
+    [key]: `${language}:${value}`,
+  })),
+});
+
 function filterOf(input: SearchInput) {
   const conditions: Record<string, unknown>[] = [];
   if (input.mailbox_id) conditions.push({ inMailbox: input.mailbox_id });
-  for (const key of [
-    "text",
-    "from",
-    "to",
-    "subject",
-    "after",
-    "before",
-  ] as const)
+  for (const key of ["text", "subject"] as const)
+    if (input[key] !== undefined)
+      conditions.push(inAnyLanguage(key, input[key]));
+  for (const key of ["from", "to", "after", "before"] as const)
     if (input[key] !== undefined) conditions.push({ [key]: input[key] });
   if (input.tag) conditions.push({ hasKeyword: `${tagPrefix}${input.tag}` });
   if (input.unread !== undefined)
@@ -144,7 +148,7 @@ export const searchEmails = tool({
   name: "pim_search_emails",
   effect: "read",
   description:
-    "Search emails, newest first. All given filters must match: mailbox_id, text (anywhere), from, to, subject, after/before (received, ISO 8601), tag (a Bulwark tag ID), unread, flagged. Returns summaries with flags, tags and other keywords; read one with pim_get_email. Pass next_cursor with the same filters and limit for the next page; positions shift if mail arrives meanwhile.",
+    "Search emails, newest first. All given filters must match: mailbox_id, text (anywhere), from, to, subject, after/before (received, ISO 8601), tag (a Bulwark tag ID), unread, flagged. text and subject ignore common English words (it, for, the) beside another word, so 'IT audit' finds every audit; alone, such a word finds only mail that is not in English, and with text also mail that has it in a name or address. No filter finds the words of a part in brackets at the start of a subject, such as [Notice]: search by from or date instead and read the subjects. text sees only the first 650,000 bytes of a body, and does not say when it misses a later word. Returns summaries with flags, tags and other keywords; read one with pim_get_email. Pass next_cursor with the same filters and limit for the next page; positions shift if mail arrives meanwhile.",
   input: searchInput,
   async run(input, { jmap, signal }) {
     const position = decodeCursor("pim_search_emails", input);

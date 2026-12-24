@@ -77,7 +77,10 @@ describe("pim_search_emails", () => {
         operator: "AND",
         conditions: [
           { inMailbox: "m1" },
-          { text: "invoice" },
+          {
+            operator: "OR",
+            conditions: [{ text: "en:invoice" }, { text: "ko:invoice" }],
+          },
           { from: "billing@example.test" },
           { after: "2026-10-01T00:00:00Z" },
           { hasKeyword: "$label:work" },
@@ -94,6 +97,26 @@ describe("pim_search_emails", () => {
       resultOf: "c0",
       name: "Email/query",
       path: "/ids",
+    });
+  });
+
+  test("looks for words in English and in every other language", async () => {
+    env.stalwart.jmap = answer({
+      "Email/query": { ids: [], position: 0, total: 0, queryState: "q" },
+      "Email/get": { list: [], notFound: [] },
+    });
+    await env.call("pim_search_emails", { subject: "it: meeting" });
+    expect(env.stalwart.jmapRequests[0]!.calls[0]![1].filter).toEqual({
+      operator: "AND",
+      conditions: [
+        {
+          operator: "OR",
+          conditions: [
+            { subject: "en:it: meeting" },
+            { subject: "ko:it: meeting" },
+          ],
+        },
+      ],
     });
   });
 
