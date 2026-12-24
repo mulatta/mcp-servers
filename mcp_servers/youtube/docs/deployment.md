@@ -233,7 +233,7 @@ The URL is then `https://youtube-mcp.example.com/mcp`.
 
 - Do not publish port 9222 or 8080. Each of them gives control of a browser that is signed
   in to your Google account.
-- Turn on only the [write groups](write-tools.md) that you need.
+- Turn on only the [write groups](tools.md#write-tools) that you need.
 - Everyone with the token uses the same YouTube account. To replace the token, write a new
   one to the file and restart the server.
 - When `AUTH_REQUIRED` comes back, repeat step 3.

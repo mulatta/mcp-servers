@@ -142,8 +142,7 @@ Ask the assistant, for example:
 | `subscription` | `youtube_unsubscribe` | Write, destructive | Unsubscribe from a channel |
 | `notification` | `youtube_set_channel_notifications` | Write | Set a channel's bell to all, personalized or none |
 
-[Read tools](docs/read-tools.md) and [write tools](docs/write-tools.md) list the inputs and
-results.
+[Tools](docs/tools.md) describes the inputs and results.
 
 ### Allow writes
 
@@ -176,8 +175,7 @@ it. To use a browser on another machine, forward the port over SSH.
 
 To use the server:
 
-- [Read tools](docs/read-tools.md): inputs, result fields, paging
-- [Write tools](docs/write-tools.md): groups, inputs, how a write is confirmed
+- [Tools](docs/tools.md): inputs, result fields, paging, how a write is confirmed
 - [Errors](docs/errors.md): each code and what to do
 - [Configuration](docs/configuration.md): environment variables, stdio and HTTP
 - [Run on a server with Neko](docs/deployment.md): a complete example

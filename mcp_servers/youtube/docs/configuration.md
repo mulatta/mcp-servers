@@ -3,7 +3,7 @@
 | Variable | Default | Meaning |
 | ---------------------------- | ----------------------- | ------------------------------------------------------------- |
 | `YOUTUBE_CDP_URL` | `http://127.0.0.1:9222` | CDP endpoint of the signed-in browser |
-| `YOUTUBE_WRITES` | unset (read-only) | Write groups to expose, see [write-tools.md](write-tools.md) |
+| `YOUTUBE_WRITES` | unset (read-only) | Write groups to expose, see [Write tools](tools.md#write-tools) |
 | `YOUTUBE_LOG_LEVEL` | `info` | `error`, `warn`, `info` or `debug` |
 | `YOUTUBE_TRANSPORT` | `stdio` | `stdio` or `http` |
 | `YOUTUBE_HTTP_PORT` | required for HTTP | TCP port, 1–65535 |
