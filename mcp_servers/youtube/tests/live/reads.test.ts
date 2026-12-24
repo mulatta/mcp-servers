@@ -73,6 +73,23 @@ describe.skipIf(!reads)("live reads", () => {
   );
 
   test(
+    "a history search finds a common word and not a made-up one",
+    async () => {
+      const found = await live.ok("youtube_get_watch_history", {
+        query: "the",
+        limit: 5,
+      });
+      expect(items(found).length > 0).toBe(true);
+      const none = await live.ok("youtube_get_watch_history", {
+        query: "zqxjkvwpyhgfzqxjkvwpyhgf",
+      });
+      expect(items(none).length).toBe(0);
+      expect(none.has_more).toBe(false);
+    },
+    timeout,
+  );
+
+  test(
     "playlist details read the title of a listed playlist",
     async () => {
       const details = await live.ok("youtube_get_playlist_details", {

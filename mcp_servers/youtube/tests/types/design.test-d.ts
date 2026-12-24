@@ -19,6 +19,7 @@ import {
   browseBody,
   type ChannelId,
   type PlaylistId,
+  type QueryText,
   type Source,
 } from "../../src/youtube/source.ts";
 
@@ -43,6 +44,12 @@ holds<Equal<ReadRequest["tool"], ReadToolName>>();
 holds<Equal<ListRequest["tool"], ToolName>>();
 holds<Equal<ListRequest["cursor"], Cursor | null>>();
 holds<Equal<typeof details.playlist_id, PlaylistId>>();
+holds<
+  Equal<
+    ReadRequest<"youtube_get_watch_history">["source"]["query"],
+    QueryText | null
+  >
+>();
 holds<
   Equal<
     ReadRequest<"youtube_get_channel_videos">["source"]["kind"],
@@ -72,6 +79,8 @@ export const illegal = () => [
   { kind: "videos", playlist_id: "PL" } satisfies Source,
   // @ts-expect-error a channel ID is not a playlist ID
   { kind: "videos", playlist_id: channel_id } satisfies Source,
+  // @ts-expect-error unparsed text may be blank, which would read plain history
+  { kind: "history", query: "" } satisfies Source,
   {
     tool: "youtube_get_watch_history",
     limit: 50,
@@ -86,6 +95,9 @@ export const illegal = () => [
   paginator.read(details, signal),
   // @ts-expect-error details have no cursor to key
   cursorKey(details),
+
+  // @ts-expect-error Watch Later has no search
+  { query: "a" } satisfies ReadArguments<"youtube_get_watch_later">,
 
   // @ts-expect-error the caller's cursor never goes to YouTube
   client.page(request.source, signal, cursor),

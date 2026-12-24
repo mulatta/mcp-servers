@@ -94,6 +94,23 @@ test("list tool descriptions warn that old cursors predate writes", async () => 
   }
 });
 
+test("read tool descriptions explain the arguments that change the result", async () => {
+  const { tools, close } = await connect();
+  try {
+    const guidance: Record<string, RegExp[]> = {
+      youtube_get_watch_history: [/query keeps only/],
+    };
+    for (const [name, patterns] of Object.entries(guidance))
+      for (const pattern of patterns)
+        expect({ name, description: tools[name] }).toEqual({
+          name,
+          description: expect.stringMatching(pattern),
+        });
+  } finally {
+    await close();
+  }
+});
+
 test("server instructions describe the whole write flow", async () => {
   const { client, close } = await connect();
   try {
