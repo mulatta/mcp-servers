@@ -40,7 +40,7 @@ const messages = {
   PARTLY_APPLIED:
     "Part of this change applied before a later step failed. Do not repeat the call. details names the steps that applied, the step that failed and the IDs.",
   DRAFT_CONTENT_REFUSED:
-    "The draft has an attachment, an HTML part, or a header that this tool would lose, such as Reply-To or a priority. Change it in the mail client that wrote it, or write a new draft with pim_create_draft. Nothing was changed.",
+    "The draft has an attachment, more than one part, an HTML part, a named group of recipients, several To, Cc or Bcc headers, or a header that this tool would lose, such as Reply-To or a priority. Change it in the mail client that wrote it, or write a new draft with pim_create_draft. Nothing was changed.",
   WRITE_REJECTED: "The mail server refused the change. Nothing was changed.",
   RATE_LIMITED: "The mail server rate limited this request. Try again later.",
   UPSTREAM_CHANGED: "The mail server returned an unsupported response.",

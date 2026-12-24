@@ -21,23 +21,6 @@ const original = {
   messageId: ["orig@example.test"],
   references: ["root@example.test"],
 };
-const draft = {
-  id: "d1",
-  mailboxIds: { drafts: true },
-  keywords: { $draft: true, $seen: true },
-  from: [{ name: "Tester", email: "tester@example.test" }],
-  to: [{ name: null, email: "friend@example.test" }],
-};
-const copiedDraft = {
-  ...draft,
-  id: "d3",
-  cc: [{ name: null, email: "nobody@example.test" }],
-  bcc: [{ name: null, email: "dropped@host.invalid" }],
-};
-
-const server = (writes: Answers) =>
-  mailServer(writes, { state: "m1", emails: [original, draft, copiedDraft] });
-
 const headers = (...names: string[]) =>
   [
     "From",
@@ -54,11 +37,30 @@ const headers = (...names: string[]) =>
     "Content-Transfer-Encoding",
     ...names,
   ].map((name) => ({ name, value: " synthetic" }));
+const draft = {
+  id: "d1",
+  headers: headers(),
+  mailboxIds: { drafts: true },
+  keywords: { $draft: true, $seen: true },
+  from: [{ name: "Tester", email: "tester@example.test" }],
+  to: [{ name: null, email: "friend@example.test" }],
+};
+const copiedDraft = {
+  ...draft,
+  id: "d3",
+  cc: [{ name: null, email: "nobody@example.test" }],
+  bcc: [{ name: null, email: "dropped@host.invalid" }],
+};
+
+const server = (writes: Answers) =>
+  mailServer(writes, { state: "m1", emails: [original, draft, copiedDraft] });
+
 const part = (type: string, more: Record<string, unknown> = {}) => ({
   partId: type.startsWith("multipart/") ? null : "1",
   name: null,
   type,
   disposition: null,
+  headers: [],
   ...more,
 });
 const webmailDraft: Email = {
@@ -270,6 +272,14 @@ describe("changing a draft", () => {
       },
     ],
     [
+      "an attached text without a name",
+      {
+        bodyStructure: part("multipart/mixed", {
+          subParts: [part("text/plain"), part("text/plain")],
+        }),
+      },
+    ],
+    [
       "a named text part",
       { bodyStructure: part("text/plain", { name: "notes.txt" }) },
     ],
@@ -282,6 +292,24 @@ describe("changing a draft", () => {
       },
     ],
     ["only HTML", { bodyStructure: part("text/html") }],
+    [
+      "a note on one of its parts",
+      {
+        bodyStructure: part("multipart/mixed", {
+          subParts: [
+            part("text/plain", {
+              headers: [{ name: "Content-Description", value: " a note" }],
+            }),
+          ],
+        }),
+      },
+    ],
+    ["two Cc headers", { headers: headers("Cc") }],
+    ["a disposition", { headers: headers("Content-Disposition") }],
+    [
+      "a named group in Cc",
+      { "header:Cc:asGroupedAddresses": [{ name: "Team", addresses: [] }] },
+    ],
     ["a reply address", { headers: headers("Reply-To") }],
     ["a priority", { headers: headers("X-Priority") }],
   ])("refuses a draft with %s", async (_what, content) => {
@@ -417,6 +445,37 @@ describe("changing a draft", () => {
       );
     },
   );
+
+  test("keeps the old draft when the new one is gone", async () => {
+    const mail = new Mail(webmailDraft);
+    let changes = 0;
+    mail.interfere = (write) => {
+      if (write === "destroy" && changes++ === 0) {
+        mail.emails = mail.emails.filter(({ id }) => id === "d4");
+        mail.arrive();
+      }
+    };
+    await start(mail);
+    const { error } = await update();
+    expect(error?.code).toBe("PARTLY_APPLIED");
+    expect(mail.ids).toContain("d4");
+  });
+
+  test.each([
+    ["in Trash", { trash: true }],
+    ["also in Trash", { drafts: true, folder: true, trash: true }],
+  ])("keeps the old draft when the new one is %s", async (_, mailboxIds) => {
+    const mail = new Mail(webmailDraft);
+    let changes = 0;
+    mail.interfere = (write) => {
+      const made = mail.ids.find((id) => id.startsWith("new"));
+      if (write === "destroy" && changes++ === 0)
+        mail.change(made!, { mailboxIds });
+    };
+    await start(mail);
+    expect((await update()).error?.code).toBe("PARTLY_APPLIED");
+    expect(mail.ids).toContain("d4");
+  });
 
   test("names both drafts when the deletion is never sent", async () => {
     const mail = new Mail(webmailDraft);
@@ -610,6 +669,32 @@ describe("send", () => {
       },
       { email: "dropped@host.invalid", status: "refused" },
     ]);
+  });
+
+  test("counts a recipient that Stalwart reports in another lower case", async () => {
+    const email = "Ο\u2003Σ\uFEFF@example.org";
+    const greek = { ...draft, id: "d5", to: [{ name: null, email }] };
+    env = await connected({ tools: ["pim_send_draft"] });
+    env.stalwart.jmap = mailServer(
+      submitted("d5", { "οσ\uFEFF@example.org": queued }),
+      { state: "m1", emails: [greek] },
+    );
+    expect(
+      (await env.call("pim_send_draft", { email_id: "d5" })).structured
+        ?.recipients,
+    ).toEqual([{ email, status: "queued" }]);
+  });
+
+  test("does not send a draft with two Bcc headers", async () => {
+    const twice = { ...draft, id: "d5", headers: headers("Bcc") };
+    env = await connected({ tools: ["pim_send_draft"] });
+    env.stalwart.jmap = mailServer(submitted("d5", {}), {
+      state: "m1",
+      emails: [twice],
+    });
+    const { error } = await env.call("pim_send_draft", { email_id: "d5" });
+    expect(error?.code).toBe("DRAFT_CONTENT_REFUSED");
+    expect(sentMethods()).not.toContain("EmailSubmission/set");
   });
 
   test.each(["yes", "queued"])(
