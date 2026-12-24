@@ -16,7 +16,6 @@ export const using = {
 } as const;
 export type Capability = Exclude<keyof typeof using, "core">;
 
-/** Tracks whether a write left this process, so failures after it read as unknown. */
 export interface Attempt {
   dispatched: boolean;
   details?: WriteDetails;

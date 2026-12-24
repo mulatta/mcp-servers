@@ -141,6 +141,44 @@ describe("draft", () => {
   });
 });
 
+describe("deleting a draft", () => {
+  const start = async () => {
+    const mail = new Mail(webmailDraft);
+    env = await connected({ tools: ["pim_delete_draft"] });
+    env.stalwart.jmap = mail.handle;
+    return mail;
+  };
+  const remove = () => env.call("pim_delete_draft", { email_id: "d4" });
+
+  test("deletes it although new mail arrives", async () => {
+    const mail = await start();
+    let arrived = 0;
+    mail.interfere = () => {
+      if (arrived++ === 0) mail.arrive();
+    };
+    expect((await remove()).structured).toEqual({ deleted: "d4" });
+    expect(mail.ids).not.toContain("d4");
+  });
+
+  test("keeps a draft that was sent after the check", async () => {
+    const mail = await start();
+    let changes = 0;
+    mail.interfere = () => {
+      if (changes++ === 0)
+        mail.change("d4", { keywords: {}, mailboxIds: { sent: true } });
+    };
+    expect((await remove()).error?.code).toBe("NOT_A_DRAFT");
+    expect(mail.ids).toEqual(["d4"]);
+  });
+
+  test("changes nothing when the mail changes again and again", async () => {
+    const mail = await start();
+    mail.interfere = () => mail.arrive();
+    expect((await remove()).error?.code).toBe("STATE_CHANGED");
+    expect(mail.ids).toContain("d4");
+  });
+});
+
 describe("changing a draft", () => {
   const change = {
     email_id: "d4",
@@ -344,6 +382,64 @@ describe("changing a draft", () => {
       });
     },
   );
+
+  test.each([
+    ["is refused", "UPSTREAM_UNAVAILABLE"],
+    ["hangs", "TIMEOUT"],
+  ])(
+    "names both drafts when the read after a refused deletion %s",
+    async (what, reason) => {
+      const mail = new Mail(webmailDraft);
+      mail.interfere = (write) => {
+        if (write === "destroy") mail.arrive();
+      };
+      await start(mail, 500);
+      env.stalwart.jmap = (requestCalls) =>
+        sentMethods().includes("Email/set") &&
+        requestCalls[0]![0] !== "Email/set"
+          ? what === "hangs"
+            ? new Promise(() => {})
+            : new Response(null, { status: 503 })
+          : mail.handle(requestCalls);
+      const { error } = await update();
+      expect(error).toMatchObject({
+        code: "PARTLY_APPLIED",
+        details: {
+          applied: ["store_draft"],
+          stopped_at: "delete_old_draft",
+          reason,
+          email_id: expect.stringMatching(/^new/),
+          old_email_id: "d4",
+        },
+      });
+      expect(mail.ids).toEqual(
+        expect.arrayContaining(["d4", error?.details?.email_id]),
+      );
+    },
+  );
+
+  test("names both drafts when the deletion is never sent", async () => {
+    const mail = new Mail(webmailDraft);
+    await start(mail, 500);
+    env.stalwart.jmap = (requestCalls) => {
+      const methodResponses = mail.handle(requestCalls);
+      if (requestCalls[0]![0] !== "Email/set") return methodResponses;
+      env.stalwart.sessionReady = new Promise(() => {});
+      return Response.json({ methodResponses, sessionState: "s2" });
+    };
+    const { error } = await update();
+    expect(error).toMatchObject({
+      code: "PARTLY_APPLIED",
+      details: {
+        applied: ["store_draft"],
+        stopped_at: "delete_old_draft",
+        reason: "TIMEOUT",
+        email_id: expect.stringMatching(/^new/),
+        old_email_id: "d4",
+      },
+    });
+    expect(methods("Email/set")).toHaveLength(1);
+  });
 
   test("replaces a draft whose other headers only name the client", async () => {
     const mail = new Mail({

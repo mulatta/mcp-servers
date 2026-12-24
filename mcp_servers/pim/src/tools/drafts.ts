@@ -17,7 +17,7 @@ import {
   type Deliveries,
   type Recipient,
 } from "./recipients.ts";
-import { entry, expect, getList, id } from "./schema.ts";
+import { entry, expect, id, stateList } from "./schema.ts";
 import { created, inReadState, newState, single } from "./set.ts";
 
 const recipient = z.object({
@@ -149,14 +149,14 @@ async function prepare(
   const roles = new Map<string, string>();
   for (const box of expect(mailboxes, boxes).list)
     if (box.role) roles.set(box.role, box.id);
-  const { list } = expect(getList, emails);
+  const { state, list } = expect(stateList, emails);
   const found = (emailId: string) => {
     const email = entry(list, emailId);
     if (!email) throw new SafeError("NOT_FOUND");
     return email;
   };
   return {
-    state: () => expect(z.object({ state: z.string() }), emails).state,
+    state,
     drafts: requireRole(roles, "drafts"),
     sent: requireRole(roles, "sent"),
     identities: expect(identities, who).list,
@@ -295,7 +295,7 @@ export const updateDraft = tool({
         [
           [
             "Email/set",
-            { ifInState: prepared.state(), create: { draft: email } },
+            { ifInState: prepared.state, create: { draft: email } },
           ],
         ],
         signal,
@@ -311,6 +311,7 @@ export const updateDraft = tool({
       old_email_id: old.id,
     };
     attempt.details = left;
+    attempt.dispatched = false;
     const deleteOld = async (ifInState: string) => {
       const [result] = await jmap.call(
         ["mail"],
@@ -323,13 +324,14 @@ export const updateDraft = tool({
     try {
       await deleteOld(newState(answer)).catch(async (error: unknown) => {
         if (safeError(error).code !== "STATE_CHANGED") throw error;
+        attempt.dispatched = false;
         // New mail changes the state too, so only a changed draft stops this.
         const now = await prepare(jmap, signal, [old.id]);
         if (!isDeepStrictEqual(now.email(old.id), old)) throw error;
-        await deleteOld(now.state());
+        await deleteOld(now.state);
       });
     } catch (error) {
-      throw stoppedWrite(error, left);
+      throw stoppedWrite(error, left, attempt.dispatched);
     }
     return { email_id, replaced: old.id };
   },
@@ -342,17 +344,24 @@ export const deleteDraft = tool({
     "Permanently delete a draft. Only drafts in the Drafts mailbox are accepted.",
   input: { email_id: id },
   idempotent: true,
-  async run(input, { jmap, signal, attempt }) {
-    requireDraft(await prepare(jmap, signal, [input.email_id]), input.email_id);
-    const [result] = await jmap.call(
-      ["mail"],
-      [["Email/set", { destroy: [input.email_id] }]],
-      signal,
-      { attempt },
-    );
-    single(result, "destroyed", input.email_id);
-    return { deleted: input.email_id };
-  },
+  run: (input, { jmap, signal, attempt }) =>
+    inReadState(attempt, async () => {
+      const prepared = await prepare(jmap, signal, [input.email_id]);
+      requireDraft(prepared, input.email_id);
+      const [result] = await jmap.call(
+        ["mail"],
+        [
+          [
+            "Email/set",
+            { ifInState: prepared.state, destroy: [input.email_id] },
+          ],
+        ],
+        signal,
+        { attempt },
+      );
+      single(result, "destroyed", input.email_id);
+      return { deleted: input.email_id };
+    }),
 });
 
 interface Submission {

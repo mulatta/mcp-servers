@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { withDeadline } from "./deadline.ts";
-import { errorResult, safeError, SafeError } from "./errors.ts";
+import { errorResult, safeError, SafeError, stoppedWrite } from "./errors.ts";
 import type { Attempt, Jmap } from "./jmap/client.ts";
 import type { Logger } from "./observability/logger.ts";
 import type { Tool } from "./tools/define.ts";
@@ -63,8 +63,8 @@ export function createServer(jmap: Jmap, options: ServerOptions) {
               !(error instanceof SafeError) ||
               error.code === "TIMEOUT" ||
               error.code === "UPSTREAM_UNAVAILABLE";
-            throw write && attempt.dispatched && interrupted
-              ? new SafeError("WRITE_OUTCOME_UNKNOWN", attempt.details)
+            throw write && interrupted
+              ? stoppedWrite(error, attempt.details, attempt.dispatched)
               : error;
           });
           options.logger?.emit({

@@ -115,13 +115,15 @@ the blob, no client lists it, and it expires after an hour.
    as labels, middle names and further organizations.
 1. **A check and the write after it see the same data.** Another client can
    change the account between the two. For emails, the vacation reply and saving
-   or deleting a Sieve script, a tool that reads before it writes passes the
+   or deleting a Sieve script, a tool that checks before it writes passes the
    state it read as `ifInState`. When that state is old, Stalwart changes
    nothing, and the tool reads and checks once more. A second refusal is an
-   error that says to call again. Stalwart 0.15 ignores `ifInState` for events,
-   contacts and submissions, so a change made between the check and the write
-   goes unnoticed there. **Not built yet** for emails, except in
-   `pim_update_draft`.
+   error that says to call again. New mail changes the state of emails too, so a
+   busy account can cause that error. Stalwart 0.15 ignores `ifInState` for
+   events, contacts and submissions, so a change made between the check and the
+   write goes unnoticed there. Two clients that send the same draft at the same
+   moment can therefore send it twice. Stalwart compares the state once, when it
+   starts the write, so a change during the write itself can go unnoticed too.
 
 ## Rules by area
 
@@ -183,7 +185,9 @@ deletes the old one, and three rules follow.
 - The old draft is deleted only after the new one is stored, in a request of its
   own. New mail between the two requests does not stop the deletion. A change to
   the old draft does, because the new one lacks that change. The error then
-  names both.
+  names both. It also names both when Stalwart refuses the deletion and the tool
+  cannot read the old draft again, because the refusal proves that nothing was
+  deleted.
 
 ### Events
 

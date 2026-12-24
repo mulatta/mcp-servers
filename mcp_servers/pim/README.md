@@ -265,10 +265,11 @@ pass only descriptions and error messages to the model.
   HTML body from another client counts as text. A new `text_body` removes it,
   and `html_body_removed` says so.
 - **Checked against the current data.** When mail, the reply or the scripts change
-  between the check and the write, `pim_update_draft`, `pim_set_vacation`,
-  `pim_save_sieve_script` and `pim_delete_sieve_script` change nothing and check
-  once more. A second change returns `STATE_CHANGED`. New mail counts as a change
-  of the mail.
+  between the check and the write, `pim_destroy_emails`, `pim_delete_draft`,
+  `pim_update_draft`, `pim_set_vacation`, `pim_save_sieve_script` and
+  `pim_delete_sieve_script` change nothing and check once more. A second change
+  returns `STATE_CHANGED`. New mail counts as a change of the mail. Stalwart 0.15
+  offers no such check for events and contacts.
 - **Read-back.** Sieve activation and the vacation reply are confirmed by
   reading them in the same request. Text searches read Stalwart's search index,
   which a new email, event or contact reaches a moment after it is written.
@@ -319,7 +320,7 @@ steps are `store_draft`, `submit`, `file_in_sent`, `check_recipients`,
 | `RATE_LIMITED` | Stalwart rate limited the request. Wait. |
 | `UPSTREAM_CHANGED` | Stalwart answered in a shape this server does not support. |
 | `UPSTREAM_UNAVAILABLE` | Stalwart or the network failed, or the request was cancelled before sending. |
-| `TIMEOUT` | A read took longer than 30 seconds. |
+| `TIMEOUT` | The call took longer than 30 seconds. Nothing was changed. |
 | `WRITE_OUTCOME_UNKNOWN` | A sent write may or may not have applied. Read the target before retrying. |
 
 ## Logging

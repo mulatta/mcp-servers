@@ -92,13 +92,18 @@ const unknownOutcome: readonly ErrorCode[] = [
   "WRITE_OUTCOME_UNKNOWN",
   "UPSTREAM_UNAVAILABLE",
   "UPSTREAM_CHANGED",
+  "TIMEOUT",
 ];
 
-export function stoppedWrite(cause: unknown, details: WriteDetails): SafeError {
+export function stoppedWrite(
+  cause: unknown,
+  details: WriteDetails | undefined,
+  sent = true,
+): SafeError {
   const error = safeError(cause);
-  if (unknownOutcome.includes(error.code))
+  if (sent && unknownOutcome.includes(error.code))
     return new SafeError("WRITE_OUTCOME_UNKNOWN", details);
-  return details.applied.length
+  return details?.applied.length
     ? new SafeError("PARTLY_APPLIED", { ...details, reason: error.code })
     : error;
 }

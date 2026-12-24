@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, describe, expect, test } from "vitest";
 import { connected, type Connected } from "../fixtures/client.ts";
 import { answer } from "../fixtures/answer.ts";
-import type { MethodCall } from "../fixtures/stalwart.ts";
+import { Mail } from "../fixtures/mail.ts";
 
 let env: Connected;
 afterEach(() => env.stop());
@@ -256,55 +256,60 @@ describe("delete", () => {
     });
   });
 
-  test("destroy refuses emails outside Trash and Junk without sending", async () => {
+  const destroy = (...email_ids: string[]) =>
+    env.call("pim_destroy_emails", { email_ids });
+  const start = async () => {
+    const mail = new Mail(
+      { id: "e1", mailboxIds: { trash: true } },
+      { id: "e2", mailboxIds: { junk: true } },
+      { id: "e3", mailboxIds: { inbox: true, trash: true } },
+    );
     env = await connected({ tools: ["pim_destroy_emails"] });
-    env.stalwart.jmap = answer({
-      ...mailboxes,
-      "Email/get": {
-        list: [
-          { id: "e1", mailboxIds: { trash: true } },
-          { id: "e2", mailboxIds: { inbox: true, trash: true } },
-        ],
-        notFound: [],
-      },
-    });
-    expect(
-      (await env.call("pim_destroy_emails", { email_ids: ["e1", "e2"] })).error
-        ?.code,
-    ).toBe("NOT_IN_TRASH");
-    expect(
-      env.stalwart.jmapRequests.flatMap((request) =>
-        request.calls.map(([name]) => name),
-      ),
-    ).not.toContain("Email/set");
+    env.stalwart.jmap = mail.handle;
+    return mail;
+  };
+
+  test("destroy refuses every email when one is outside Trash and Junk", async () => {
+    const mail = await start();
+    expect((await destroy("e1", "e3")).error?.code).toBe("NOT_IN_TRASH");
+    expect(mail.ids).toEqual(["e1", "e2", "e3"]);
   });
 
   test("destroy removes emails that are only in Trash or Junk", async () => {
-    env = await connected({ tools: ["pim_destroy_emails"] });
-    env.stalwart.jmap = (calls) =>
-      calls.map(([name, , id]): MethodCall => {
-        if (name === "Email/get")
-          return [
-            name,
-            {
-              list: [
-                { id: "e1", mailboxIds: { trash: true } },
-                { id: "e2", mailboxIds: { junk: true } },
-              ],
-              notFound: [],
-            },
-            id,
-          ];
-        if (name === "Email/set")
-          return [name, { destroyed: ["e1", "e2"] }, id];
-        return [name, mailboxes["Mailbox/get"], id];
-      });
-    expect(
-      (await env.call("pim_destroy_emails", { email_ids: ["e1", "e2"] }))
-        .structured,
-    ).toEqual({
+    const mail = await start();
+    expect((await destroy("e1", "e2", "gone")).structured).toEqual({
       destroyed: ["e1", "e2"],
-      failed: [],
+      failed: [{ id: "gone", code: "NOT_FOUND" }],
     });
+    expect(mail.ids).toEqual(["e3"]);
+  });
+
+  test("destroy goes on when new mail arrives after the check", async () => {
+    const mail = await start();
+    let arrived = 0;
+    mail.interfere = () => {
+      if (arrived++ === 0) mail.arrive();
+    };
+    expect((await destroy("e1")).structured?.destroyed).toEqual(["e1"]);
+    expect(mail.ids).not.toContain("e1");
+  });
+
+  test("destroy keeps an email that was taken out of Trash after the check", async () => {
+    const mail = await start();
+    let changes = 0;
+    mail.interfere = () => {
+      if (changes++ === 0) mail.change("e1", { mailboxIds: { inbox: true } });
+    };
+    expect((await destroy("e1", "e2")).error?.code).toBe("NOT_IN_TRASH");
+    expect(mail.ids).toEqual(["e1", "e2", "e3"]);
+  });
+
+  test("destroy changes nothing when the mail changes again and again", async () => {
+    const mail = await start();
+    mail.interfere = () => mail.arrive();
+    const { error } = await destroy("e1");
+    expect(error?.code).toBe("STATE_CHANGED");
+    expect(error?.message).toContain("Call again");
+    expect(mail.ids).toContain("e1");
   });
 });
