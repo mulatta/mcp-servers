@@ -9,9 +9,10 @@ import { libraryServer } from "../fixtures/library-server.ts";
 test("documented MCP traversal follows all pages and requires explicit expiry recovery", async () => {
   const f = await libraryServer({ pages: [100, 3] });
   const pager = new Paginator(f.sessions);
-  const server = createServer((name, input, signal) =>
-    pager.read(name, input, signal),
-  );
+  const server = createServer((request, signal) => {
+    if (!("source" in request)) throw new Error("not a list read");
+    return pager.read(request, signal);
+  });
   const client = new Client({ name: "example-test", version: "1" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   try {

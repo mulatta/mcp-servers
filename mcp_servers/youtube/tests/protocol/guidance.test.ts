@@ -87,6 +87,8 @@ test("list tool descriptions warn that old cursors predate writes", async () => 
           "A cursor from before a write returns pre-write results",
         ),
       });
+    expect(tools.youtube_get_playlist_details).toMatch(/^Read a playlist/);
+    expect(tools.youtube_get_playlist_details).not.toMatch(/cursor/i);
   } finally {
     await close();
   }

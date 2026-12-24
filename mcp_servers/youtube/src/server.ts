@@ -6,32 +6,24 @@ import { withRequest } from "./observability/trace.ts";
 import type { Logger } from "./observability/logger.ts";
 
 import {
-  detailToolNames,
-  toolNames,
+  readToolNames,
   userPlaylistId,
   writeToolGroups,
   writeToolNames,
   type ReadToolName,
-  type ToolName,
   type WriteToolName,
 } from "./tools.ts";
+import { readTools, type ReadRequest } from "./request.ts";
 import type { WriteGroup } from "./config.ts";
 import { settle, type Writer } from "./writer.ts";
 import type { Attempt } from "./youtube/client.ts";
 
 export { readToolNames, toolNames, type ToolName } from "./tools.ts";
-export interface ReadInput {
-  limit: number;
-  cursor?: string | undefined;
-  playlist_id?: string | undefined;
-  channel_id?: string | undefined;
-}
 export type Reader = (
-  name: ReadToolName,
-  input: ReadInput,
+  request: ReadRequest,
   signal: AbortSignal,
 ) => Promise<Record<string, unknown>>;
-const descriptions: Record<ToolName, string> = {
+const descriptions: Record<ReadToolName, string> = {
   youtube_list_playlists: "List the authenticated account's playlists.",
   youtube_get_playlist:
     "Read a playlist by ID, including private playlists accessible to this account.",
@@ -44,6 +36,8 @@ const descriptions: Record<ToolName, string> = {
     "Read a channel's uploads, newest first, by channel ID.",
   youtube_get_subscription_feed:
     "Read the newest videos from the channels the account subscribes to, newest first, with each video's channel ID (null for collaborations). Reading it may clear the Subscriptions 'new videos' dot in YouTube.",
+  youtube_get_playlist_details:
+    "Read a playlist's title, description and privacy by playlist ID.",
 };
 
 // Hermes forwards only tool descriptions and error messages to its model, so
@@ -77,24 +71,15 @@ export function createServer(
     { name: "youtube-mcp", version: "0.0.0" },
     { instructions },
   );
-  const paging = {
-    limit: z.number().int().min(1).max(100).default(50),
-    cursor: z.string().min(1).max(256).optional(),
-  };
-  const targets: Partial<Record<ToolName, z.ZodRawShape>> = {
-    youtube_get_playlist: {
-      playlist_id: z.string().regex(/^[A-Za-z0-9_-]{2,150}$/),
-    },
-    youtube_get_channel_videos: {
-      channel_id: z.string().regex(/^UC[A-Za-z0-9_-]{22}$/),
-    },
-  };
-  for (const name of toolNames) {
-    const inputSchema = z.strictObject({ ...paging, ...targets[name] });
+  for (const name of readToolNames) {
+    const inputSchema: z.ZodObject = readTools[name].input;
     server.registerTool(
       name,
       {
-        description: `${descriptions[name]} ${staleCursor}`,
+        description:
+          name === "youtube_get_playlist_details"
+            ? descriptions[name]
+            : `${descriptions[name]} ${staleCursor}`,
         inputSchema,
         annotations: {
           readOnlyHint: true,
@@ -102,17 +87,17 @@ export function createServer(
           openWorldHint: true,
         },
       },
-      async (input, extra) => {
+      async (args, extra) => {
         try {
           const result = await withRequest(
             options.logger,
             name,
-            input.limit,
+            typeof args.limit === "number" ? args.limit : undefined,
             () =>
               withDeadline(
                 extra.signal,
                 options.timeoutMs ?? 30_000,
-                (signal) => reader(name, input, signal),
+                (signal) => reader(readTools[name].parse(args), signal),
               ),
           );
           return {
@@ -125,43 +110,6 @@ export function createServer(
       },
     );
   }
-  for (const name of detailToolNames)
-    server.registerTool(
-      name,
-      {
-        description:
-          "Read a playlist's title, description and privacy by playlist ID.",
-        inputSchema: z.strictObject({
-          playlist_id: z.string().regex(/^[A-Za-z0-9_-]{2,150}$/),
-        }),
-        annotations: {
-          readOnlyHint: true,
-          destructiveHint: false,
-          openWorldHint: true,
-        },
-      },
-      async (input, extra) => {
-        try {
-          const result = await withRequest(
-            options.logger,
-            name,
-            undefined,
-            () =>
-              withDeadline(
-                extra.signal,
-                options.timeoutMs ?? 30_000,
-                (signal) => reader(name, { limit: 1, ...input }, signal),
-              ),
-          );
-          return {
-            structuredContent: result,
-            content: [{ type: "text", text: JSON.stringify(result) }],
-          };
-        } catch (error) {
-          return errorResult(error);
-        }
-      },
-    );
   const writer = options.writer;
   if (writer)
     for (const name of writeToolNames) {

@@ -9,6 +9,7 @@ import { libraryServer } from "../fixtures/library-server.ts";
 import { accountPage } from "../fixtures/account.ts";
 import playlist from "../fixtures/library/playlist.json" with { type: "json" };
 import { serve } from "../../src/serve.ts";
+import { readTools } from "../../src/request.ts";
 
 test("real authentication and list reads trace identity, browse and normalization without private data", async () => {
   const f = await libraryServer();
@@ -18,8 +19,7 @@ test("real authentication and list reads trace identity, browse and normalizatio
     const result = resultSchema.parse(
       await withRequest(c.logger, "youtube_get_watch_later", 5, () =>
         reader(
-          "youtube_get_watch_later",
-          { limit: 5 },
+          readTools.youtube_get_watch_later.parse({ limit: 5 }),
           new AbortController().signal,
         ),
       ),
@@ -111,8 +111,7 @@ for (const failed of [false, true])
             },
           );
           const page = await value.page(
-            "youtube_get_watch_later",
-            { limit: 5 },
+            readTools.youtube_get_watch_later.parse({ limit: 5 }).source,
             signal,
           );
           return { items: page.items };

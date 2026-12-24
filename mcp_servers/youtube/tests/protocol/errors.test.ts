@@ -76,7 +76,7 @@ test("unexpected backend errors do not expose secrets", async () => {
 
 test("deadline aborts backend even if it never settles", async () => {
   let signal: AbortSignal | undefined;
-  const fixture = await connected(async (_name, _input, current) => {
+  const fixture = await connected(async (_request, current) => {
     signal = current;
     return new Promise(() => {});
   }, 20);
@@ -102,7 +102,7 @@ test("client cancellation aborts backend", async () => {
   const stopped = new Promise<void>((resolve) => {
     aborted = resolve;
   });
-  const fixture = await connected(async (_name, _input, signal) => {
+  const fixture = await connected(async (_request, signal) => {
     signal.addEventListener("abort", aborted, { once: true });
     started();
     return new Promise(() => {});

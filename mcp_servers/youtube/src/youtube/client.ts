@@ -2,15 +2,14 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { Innertube, Log, YTNodes } from "youtubei.js";
 import { SafeError } from "../errors.ts";
 import {
-  channelVideosParams,
   normalize,
   playlistDetails,
-  type Kind,
+  type ContinuationToken,
   type Page,
 } from "./normalize.ts";
 import { checkResponse } from "./response.ts";
+import { browseBody, type PlaylistId, type Source } from "./source.ts";
 import { stage } from "../observability/trace.ts";
-import type { ToolName, ReadInput } from "../server.ts";
 
 Log.setLevel(Log.Level.NONE);
 
@@ -52,49 +51,6 @@ const scope = (
   paths: new Set(granted.map((route) => routes[route])),
   attempt,
 });
-
-// The browse request and response kind of each list tool.
-const lists: Record<
-  ToolName,
-  { browse: (input: ReadInput) => Record<string, unknown>; kind: Kind }
-> = {
-  youtube_list_playlists: {
-    browse: () => ({ browseId: "FEplaylist_aggregation" }),
-    kind: "playlists",
-  },
-  youtube_get_playlist: {
-    browse: (input) => ({ browseId: `VL${input.playlist_id}` }),
-    kind: "videos",
-  },
-  youtube_get_watch_later: {
-    browse: () => ({ browseId: "VLWL" }),
-    kind: "videos",
-  },
-  youtube_get_liked_videos: {
-    browse: () => ({ browseId: "VLLL" }),
-    kind: "videos",
-  },
-  youtube_get_watch_history: {
-    browse: () => ({ browseId: "FEhistory" }),
-    kind: "history",
-  },
-  youtube_list_subscriptions: {
-    browse: () => ({ browseId: "FEchannels" }),
-    kind: "channels",
-  },
-  // The Videos-tab params skip loading the channel home first.
-  youtube_get_channel_videos: {
-    browse: (input) => ({
-      browseId: input.channel_id,
-      params: channelVideosParams,
-    }),
-    kind: "channel_videos",
-  },
-  youtube_get_subscription_feed: {
-    browse: () => ({ browseId: "FEsubscriptions" }),
-    kind: "subscription_feed",
-  },
-};
 
 export class YoutubeClient {
   private client: Innertube;
@@ -186,28 +142,26 @@ export class YoutubeClient {
   }
 
   async page(
-    name: ToolName,
-    input: ReadInput,
+    source: Source,
     signal: AbortSignal,
-    continuation?: string,
+    continuation?: ContinuationToken,
   ): Promise<Page> {
-    const { browse, kind } = lists[name];
     return this.use(signal, async (client) => {
       const response = await stage("upstream.request", () =>
         client.actions.execute(
           "/browse",
           continuation
             ? { continuation, parse: false }
-            : { ...browse(input), parse: false },
+            : { ...browseBody(source), parse: false },
         ),
       );
       return stage("normalize", () =>
-        normalize(response.data, kind, { continuation: !!continuation }),
+        normalize(response.data, source.kind, { continuation: !!continuation }),
       );
     });
   }
 
-  async details(playlistId: string, signal: AbortSignal) {
+  async details(playlistId: PlaylistId, signal: AbortSignal) {
     return this.use(signal, async (client) => {
       const response = await stage("upstream.request", () =>
         client.actions.execute("/browse", {

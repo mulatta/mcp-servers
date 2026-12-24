@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { SafeError } from "../errors.ts";
+import type { Cursor } from "../request.ts";
+import { channelVideosParams, type Kind } from "./source.ts";
 
 const playlistSummary = z.strictObject({
   playlist_id: z.string().nullable(),
@@ -40,18 +42,10 @@ export type Item =
   | z.infer<typeof playlistSummary>
   | z.infer<typeof videoSummary>
   | z.infer<typeof channelSummary>;
-export type Page = { items: Item[]; continuation: string | null };
+const tokenSchema = z.string().min(1).brand<"ContinuationToken">();
+export type ContinuationToken = z.output<typeof tokenSchema>;
+export type Page = { items: Item[]; continuation: ContinuationToken | null };
 export type Result = z.infer<typeof resultSchema>;
-export type Kind =
-  | "videos"
-  | "playlists"
-  | "history"
-  | "channels"
-  | "channel_videos"
-  | "subscription_feed";
-
-// Browse params selecting a channel's Videos tab, newest first.
-export const channelVideosParams = "EgZ2aWRlb3PyBgQKAjoA";
 
 export type PlaylistDetails = {
   title: string | null;
@@ -99,7 +93,7 @@ export function playlistDetails(raw: unknown): PlaylistDetails {
 export function resultEnvelope(
   accountId: string,
   items: Item[],
-  cursor: string | null,
+  cursor: Cursor | null,
 ): Result {
   return resultSchema.parse({
     account_id: accountId,
@@ -306,7 +300,7 @@ function list(value: unknown): unknown[] {
   return value;
 }
 
-function continuationToken(endpoint: unknown): string {
+function continuationToken(endpoint: unknown): ContinuationToken {
   const tokens = new Set<string>();
   let visited = 0;
   function visit(value: unknown, depth = 0) {
@@ -331,7 +325,7 @@ function continuationToken(endpoint: unknown): string {
   // Extract only the browse token; UI and mutation commands are never executed.
   visit(endpoint);
   if (tokens.size !== 1) throw new SafeError("UPSTREAM_CHANGED");
-  return [...tokens][0]!;
+  return tokenSchema.parse([...tokens][0]);
 }
 
 export function normalize(
@@ -590,13 +584,13 @@ export function normalize(
     recognized = true;
   }
   function setContinuation(value: unknown) {
+    const token = tokenSchema.safeParse(value);
     if (
-      typeof value !== "string" ||
-      !value ||
-      (page.continuation !== null && page.continuation !== value)
+      !token.success ||
+      (page.continuation !== null && page.continuation !== token.data)
     )
       throw new SafeError("UPSTREAM_CHANGED");
-    page.continuation = value;
+    page.continuation = token.data;
   }
   const response = object(raw);
   // Continuation answers may repeat an empty tab shell in `contents`; their
