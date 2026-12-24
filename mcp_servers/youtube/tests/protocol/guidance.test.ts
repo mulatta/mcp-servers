@@ -119,4 +119,7 @@ test("error messages tell the caller what to do next", () => {
   expect(new SafeError("CHANNEL_NOT_SUBSCRIBED").message).toMatch(
     /Subscribe first\./,
   );
+  expect(new SafeError("CURSOR_INVALID").message).toMatch(
+    /Repeat every argument of the call that returned it/,
+  );
 });

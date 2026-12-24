@@ -173,8 +173,9 @@ for await (const page of walk(client, "youtube_get_watch_later", { limit: 20 }))
 }
 ```
 
-Keep tool, target ID and limit unchanged when passing `next_cursor`. Replaying a
-still-valid cursor returns the same page. Empty `items` with a non-null cursor
+When passing `next_cursor`, call the same tool and repeat every other argument
+of the call that returned it. Any difference returns `CURSOR_INVALID`. Replaying
+a still-valid cursor returns the same page. Empty `items` with a non-null cursor
 is valid: follow the cursor. The server makes at most three additional upstream
 requests per page.
 
@@ -281,7 +282,7 @@ sent).
 | `BROWSER_UNAVAILABLE` | CDP is unreachable or has no default-context page. Check the browser. |
 | `AUTH_REQUIRED` | Not signed in, or YouTube refused the session. Sign in in the browser. |
 | `ACCOUNT_CHANGED` | The browser now holds another account. Confirm it and restart the server. |
-| `CURSOR_INVALID` | The cursor does not belong to this tool, target and limit. |
+| `CURSOR_INVALID` | The cursor does not match this request. Repeat every argument of the call that returned it, or start without a cursor. |
 | `CURSOR_EXPIRED` | The cursor's session ended. Start again without a cursor. |
 | `PLAYLIST_UNAVAILABLE` | The playlist does not exist or this account cannot use it. |
 | `PLAYLIST_ITEM_NOT_FOUND` | A video to move is not in the playlist. Nothing was sent. |
