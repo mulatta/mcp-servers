@@ -1,0 +1,74 @@
+{
+  "contents": {
+    "twoColumnBrowseResultsRenderer": {
+      "tabs": [
+        { "tabRenderer": { "title": "Videos", "selected": false } },
+        {
+          "expandableTabRenderer": {
+            "title": "Search",
+            "selected": true,
+            "content": {
+              "sectionListRenderer": {
+                "contents": [
+                  {
+                    "itemSectionRenderer": {
+                      "contents": [
+                        {
+                          "videoRenderer": {
+                            "videoId": "v0000000021",
+                            "title": { "runs": [{ "text": "Fixture" }] },
+                            "ownerText": { "runs": [{ "text": "Fixture" }] },
+                            "publishedTimeText": { "simpleText": "2 days ago" },
+                            "lengthText": { "simpleText": "1:05" }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "itemSectionRenderer": {
+                      "contents": [
+                        {
+                          "playlistRenderer": {
+                            "playlistId": "PLfixture0001",
+                            "title": { "simpleText": "Fixture" }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "itemSectionRenderer": {
+                      "contents": [
+                        {
+                          "videoRenderer": {
+                            "videoId": "v0000000022",
+                            "title": { "runs": [{ "text": "Fixture" }] },
+                            "publishedTimeText": {
+                              "simpleText": "3 weeks ago"
+                            },
+                            "lengthText": { "simpleText": "1:00:00" }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "continuationItemRenderer": {
+                      "continuationEndpoint": {
+                        "continuationCommand": {
+                          "token": "fixture-next",
+                          "request": "CONTINUATION_REQUEST_TYPE_BROWSE"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

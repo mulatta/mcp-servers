@@ -57,7 +57,7 @@ holds<
 holds<
   Equal<
     ReadRequest<"youtube_get_channel_videos">["source"]["kind"],
-    "channel_videos"
+    "channel_videos" | "channel_search"
   >
 >();
 holds<
@@ -88,6 +88,8 @@ export const illegal = () => [
   { kind: "videos", playlist_id: channel_id } satisfies Source,
   // @ts-expect-error unparsed text may be blank, which would read plain history
   { kind: "history", query: "" } satisfies Source,
+  // @ts-expect-error a search needs its query
+  { kind: "channel_search", channel_id } satisfies Source,
   {
     tool: "youtube_get_watch_history",
     limit: 50,

@@ -350,7 +350,13 @@ export function normalize(
         ).tabs,
       );
       const selected = tabs
-        .map((t) => object(object(t).tabRenderer))
+        .map((t) =>
+          object(
+            kind === "channel_search"
+              ? object(t).expandableTabRenderer
+              : object(t).tabRenderer,
+          ),
+        )
         .filter((t) => t.selected === true);
       if (selected.length !== 1) throw new SafeError("UPSTREAM_CHANGED");
       if (kind === "channel_videos") {
@@ -459,7 +465,21 @@ export function normalize(
       );
       return;
     }
+    if (n.playlistRenderer && kind === "channel_search") {
+      recognized = true;
+      return;
+    }
     if (n.messageRenderer) {
+      // YouTube puts the query itself in the second run, so only the first is read.
+      const runs = object(object(n.messageRenderer).text).runs;
+      if (
+        kind === "channel_search" &&
+        object(first(runs)).text ===
+          'This channel has no content that matched "'
+      ) {
+        recognized = true;
+        return;
+      }
       // A recognized explicit message is YouTube's empty-list representation.
       const message = text(object(n.messageRenderer).text);
       if (
@@ -556,7 +576,7 @@ export function normalize(
         url: vid ? `https://www.youtube.com/watch?v=${vid}` : null,
         // On a channel's own tab the first lockup row holds views, not the channel.
         channel_name:
-          kind === "channel_videos"
+          kind === "channel_videos" || kind === "channel_search"
             ? null
             : text(
                 v.shortBylineText ??
@@ -569,7 +589,7 @@ export function normalize(
         watched_percent: watchedPercent(v, lockup),
         duration_seconds: duration(v, lockup),
         ...(kind === "history" ? { watched_at: null, group_label: group } : {}),
-        ...(kind === "channel_videos"
+        ...(kind === "channel_videos" || kind === "channel_search"
           ? { published_text: published(v, rows) }
           : {}),
         ...(kind === "subscription_feed"

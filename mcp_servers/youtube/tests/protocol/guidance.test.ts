@@ -102,6 +102,7 @@ test("read tool descriptions explain the arguments that change the result", asyn
       youtube_get_playlist: filtered,
       youtube_get_watch_later: filtered,
       youtube_get_watch_history: [/query keeps only/],
+      youtube_get_channel_videos: [/query searches/],
     };
     for (const [name, patterns] of Object.entries(guidance))
       for (const pattern of patterns)

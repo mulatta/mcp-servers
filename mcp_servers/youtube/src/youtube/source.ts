@@ -21,11 +21,13 @@ export type Source =
   | { kind: "history"; query: QueryText | null }
   | { kind: "channels" }
   | { kind: "channel_videos"; channel_id: ChannelId }
+  | { kind: "channel_search"; channel_id: ChannelId; query: QueryText }
   | { kind: "subscription_feed" };
 export type Kind = Source["kind"];
 
 // Browse params selecting a channel's Videos tab, newest first.
 export const channelVideosParams = "EgZ2aWRlb3PyBgQKAjoA";
+const channelSearchParams = "EgZzZWFyY2jyBgQKAloA";
 
 export function browseBody(source: Source): {
   browseId: string;
@@ -45,6 +47,12 @@ export function browseBody(source: Source): {
       return { browseId: "FEchannels" };
     case "channel_videos":
       return { browseId: source.channel_id, params: channelVideosParams };
+    case "channel_search":
+      return {
+        browseId: source.channel_id,
+        params: channelSearchParams,
+        query: source.query,
+      };
     case "subscription_feed":
       return { browseId: "FEsubscriptions" };
   }

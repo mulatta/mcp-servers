@@ -101,8 +101,17 @@ export const readTools = {
   ),
   youtube_get_channel_videos: list(
     "youtube_get_channel_videos",
-    z.strictObject({ ...paging, channel_id: channelId }),
-    ({ channel_id }) => ({ source: { kind: "channel_videos", channel_id } }),
+    z.strictObject({
+      ...paging,
+      channel_id: channelId,
+      query: queryText.optional(),
+    }),
+    ({ channel_id, query }) => ({
+      source:
+        query === undefined
+          ? { kind: "channel_videos", channel_id }
+          : { kind: "channel_search", channel_id, query },
+    }),
   ),
   youtube_get_subscription_feed: list(
     "youtube_get_subscription_feed",
