@@ -225,7 +225,12 @@ pass only descriptions and error messages to the model.
   draft stores a new one and deletes the old in one request; use the returned
   ID. A reply (`reply_to_email_id`) threads under the original.
 - **Sending** submits the message and, once Stalwart accepts it, files it in
-  Sent without `$draft`. It cannot be recalled.
+  Sent without `$draft`. It cannot be recalled. The result lists `recipients`
+  with `email` and `status`: `queued`, or `refused` with the server's
+  `smtp_reply`. An address without a reply was dropped as invalid. Queued is not
+  delivered, because another mail server can still refuse the message later.
+  When every recipient is refused, the message goes back to Drafts and the call
+  fails with `RECIPIENTS_REFUSED`.
 - **No invitations.** Over JMAP, Stalwart sends invitations only when a write
   asks for them, and every event write of this server asks it not to. Events
   with participants are left alone, because a change that the participants never
@@ -263,9 +268,17 @@ pass only descriptions and error messages to the model.
 ## Errors
 
 Failures return `isError: true` with a text block holding JSON
-`{ "code", "message" }`. Raw upstream errors are never returned. Requests
-running past 30 seconds return `TIMEOUT` (writes: `WRITE_OUTCOME_UNKNOWN` once
-sent).
+`{ "code", "message" }`. Raw upstream errors are never returned, except the SMTP
+reply for a refused recipient. Requests running past 30 seconds return `TIMEOUT`
+(writes: `WRITE_OUTCOME_UNKNOWN` once sent).
+
+The sending tools add `details` when they know how far the call came: `applied`
+lists the steps that applied, `stopped_at` names the step that failed or whose
+outcome is unknown, `reason` is the code of a known failure, and `email_id`,
+`submission_id` and `recipients` follow where they exist. The steps are
+`store_draft`, `submit`, `file_in_sent`, `check_recipients` and
+`return_to_drafts`. When `applied` lists `submit`, send again only to recipients
+that `details` lists as refused.
 
 | Code | Meaning and what to do |
 | ----------------------- | --------------------------------------------------------------------------- |
@@ -287,6 +300,8 @@ sent).
 | `VACATION_SCRIPT` | The Sieve script belongs to the vacation reply. Use `pim_set_vacation`. Nothing was changed. |
 | `VACATION_TEXT_REQUIRED` | The vacation reply cannot be on without a text. Pass `text_body`. Nothing was changed. |
 | `STATE_CHANGED` | Another client changed the same data twice during the call. Nothing was changed. Call again. |
+| `RECIPIENTS_REFUSED` | Stalwart refused every recipient. Nobody gets the message, which is in Drafts. |
+| `PARTLY_APPLIED` | Some steps applied before a later one failed. Read `details` and do not repeat the call. |
 | `WRITE_REJECTED` | Stalwart refused the change. Nothing was changed. |
 | `RATE_LIMITED` | Stalwart rate limited the request. Wait. |
 | `UPSTREAM_CHANGED` | Stalwart answered in a shape this server does not support. |

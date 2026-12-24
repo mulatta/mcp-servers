@@ -1,8 +1,21 @@
 import { z } from "zod";
-import { SafeError } from "../errors.ts";
-import type { Attempt, Jmap } from "../jmap/client.ts";
-import { tool } from "./define.ts";
+import {
+  SafeError,
+  safeError,
+  stoppedWrite,
+  type Step,
+  type WriteDetails,
+} from "../errors.ts";
+import { argsOf, type Call, type Jmap } from "../jmap/client.ts";
+import { tool, type ToolContext } from "./define.ts";
 import { requireRole } from "./mail-write.ts";
+import {
+  deliveriesOf,
+  nobodyAccepted,
+  recipientsOf,
+  type Deliveries,
+  type Recipient,
+} from "./recipients.ts";
 import { entry, expect, getList, id } from "./schema.ts";
 import { created, single } from "./set.ts";
 
@@ -35,6 +48,10 @@ const identities = z.object({
     z.object({ id: z.string(), name: z.string(), email: z.string() }),
   ),
 });
+const addressList = z
+  .array(z.object({ email: z.string().nullable() }))
+  .nullable()
+  .optional();
 const stored = z.object({
   id: z.string(),
   subject: z.string().nullable().optional(),
@@ -42,10 +59,10 @@ const stored = z.object({
   references: z.array(z.string()).nullable().optional(),
   mailboxIds: z.record(z.string(), z.boolean()).optional(),
   keywords: z.record(z.string(), z.boolean()).optional(),
-  from: z
-    .array(z.object({ email: z.string().nullable() }))
-    .nullable()
-    .optional(),
+  from: addressList,
+  to: addressList,
+  cc: addressList,
+  bcc: addressList,
 });
 
 /** Everything a draft or send needs to know before writing, in one read. */
@@ -66,6 +83,9 @@ async function prepare(jmap: Jmap, signal: AbortSignal, emailIds: string[]) {
             "mailboxIds",
             "keywords",
             "from",
+            "to",
+            "cc",
+            "bcc",
           ],
         },
       ],
@@ -227,57 +247,156 @@ export const deleteDraft = tool({
   },
 });
 
-/** Submits `emailId` (an ID or a creation reference) and files it in Sent. */
+interface Submission {
+  identityId: string;
+  addresses: string[];
+  email: { id: string } | { create: Record<string, unknown> };
+}
+
 async function submit(
-  jmap: Jmap,
-  signal: AbortSignal,
-  attempt: Attempt,
-  prepared: Prepared,
-  identityId: string,
-  emailId: string,
-  create?: Record<string, unknown>,
+  { jmap, signal, attempt }: ToolContext,
+  { drafts, sent }: Prepared,
+  { identityId, addresses, email }: Submission,
 ) {
-  const results = await jmap.call(
+  const store: Call[] =
+    "create" in email
+      ? [["Email/set", { create: { draft: email.create } }]]
+      : [];
+  const answers = await jmap.answers(
     ["mail", "submission"],
     [
-      ...(create
-        ? [
-            ["Email/set", { create: { draft: create } }] as [
-              string,
-              Record<string, unknown>,
-            ],
-          ]
-        : []),
+      ...store,
       [
         "EmailSubmission/set",
         {
-          create: { send: { identityId, emailId } },
+          create: {
+            send: { identityId, emailId: "id" in email ? email.id : "#draft" },
+          },
           onSuccessUpdateEmail: {
             "#send": {
-              [`mailboxIds/${prepared.drafts}`]: null,
-              [`mailboxIds/${prepared.sent}`]: true,
+              [`mailboxIds/${drafts}`]: null,
+              [`mailboxIds/${sent}`]: true,
               "keywords/$draft": null,
             },
           },
         },
       ],
+      [
+        "EmailSubmission/get",
+        { ids: ["#send"], properties: ["deliveryStatus"] },
+      ],
     ],
     signal,
     { attempt },
   );
-  const draftId = create ? created(results[0], "draft") : emailId;
-  return { email_id: draftId, submission_id: created(results.at(-1), "send") };
+  const before: Step[] = "create" in email ? ["store_draft"] : [];
+  const email_id =
+    "id" in email ? email.id : created(argsOf(answers.shift()?.[0]), "draft");
+  const [submission, status] = answers;
+  const refusedByAll = (recipients: Recipient[]) =>
+    new SafeError("RECIPIENTS_REFUSED", {
+      applied: before,
+      stopped_at: "submit",
+      email_id,
+      recipients,
+    });
+
+  let submission_id: string;
+  try {
+    submission_id = created(argsOf(submission?.[0]), "send");
+  } catch (error) {
+    if (error instanceof SafeError && error.code === "RECIPIENTS_REFUSED")
+      throw refusedByAll(recipientsOf(addresses, {}));
+    throw stoppedWrite(error, {
+      applied: before,
+      stopped_at: "submit",
+      email_id,
+    });
+  }
+  const ids = { email_id, submission_id };
+
+  let applied: Step[] = [...before, "submit"];
+  let filing: SafeError | undefined;
+  try {
+    single(argsOf(submission?.[1]), "updated", email_id);
+    applied = [...applied, "file_in_sent"];
+  } catch (error) {
+    filing = safeError(error);
+  }
+
+  let deliveries: Deliveries;
+  try {
+    deliveries = deliveriesOf(argsOf(status?.[0]));
+  } catch (error) {
+    throw stoppedWrite(error, {
+      applied,
+      stopped_at: "check_recipients",
+      ...ids,
+    });
+  }
+  const recipients = recipientsOf(addresses, deliveries);
+
+  if (nobodyAccepted(deliveries)) {
+    const left: WriteDetails = {
+      applied,
+      stopped_at: "return_to_drafts",
+      ...ids,
+      recipients,
+    };
+    attempt.details = left;
+    try {
+      const [answer] = await jmap.call(
+        ["mail"],
+        [
+          [
+            "Email/set",
+            {
+              update: {
+                [email_id]: {
+                  [`mailboxIds/${drafts}`]: true,
+                  [`mailboxIds/${sent}`]: null,
+                  "keywords/$draft": true,
+                },
+              },
+            },
+          ],
+        ],
+        signal,
+        { attempt },
+      );
+      single(answer, "updated", email_id);
+    } catch (error) {
+      throw stoppedWrite(error, left);
+    }
+    throw refusedByAll(recipients);
+  }
+  if (filing)
+    throw stoppedWrite(filing, {
+      applied,
+      stopped_at: "file_in_sent",
+      ...ids,
+      recipients,
+    });
+  return { ...ids, recipients };
 }
 
+const addressesOf = (
+  email: Partial<Record<"to" | "cc" | "bcc", z.infer<typeof addressList>>>,
+) =>
+  [email.to, email.cc, email.bcc].flatMap((list) =>
+    (list ?? []).map((person) => person.email ?? ""),
+  );
+
 const sendNote =
-  "Sends real mail immediately; it cannot be recalled. Not idempotent: on WRITE_OUTCOME_UNKNOWN, check Sent before retrying or it may be sent twice.";
+  "Sends real mail at once; it cannot be recalled. recipients lists each address as queued or refused. A refusal carries the server's smtp_reply; without one the address was dropped as invalid. Queued is not delivered: another mail server can still refuse the email later. When every recipient is refused, the call fails with RECIPIENTS_REFUSED and the email is in Drafts. Not idempotent. On an error whose details.applied lists submit, send again only to recipients that details lists as refused. On any other WRITE_OUTCOME_UNKNOWN, check Sent before retrying or it may be sent twice: an email there was submitted, though its recipients may have refused it.";
 
 export const sendDraft = tool({
   name: "pim_send_draft",
   effect: "send",
   description: `Send an existing draft from the Drafts mailbox and move it to Sent. The identity defaults to the one matching the draft's From. ${sendNote}`,
   input: { email_id: id, identity_id: id.optional() },
-  async run(input, { jmap, signal, attempt }) {
+  async run(input, context) {
+    const { jmap, signal } = context;
     const prepared = await prepare(jmap, signal, [input.email_id]);
     const draft = requireDraft(prepared, input.email_id);
     const identity = identityFor(
@@ -285,31 +404,32 @@ export const sendDraft = tool({
       input.identity_id,
       draft.from?.[0]?.email,
     );
-    return submit(jmap, signal, attempt, prepared, identity.id, input.email_id);
+    return submit(context, prepared, {
+      identityId: identity.id,
+      addresses: addressesOf(draft),
+      email: { id: input.email_id },
+    });
   },
 });
 
 export const sendEmail = tool({
   name: "pim_send_email",
   effect: "send",
-  description: `Compose a plain-text email and send it in one step; it is stored in Sent. ${replyNote} If the server refuses to send, the message stays in Drafts. ${sendNote}`,
+  description: `Compose a plain-text email and send it in one step; it is stored in Sent. ${replyNote} If the server stores the email but refuses to send it, it stays in Drafts as details.email_id: send that draft instead of repeating this call. ${sendNote}`,
   input: compose,
   check: hasSubject,
-  async run(input, { jmap, signal, attempt }) {
+  async run(input, context) {
+    const { jmap, signal } = context;
     const prepared = await prepare(
       jmap,
       signal,
       input.reply_to_email_id ? [input.reply_to_email_id] : [],
     );
     const { identity, email } = draftBody(prepared, input);
-    return submit(
-      jmap,
-      signal,
-      attempt,
-      prepared,
-      identity.id,
-      "#draft",
-      email,
-    );
+    return submit(context, prepared, {
+      identityId: identity.id,
+      addresses: addressesOf(input),
+      email: { create: email },
+    });
   },
 });

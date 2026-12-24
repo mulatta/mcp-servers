@@ -1,3 +1,5 @@
+import type { Recipient } from "./tools/recipients.ts";
+
 const messages = {
   AUTH_REQUIRED:
     "The mail server refused this server's password; it may have been revoked. The operator must issue a new one and restart the server.",
@@ -33,6 +35,10 @@ const messages = {
     "The vacation reply cannot be on without a text. Call again with text_body. Nothing was changed.",
   STATE_CHANGED:
     "Another client changed the same data during this call. Nothing was changed. Call again.",
+  RECIPIENTS_REFUSED:
+    "The mail server refused every recipient, so nobody gets this email. It is in Drafts as details.email_id: correct that draft instead of writing a new one.",
+  PARTLY_APPLIED:
+    "Part of this change applied before a later step failed. Do not repeat the call. details names the steps that applied, the step that failed and the IDs.",
   WRITE_REJECTED: "The mail server refused the change. Nothing was changed.",
   RATE_LIMITED: "The mail server rate limited this request. Try again later.",
   UPSTREAM_CHANGED: "The mail server returned an unsupported response.",
@@ -47,27 +53,62 @@ export function isErrorCode(value: unknown): value is ErrorCode {
   return typeof value === "string" && Object.hasOwn(messages, value);
 }
 
+export type Step =
+  | "store_draft"
+  | "submit"
+  | "check_recipients"
+  | "file_in_sent"
+  | "return_to_drafts";
+
+export interface WriteDetails {
+  applied: Step[];
+  stopped_at: Step;
+  reason?: ErrorCode;
+  recipients?: Recipient[];
+  [id: `${string}_id`]: string;
+}
+
 export class SafeError extends Error {
   readonly code: ErrorCode;
-  constructor(code: ErrorCode) {
+  readonly details: WriteDetails | undefined;
+  constructor(code: ErrorCode, details?: WriteDetails) {
     super(messages[code]);
     this.code = code;
+    this.details = details;
     this.name = "SafeError";
   }
 }
 
 export function safeError(error: unknown): SafeError {
   return error instanceof SafeError
-    ? new SafeError(error.code)
+    ? new SafeError(error.code, error.details)
     : new SafeError("UPSTREAM_UNAVAILABLE");
 }
 
+const unknownOutcome: readonly ErrorCode[] = [
+  "WRITE_OUTCOME_UNKNOWN",
+  "UPSTREAM_UNAVAILABLE",
+  "UPSTREAM_CHANGED",
+];
+
+export function stoppedWrite(cause: unknown, details: WriteDetails): SafeError {
+  const error = safeError(cause);
+  if (unknownOutcome.includes(error.code))
+    return new SafeError("WRITE_OUTCOME_UNKNOWN", details);
+  return details.applied.length
+    ? new SafeError("PARTLY_APPLIED", { ...details, reason: error.code })
+    : error;
+}
+
 export function errorResult(error: unknown) {
-  const { code, message } = safeError(error);
+  const { code, message, details } = safeError(error);
   return {
     isError: true,
     content: [
-      { type: "text" as const, text: JSON.stringify({ code, message }) },
+      {
+        type: "text" as const,
+        text: JSON.stringify({ code, message, details }),
+      },
     ],
   };
 }

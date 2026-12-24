@@ -104,13 +104,12 @@ the blob, no client lists it, and it expires after an hour.
 1. **A write is sent once.** The server never repeats a write whose outcome it
    does not know.
 1. **Success means that the effect happened.** A tool confirms the effect that
-   its name promises, not that Stalwart accepted the request. **Not built yet**
-   for [sending](#sending).
+   its name promises, not that Stalwart accepted the request.
 1. **"Nothing was changed" is a fact.** A tool says so only when Stalwart
    confirmed that no part of the call applied. When a call has several steps and
    a later one failed, the error says which steps applied and names the IDs. A
    call on a list of emails succeeds when at least one changed, and the result
-   names the ones that did not. **Not built yet** for calls with several steps.
+   names the ones that did not. **Not built yet** for `pim_update_draft`.
 1. **Nothing disappears silently.** When a write would drop content or switch
    something off that the caller did not name, the tool refuses or reports it.
    **Not built yet** for [drafts](#drafts), and for the parts of a contact that
@@ -168,8 +167,6 @@ accepted submission is not a sent mail.
 - Stalwart files the message in Sent as part of the submission. Filing it
   afterwards would leave a sent message in Drafts if the server stopped in
   between, and the agent could then send it twice.
-
-All but the last are **not built yet**.
 
 ### Drafts
 

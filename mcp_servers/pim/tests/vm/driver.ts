@@ -9,6 +9,7 @@ const url = new URL(process.env.PIM_VM_URL ?? "http://127.0.0.1:8766/mcp");
 const token = readFileSync(process.env.PIM_VM_TOKEN_FILE!, "utf8").trim();
 const self = process.env.PIM_VM_ADDRESS!;
 const friend = process.env.PIM_VM_FRIEND!;
+const nobody = process.env.PIM_VM_NOBODY;
 const stalwart = process.env.PIM_VM_STALWART!;
 const user = process.env.PIM_VM_USER!;
 const authorization = `Basic ${Buffer.from(`${user}:${process.env.PIM_VM_PASS}`).toString("base64")}`;
@@ -16,9 +17,11 @@ const authorization = `Basic ${Buffer.from(`${user}:${process.env.PIM_VM_PASS}`)
 type Result = Record<string, any>;
 class ToolError extends Error {
   readonly code: string;
-  constructor(code: string) {
+  readonly details: Result;
+  constructor(code: string, details: Result = {}) {
     super(code);
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -53,18 +56,21 @@ async function call(
 ): Promise<Result> {
   const result = await rpc("tools/call", { name, arguments: args });
   const text = (result.content as { text: string }[])[0]?.text ?? "{}";
-  if (result.isError) throw new ToolError(JSON.parse(text).code ?? text);
+  if (result.isError) {
+    const { code, details } = JSON.parse(text);
+    throw new ToolError(code ?? text, details);
+  }
   return result.structuredContent as Result;
 }
 async function refused(
   code: string,
   name: string,
   args: Record<string, unknown>,
-) {
+): Promise<Result> {
   try {
     await call(name, args);
   } catch (error) {
-    if (error instanceof ToolError && error.code === code) return;
+    if (error instanceof ToolError && error.code === code) return error.details;
     throw error;
   }
   throw new Error(`${name} should fail with ${code}`);
@@ -202,6 +208,11 @@ await step("send", async () => {
     text_body: "Hello from the VM.\nSecond line.",
   });
   check(sent.submission_id, "submission");
+  check(
+    JSON.stringify(sent.recipients) ===
+      JSON.stringify([{ email: friend, status: "queued" }]),
+    "the recipient is queued",
+  );
   const copy = await filedInSent(`${marker} hello`);
   check(
     copy.email_id === sent.email_id && !copy.flags.draft,
@@ -237,6 +248,75 @@ await step("reply and send a draft", async () => {
   check(sent.email_id === draftId, "same email");
   const copy = await filedInSent(`${marker} draft`);
   check(copy.email_id === draftId && !copy.flags.draft, "draft filed in Sent");
+});
+
+await step("refused recipients", async () => {
+  if (!nobody) return;
+  const inDrafts = async (email_id: string) => {
+    const email = await call("pim_get_email", { email_id });
+    check(
+      email.mailbox_ids.join() === roles.drafts && email.flags.draft,
+      "a refused email is a draft in Drafts only",
+    );
+  };
+  const mail = { subject: `${marker} refused`, text_body: "Hello?" };
+  const everyone = await refused("RECIPIENTS_REFUSED", "pim_send_email", {
+    ...mail,
+    to: [{ email: nobody }],
+  });
+  const [only] = everyone.recipients;
+  check(
+    everyone.recipients.length === 1 &&
+      only.email === nobody &&
+      only.status === "refused" &&
+      only.smtp_reply.startsWith("550 "),
+    "the refused recipient and the SMTP reply",
+  );
+  await inDrafts(everyone.email_id);
+  const again = await refused("RECIPIENTS_REFUSED", "pim_send_draft", {
+    email_id: everyone.email_id,
+  });
+  check(again.email_id === everyone.email_id, "the same draft");
+  await inDrafts(everyone.email_id);
+  await call("pim_delete_draft", { email_id: everyone.email_id });
+
+  const invalid = await refused("RECIPIENTS_REFUSED", "pim_send_email", {
+    ...mail,
+    to: [{ email: "somebody@host.invalid" }],
+  });
+  check(
+    JSON.stringify(invalid.recipients) ===
+      JSON.stringify([{ email: "somebody@host.invalid", status: "refused" }]),
+    "an address that Stalwart drops",
+  );
+  await inDrafts(invalid.email_id);
+  await call("pim_delete_draft", { email_id: invalid.email_id });
+
+  const shouted = friend.toUpperCase();
+  const mixed = await call("pim_create_draft", {
+    ...mail,
+    subject: `${marker} partly refused`,
+    to: [{ email: shouted }],
+    cc: [{ email: nobody }],
+    bcc: [{ email: "somebody@host.invalid" }],
+  });
+  const some = await call("pim_send_draft", { email_id: mixed.email_id });
+  check(
+    JSON.stringify(
+      some.recipients.map((person: Result) => [person.email, person.status]),
+    ) ===
+      JSON.stringify([
+        [shouted, "queued"],
+        [nobody, "refused"],
+        ["somebody@host.invalid", "refused"],
+      ]),
+    "one queued and two refused",
+  );
+  const copy = await call("pim_get_email", { email_id: some.email_id });
+  check(
+    copy.mailbox_ids.join() === roles.sent && !copy.flags.draft,
+    "a partly refused email is in Sent",
+  );
 });
 
 await step("flags and tags", async () => {

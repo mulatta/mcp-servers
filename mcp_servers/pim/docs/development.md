@@ -44,11 +44,11 @@ in, and the flakelet artifact with every tool allowed by name. It:
    never had one, that mail still arrives, that a new text replaces an HTML body
    that another client wrote, and that Stalwart refuses an old `ifInState`;
 1. runs `tests/vm/driver.ts` over HTTP, which exercises every tool: drafts,
-   sending to the second account, replies, flags and tags, mailboxes, trash
-   and destroy, Sieve, vacation, calendar and contacts, then removes what it
-   made. With the `phone` password it also stores calendar entries over CalDAV,
-   as another client would: recurring events, events with participants and a
-   task;
+   sending to the second account and to refused addresses, replies, flags and
+   tags, mailboxes, trash and destroy, Sieve, vacation, calendar and contacts,
+   then removes what it made. With the `phone` password it also stores calendar
+   entries over CalDAV, as another client would: recurring events, events with
+   participants and a task;
 1. checks that the second account received the mail;
 1. purges the second account and checks that Stalwart deletes mail that is in
    Trash or Junk, also when it is in the Inbox too;
@@ -84,8 +84,9 @@ that receives the run's mail; both must be allowed to use mail on the server.
    address, and your own login name, which every run refuses.
 1. `npm run live:test` confirms the password belongs to the test account, serves
    pim-mcp on a loopback port with a throwaway token and every tool, and runs
-   the same driver as the VM test. The run leaves the second account with two
-   received messages; everything else it creates it deletes. Delete the run's
+   the same driver as the VM test, without the step that sends to an address
+   nobody has. The run leaves the second account with two received messages;
+   everything else it creates it deletes. Delete the run's
    password afterwards.
 
 The driver turns the vacation reply on and off, activates and deletes a Sieve

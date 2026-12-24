@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SafeError, type ErrorCode } from "../errors.ts";
+import { SafeError, type ErrorCode, type WriteDetails } from "../errors.ts";
 import type { Password } from "../auth/password.ts";
 import type { Logger } from "../observability/logger.ts";
 
@@ -18,10 +18,18 @@ export type Capability = Exclude<keyof typeof using, "core">;
 /** Tracks whether a write left this process, so failures after it read as unknown. */
 export interface Attempt {
   dispatched: boolean;
+  details?: WriteDetails;
 }
 
 export type Args = Record<string, unknown>;
 export type Call = [method: string, args: Args];
+export type Answer = { args: Args } | { error: SafeError };
+
+export function argsOf(answer: Answer | undefined): Args {
+  if (!answer) throw new SafeError("WRITE_OUTCOME_UNKNOWN");
+  if ("error" in answer) throw answer.error;
+  return answer.args;
+}
 
 const sessionSchema = z.object({
   apiUrl: z.string(),
@@ -106,6 +114,20 @@ export class Jmap {
     signal: AbortSignal,
     options: { attempt?: Attempt } = {},
   ): Promise<Args[]> {
+    const answers = await this.answers(capabilities, calls, signal, options);
+    return answers.map(([first]) => {
+      if (!first) throw this.failed(calls, options.attempt, "UPSTREAM_CHANGED");
+      return argsOf(first);
+    });
+  }
+
+  // onSuccessUpdateEmail answers a second time under the same call ID (RFC 8621 7.5).
+  async answers(
+    capabilities: Capability[],
+    calls: Call[],
+    signal: AbortSignal,
+    options: { attempt?: Attempt } = {},
+  ): Promise<Answer[][]> {
     const write = options.attempt;
     const authorization = this.credentials.authorization();
     const session = await this.currentSession(signal);
@@ -157,28 +179,19 @@ export class Jmap {
       parsed.data.sessionState !== this.sessionState
     )
       this.session = undefined;
-    return this.results(calls, parsed.data.methodResponses, write);
+    return calls.map((_call, index) =>
+      parsed.data.methodResponses
+        .filter(([, , id]) => id === `c${index}`)
+        .map(([name, args]) => this.answer(name, args, write)),
+    );
   }
 
-  private results(
-    calls: Call[],
-    responses: [string, Args, string][],
-    write: Attempt | undefined,
-  ): Args[] {
-    return calls.map((_call, index) => {
-      // A method may answer with several responses; the first one with the
-      // call's ID and name, or an error, is the answer.
-      const answer = responses.find(([, , id]) => id === `c${index}`);
-      if (!answer) throw this.failed(calls, write, "UPSTREAM_CHANGED");
-      const [name, args] = answer;
-      if (name === "error") {
-        const type = typeof args.type === "string" ? args.type : "";
-        if (type === "serverFail" && write)
-          throw new SafeError("WRITE_OUTCOME_UNKNOWN");
-        throw new SafeError(methodErrors[type] ?? "UPSTREAM_CHANGED");
-      }
-      return args;
-    });
+  private answer(name: string, args: Args, write?: Attempt): Answer {
+    if (name !== "error") return { args };
+    const type = typeof args.type === "string" ? args.type : "";
+    if (type === "serverFail" && write)
+      return { error: new SafeError("WRITE_OUTCOME_UNKNOWN") };
+    return { error: new SafeError(methodErrors[type] ?? "UPSTREAM_CHANGED") };
   }
 
   private failed(

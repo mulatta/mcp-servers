@@ -18,7 +18,7 @@ const setErrors: Record<string, ErrorCode> = {
   invalidEmail: "INVALID_REQUEST",
   alreadyExists: "INVALID_REQUEST",
   tooManyRecipients: "INVALID_REQUEST",
-  noRecipients: "INVALID_REQUEST",
+  noRecipients: "RECIPIENTS_REFUSED",
   invalidRecipients: "INVALID_REQUEST",
 };
 const setErrorCode = (error: unknown): ErrorCode => {
