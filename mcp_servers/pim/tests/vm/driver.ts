@@ -165,7 +165,7 @@ const roles: Record<string, string> = {};
 
 await step("tools listed", async () => {
   const { tools } = await rpc("tools/list", {});
-  check(tools.length === 41, "every tool allowed");
+  check(tools.length === 44, "every tool allowed");
 });
 
 await step("mailboxes and identities", async () => {
@@ -2171,6 +2171,149 @@ await step("a value that moves to another field", async () => {
     await call("pim_delete_contact", { contact_id: id });
 });
 
+const person = async (name: string, address_book_id: string) =>
+  (
+    await call("pim_create_contact", {
+      address_book_id,
+      given_name: word,
+      surname: name,
+    })
+  ).contact_id;
+
+await step("contact groups", async () => {
+  const [{ address_book_id }] = (await call("pim_list_address_books")).items;
+  const ada = await person("Ada", address_book_id);
+  const bob = await person("Bob", address_book_id);
+  const { group_id } = await call("pim_create_contact_group", {
+    address_book_id,
+    name: `${marker} team`,
+    contact_ids: [ada],
+  });
+  const members = async () =>
+    (await call("pim_get_contact", { contact_id: group_id })).members;
+  const add = { group_id, contact_ids: [ada, bob] };
+  check(
+    (await call("pim_add_contacts_to_group", add)).added.join() === bob &&
+      (await call("pim_add_contacts_to_group", add)).added.length === 0,
+    "only the new member is added, once",
+  );
+  await until("members in the search index", async () =>
+    (await members()).every((one: Result) => one.contact_ids.length)
+      ? true
+      : undefined,
+  );
+  const both = await members();
+  check(
+    both
+      .flatMap((one: Result) => one.contact_ids)
+      .sort()
+      .join() === [ada, bob].sort().join() &&
+      both.some((one: Result) => one.names.join() === `${word} Bob`),
+    `the members: ${JSON.stringify(both)}`,
+  );
+  await until("the group in the search index", async () => {
+    const { items } = await call("pim_search_contacts", { kind: "group" });
+    check(
+      items.every((item: Result) => item.kind === "group"),
+      "only groups",
+    );
+    return items.some((item: Result) => item.contact_id === group_id)
+      ? true
+      : undefined;
+  });
+
+  await call("pim_delete_contact", { contact_id: ada });
+  await until("a member without a contact", async () =>
+    (await members()).some((one: Result) => one.contact_ids.length === 0)
+      ? true
+      : undefined,
+  );
+  for (const { uid } of both)
+    check(
+      (
+        await call("pim_remove_contacts_from_group", {
+          group_id,
+          member_uids: [uid],
+        })
+      ).removed.join() === uid,
+      "the member is removed",
+    );
+  check((await members()).length === 0, "an empty group");
+  await call("pim_add_contacts_to_group", { group_id, contact_ids: [bob] });
+  check((await members()).length === 1, "an empty group takes a member");
+  await refused("NOT_A_GROUP", "pim_add_contacts_to_group", {
+    group_id: bob,
+    contact_ids: [bob],
+  });
+  await refused("NOT_FOUND", "pim_add_contacts_to_group", {
+    group_id,
+    contact_ids: [ada],
+  });
+  for (const contact_id of [group_id, bob])
+    await call("pim_delete_contact", { contact_id });
+});
+
+await step("one contact in two address books", async () => {
+  const [{ address_book_id: first }] = (await call("pim_list_address_books"))
+    .items;
+  const { created } = await jmap("AddressBook/set", {
+    create: { new: { name: `${marker} copies` } },
+  });
+  const second = created.new.id;
+  const count = 110;
+  const store = async (book: string, name: string) => {
+    const people = Array.from({ length: count }, (_, index) => [
+      `p${index}`,
+      {
+        "@type": "Card",
+        version: "1.0",
+        uid: `${marker}-${index}`,
+        name: { full: `${name} ${index}` },
+        addressBookIds: { [book]: true },
+      },
+    ]);
+    const answer = await jmap("ContactCard/set", {
+      create: Object.fromEntries(people),
+    });
+    return people.map(([key]) => answer.created[key as string].id as string);
+  };
+  const originals = await store(first, "Home");
+  const copies = await store(second, "Work");
+
+  const { group_id } = await call("pim_create_contact_group", {
+    address_book_id: first,
+    name: `${marker} copies`,
+    contact_ids: originals.slice(0, 100),
+  });
+  const members = await until("the copies in the search index", async () => {
+    const group = await call("pim_get_contact", { contact_id: group_id });
+    return group.members.every((one: Result) => one.contact_ids.length === 2)
+      ? (group.members as Result[])
+      : undefined;
+  });
+  check(
+    members.length === 100 &&
+      members.every(({ uid, contact_ids, names }) => {
+        const index = Number(uid.slice(marker.length + 1));
+        return (
+          isDeepStrictEqual(
+            contact_ids.toSorted(),
+            [originals[index], copies[index]].toSorted(),
+          ) &&
+          isDeepStrictEqual(names.toSorted(), [
+            `Home ${index}`,
+            `Work ${index}`,
+          ])
+        );
+      }),
+    `every copy of every member: ${JSON.stringify(members)}`,
+  );
+  const made = [group_id, ...originals, ...copies];
+  const gone = await jmap("ContactCard/set", { destroy: made });
+  check(gone.destroyed.length === made.length, "the copies are gone");
+  await jmap("AddressBook/set", { destroy: [second] });
+});
+
 await step("the ID of an occurrence elsewhere", async () => {
   /** The ID of the first occurrence of the event that has the number of `id`. */
   const occurrence = (id: string) => `e${id.padStart(6, "a")}`;
@@ -2210,6 +2353,11 @@ await step("the ID of an occurrence elsewhere", async () => {
     address_book_id,
     name: `${marker} named`,
   });
+  const { group_id } = await call("pim_create_contact_group", {
+    address_book_id,
+    name: `${marker} named`,
+    contact_ids: [contact_id],
+  });
   const { script_id } = await call("pim_save_sieve_script", {
     name: `${marker} named`,
     content: "keep;",
@@ -2236,8 +2384,22 @@ await step("the ID of an occurrence elsewhere", async () => {
     ["pim_search_events", { calendar_id: wrong, ...range }],
     ["pim_create_contact", { address_book_id: book, name }],
     ["pim_search_contacts", { address_book_id: book }],
+    ["pim_create_contact_group", { address_book_id: book, name }],
+    [
+      "pim_create_contact_group",
+      { contact_ids: [contact], address_book_id, name },
+    ],
     ["pim_get_contact", { contact_id: contact }],
     ["pim_update_contact", { contact_id: contact, notes: [{ value: name }] }],
+    [
+      "pim_add_contacts_to_group",
+      { group_id: occurrence(group_id), contact_ids: [contact_id] },
+    ],
+    ["pim_add_contacts_to_group", { contact_ids: [contact], group_id }],
+    [
+      "pim_remove_contacts_from_group",
+      { group_id: occurrence(group_id), member_uids: ["x"] },
+    ],
     ["pim_get_sieve_script", { script_id: occurrence(script_id) }],
     ["pim_activate_sieve_script", { script_id: occurrence(script_id) }],
     [
@@ -2274,7 +2436,8 @@ await step("the ID of an occurrence elsewhere", async () => {
   );
   await call("pim_delete_event", { event_id: found.event_id });
   await call("pim_delete_sieve_script", { script_id });
-  await call("pim_delete_contact", { contact_id });
+  for (const one of [group_id, contact_id])
+    await call("pim_delete_contact", { contact_id: one });
   await jmap("Calendar/set", { destroy: [calendar_id] });
 });
 

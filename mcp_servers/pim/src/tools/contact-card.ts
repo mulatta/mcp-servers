@@ -2,7 +2,7 @@ import { z } from "zod";
 import { SafeError } from "../errors.ts";
 import type { Jmap } from "../jmap/client.ts";
 import { requireShortId } from "./ids.ts";
-import { entry, expect, getList } from "./schema.ts";
+import { entry, expect, getList, queryPage } from "./schema.ts";
 
 // Property names from calcard 0.3.2 src/jscontact/types.rs, which Stalwart 0.15.5 uses.
 const entries = z.record(z.string(), z.record(z.string(), z.unknown()));
@@ -57,6 +57,7 @@ export const card = z.looseObject({
   notes: named,
   addresses: named,
   anniversaries: named,
+  members: z.record(z.string(), z.boolean()).nullable().optional(),
   localizations: entries.nullable().optional(),
   vCard: vCard.optional(),
 });
@@ -81,6 +82,53 @@ export async function loadCard(
   if (!found) throw new SafeError("NOT_FOUND");
   const vCard = entry(expect(getList, raw).list, contactId)?.vCard;
   return expect(card, { ...found, vCard });
+}
+
+const cardPage = queryPage.extend({
+  total: z.number().int().nonnegative(),
+  queryState: z.string(),
+});
+const summary = card.pick({ id: true, uid: true, name: true });
+
+export async function cardsWhere(
+  jmap: Jmap,
+  signal: AbortSignal,
+  filter: Record<string, unknown>,
+) {
+  const found: z.infer<typeof summary>[] = [];
+  let state: string | undefined;
+  let position = 0;
+  for (;;) {
+    const [query, get] = await jmap.call(
+      ["contacts"],
+      [
+        [
+          "ContactCard/query",
+          {
+            filter,
+            sort: [{ property: "created" }],
+            position,
+            limit: 100,
+            calculateTotal: true,
+          },
+        ],
+        [
+          "ContactCard/get",
+          {
+            "#ids": { resultOf: "c0", name: "ContactCard/query", path: "/ids" },
+            properties: ["id", "uid", "name"],
+          },
+        ],
+      ],
+      signal,
+    );
+    const page = expect(cardPage, query);
+    state ??= page.queryState;
+    if (page.queryState !== state) throw new SafeError("STATE_CHANGED");
+    found.push(...expect(z.object({ list: z.array(summary) }), get).list);
+    position += page.ids.length;
+    if (!page.ids.length || position >= page.total) return found;
+  }
 }
 
 const spokenOrder = [
@@ -354,7 +402,7 @@ export function withBirthday(stored: Card, birthday: string | null): Entries {
   return { ...map, [key]: { ...entry, date: { year, month, day } } };
 }
 
-const pointer = (...parts: string[]) =>
+export const pointer = (...parts: string[]) =>
   parts
     .map((part) => part.replaceAll("~", "~0").replaceAll("/", "~1"))
     .join("/");

@@ -1,6 +1,9 @@
 import { z } from "zod";
+import { SafeError } from "../errors.ts";
+import type { Jmap } from "../jmap/client.ts";
 import {
   cardPatch,
+  cardsWhere,
   contextTypes,
   edited,
   featureTypes,
@@ -8,6 +11,7 @@ import {
   listFields,
   loadCard,
   nameWith,
+  pointer,
   refuseRepeated,
   withBirthday,
   type Address,
@@ -15,7 +19,14 @@ import {
 } from "./contact-card.ts";
 import { tool } from "./define.ts";
 import { requireShortId } from "./ids.ts";
-import { changesSomething, id } from "./schema.ts";
+import {
+  changesSomething,
+  entry,
+  expect,
+  getList,
+  id,
+  trueKeys,
+} from "./schema.ts";
 import { created, single } from "./set.ts";
 
 const part = z.string().min(1).max(500);
@@ -70,11 +81,11 @@ const nameNote =
 const typesNote =
   "types are private (home) and work, for phones also mobile, voice, text, video, main-number, textphone, fax and pager; label is a free text.";
 
-const newCard = (addressBookId: string) => ({
+const newCard = (kind: "individual" | "group", addressBookId: string) => ({
   "@type": "Card",
   version: "1.0",
   uid: `urn:uuid:${crypto.randomUUID()}`,
-  kind: "individual",
+  kind,
   addressBookIds: { [addressBookId]: true },
 });
 
@@ -126,7 +137,7 @@ export const createContact = tool({
     const empty = { id: "" };
     const one = (value: string | undefined) =>
       value === undefined ? [] : [{ value }];
-    const shell = newCard(input.address_book_id);
+    const shell = newCard("individual", input.address_book_id);
     const card = {
       ...shell,
       name: nameWith(undefined, input),
@@ -212,7 +223,8 @@ export const updateContact = tool({
 export const deleteContact = tool({
   name: "pim_delete_contact",
   effect: "destroy",
-  description: "Delete a contact card permanently.",
+  description:
+    "Delete a contact card permanently. A group card is deleted without its members.",
   input: { contact_id: id },
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
@@ -227,5 +239,136 @@ export const deleteContact = tool({
     );
     single(result, "destroyed", input.contact_id);
     return { deleted: input.contact_id };
+  },
+});
+
+const contactIds = z.array(id).min(1).max(100);
+
+async function uidsOf(jmap: Jmap, signal: AbortSignal, ids: string[]) {
+  requireShortId(...ids);
+  const [result] = await jmap.call(
+    ["contacts"],
+    [["ContactCard/get", { ids, properties: ["id", "uid"] }]],
+    signal,
+  );
+  const { list } = expect(getList, result);
+  return [...new Set(ids)].map((contactId) => {
+    const found = entry(list, contactId);
+    if (!found) throw new SafeError("NOT_FOUND");
+    if (typeof found.uid !== "string" || !found.uid)
+      throw new SafeError("CONTACT_UID_MISSING");
+    return { contactId, uid: found.uid };
+  });
+}
+
+async function loadGroup(jmap: Jmap, signal: AbortSignal, groupId: string) {
+  const group = await loadCard(jmap, signal, groupId);
+  if (group.kind !== "group") throw new SafeError("NOT_A_GROUP");
+  return group;
+}
+
+export const createContactGroup = tool({
+  name: "pim_create_contact_group",
+  effect: "change",
+  description:
+    "Create a group card in an address book, with these contacts as members. The contacts can be in other address books. group_id is a contact_id too: rename the group with pim_update_contact and delete it with pim_delete_contact. Not idempotent: on WRITE_OUTCOME_UNKNOWN, look for the group with pim_search_contacts and kind group before retrying.",
+  input: {
+    address_book_id: id,
+    name: line,
+    contact_ids: contactIds.optional(),
+  },
+  async run(input, { jmap, signal, attempt }) {
+    requireShortId(input.address_book_id);
+    const members = input.contact_ids
+      ? await uidsOf(jmap, signal, input.contact_ids)
+      : [];
+    const card = {
+      ...newCard("group", input.address_book_id),
+      name: { full: input.name },
+      ...(members.length
+        ? { members: Object.fromEntries(members.map(({ uid }) => [uid, true])) }
+        : {}),
+    };
+    const [result] = await jmap.call(
+      ["contacts"],
+      [["ContactCard/set", { create: { new: card } }]],
+      signal,
+      { attempt },
+    );
+    return { group_id: created(result, "new"), uid: card.uid };
+  },
+});
+
+export const addContactsToGroup = tool({
+  name: "pim_add_contacts_to_group",
+  effect: "change",
+  description:
+    "Add contacts to a group card. The group keeps the uid of a contact, not its contact_id, so a copy with the same uid in another address book becomes a member with it. added lists those that were not members before; the other members stay.",
+  input: { group_id: id, contact_ids: contactIds },
+  idempotent: true,
+  inTurn: true,
+  async run(input, { jmap, signal, attempt }) {
+    const group = await loadGroup(jmap, signal, input.group_id);
+    const members = trueKeys(group.members);
+    const added = (await uidsOf(jmap, signal, input.contact_ids)).filter(
+      ({ uid }) => !members.includes(uid),
+    );
+    if (added.length) {
+      const patch = {
+        ...(group.members
+          ? Object.fromEntries(
+              added.map(({ uid }) => [pointer("members", uid), true]),
+            )
+          : {
+              members: Object.fromEntries(added.map(({ uid }) => [uid, true])),
+            }),
+        ...cardPatch(group),
+      };
+      const [result] = await jmap.call(
+        ["contacts"],
+        [["ContactCard/set", { update: { [group.id]: patch } }]],
+        signal,
+        { attempt },
+      );
+      single(result, "updated", group.id);
+    }
+    return {
+      group_id: group.id,
+      added: added.map(({ contactId }) => contactId),
+    };
+  },
+});
+
+export const removeContactsFromGroup = tool({
+  name: "pim_remove_contacts_from_group",
+  effect: "change",
+  description:
+    "Remove members from a group card by their uid, which pim_get_contact lists for the group. The contacts themselves stay. removed lists the UIDs that were members.",
+  input: {
+    group_id: id,
+    member_uids: z.array(z.string().min(1).max(1000)).min(1).max(100),
+  },
+  idempotent: true,
+  inTurn: true,
+  async run(input, { jmap, signal, attempt }) {
+    const group = await loadGroup(jmap, signal, input.group_id);
+    const members = trueKeys(group.members);
+    const removed = members.filter((uid) => input.member_uids.includes(uid));
+    if (removed.length) {
+      const patch = {
+        ...Object.fromEntries(
+          removed.map((uid) => [pointer("members", uid), null]),
+        ),
+        ...cardPatch(group),
+      };
+      const [result] = await jmap.call(
+        ["contacts"],
+        [["ContactCard/set", { update: { [group.id]: patch } }]],
+        signal,
+        { attempt },
+      );
+      single(result, "updated", group.id);
+    }
+    return { group_id: group.id, removed };
   },
 });

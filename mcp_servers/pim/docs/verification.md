@@ -26,11 +26,15 @@ Stalwart 0.15.5, with every tool allowed by name:
   CardDAV after a change of a note, which a change sent straight to Stalwart does
   not;
 - an email address that moves from a note to the emails in one call is not found
-  by `email`, and in two calls it is.
+  by `email`, and in two calls it is;
+- a group gets, lists and loses members, also one whose contact was deleted;
+- 110 contacts were stored in two address books each. A group of 100 of them lists
+  both cards of every member.
 
-Not shown: how an iPhone displays a card after such a change, and a change by
-another client between the read and the write of a contact, which Stalwart 0.15
-does not detect.
+Not shown: how an iPhone displays a card after such a change, a server that
+lowers `jmap.protocol.query.max-results`, which only a protocol test covers, a
+contact that changes between two pages, and a change by another client between
+the read and the write of a contact, which Stalwart 0.15 does not detect.
 
 ## 2026-12-25: VM test of spam reports
 

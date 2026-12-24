@@ -15,6 +15,8 @@ const lenient: JmapHandler = (calls) =>
         calendarIds: { n1: true },
         addressBookIds: { b1: true },
         uid: "u1",
+        kind: "group",
+        members: { u1: true },
         name: name.startsWith("Sieve") ? "x" : { full: "x" },
         isActive: true,
         blobId: "x1",
@@ -60,6 +62,20 @@ test.each<[string, Record<string, unknown>]>([
   ["pim_get_contact", { contact_id: occurrence }],
   ["pim_update_contact", { contact_id: occurrence, notes: [{ value: "x" }] }],
   ["pim_delete_contact", { contact_id: occurrence }],
+  ["pim_create_contact_group", { address_book_id: occurrence, name: "x" }],
+  [
+    "pim_create_contact_group",
+    { address_book_id: "b1", name: "x", contact_ids: ["c1", occurrence] },
+  ],
+  ["pim_add_contacts_to_group", { group_id: occurrence, contact_ids: ["c1"] }],
+  [
+    "pim_add_contacts_to_group",
+    { group_id: "c2", contact_ids: ["c1", occurrence] },
+  ],
+  [
+    "pim_remove_contacts_from_group",
+    { group_id: occurrence, member_uids: ["u1"] },
+  ],
   ["pim_get_sieve_script", { script_id: occurrence }],
   ["pim_activate_sieve_script", { script_id: occurrence }],
 ])("%s takes no ID of an occurrence in %j", async (name, args) => {

@@ -395,6 +395,15 @@ calcard 0.3.2, `src/jscontact/import` and `src/jscontact/export`.
   address that moved from a note to the emails. Two changes, first the removal and
   then the addition, avoid this, and the description of `pim_update_contact` says
   so.
+- Stalwart indexes the kind of a card in upper case and compares the `kind`
+  filter with it as it is, so only `GROUP` finds groups.
+- `ContactCard/query` finds a `uid` in the search index, which gets a new card a
+  moment later. Without a sort, PostgreSQL promises no order, so this server reads
+  pages sorted by `created` and starts again when `queryState` changes between
+  them.
+- `ContactCard/query` lowers `limit` to `jmap.protocol.query.max-results`, 5000 by
+  default (source only, `crates/jmap/src/api/query.rs`). This server follows
+  `total`.
 - Not handled (calcard run alone):
   - An entry whose `PROP-ID` is a number with a leading zero cannot be named in a
     patch. The change fails with `INVALID_REQUEST`.

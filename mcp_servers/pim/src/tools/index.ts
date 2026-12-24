@@ -1,8 +1,11 @@
 import { getEvent, listCalendars, searchEvents } from "./calendar.ts";
 import { createEvent, deleteEvent, updateEvent } from "./calendar-write.ts";
 import {
+  addContactsToGroup,
   createContact,
+  createContactGroup,
   deleteContact,
+  removeContactsFromGroup,
   updateContact,
 } from "./contact-write.ts";
 import { getContact, listAddressBooks, searchContacts } from "./contacts.ts";
@@ -82,4 +85,7 @@ export const tools: Tool[] = [
   createContact,
   updateContact,
   deleteContact,
+  createContactGroup,
+  addContactsToGroup,
+  removeContactsFromGroup,
 ];

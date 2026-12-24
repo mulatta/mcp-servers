@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { connected, type Connected } from "../fixtures/client.ts";
-import { contactCards } from "../fixtures/contacts.ts";
+import { contactCards, contactStore } from "../fixtures/contacts.ts";
 import { tools } from "../../src/tools/index.ts";
 
 let env: Connected;
@@ -121,6 +121,69 @@ describe("pim_get_contact", () => {
       birthday: "1815-12-10",
       born_at: null,
     });
+    expect(structured).not.toHaveProperty("members");
+  });
+
+  const readMembers = async (
+    uids: string[],
+    holding: Parameters<typeof contactStore>[0],
+  ) => {
+    const group = {
+      id: "g1",
+      kind: "group",
+      name: { full: "Team" },
+      members: Object.fromEntries(uids.map((uid) => [uid, true])),
+    };
+    env.stalwart.jmap = contactStore({
+      ...holding,
+      cards: [group, ...holding.cards],
+    });
+    const { structured, error } = await env.call("pim_get_contact", {
+      contact_id: "g1",
+    });
+    return structured?.members ?? error?.code;
+  };
+
+  test("lists every card that a member of a group can be", async () => {
+    const bob = { uid: "urn:uuid:bob", name: { full: "Bob" } };
+    expect(
+      await readMembers(["urn:uuid:ada", "urn:uuid:bob", "gone"], {
+        cards: [
+          { ...ada, id: "c1" },
+          { ...ada, id: "c2", name: { full: "Ada at work" } },
+          { ...bob, id: "c3" },
+          { ...bob, id: "c4" },
+        ],
+      }),
+    ).toEqual([
+      {
+        uid: "urn:uuid:ada",
+        contact_ids: ["c1", "c2"],
+        names: ["Ada King Lovelace", "Ada at work"],
+      },
+      { uid: "urn:uuid:bob", contact_ids: ["c3", "c4"], names: ["Bob"] },
+      { uid: "gone", contact_ids: [], names: [] },
+    ]);
+  });
+
+  test("finds members beyond the page of a smaller server", async () => {
+    const uids = Array.from({ length: 120 }, (_, index) => `u${index}`);
+    const cards = uids.map((uid) => ({ id: `c-${uid}`, uid }));
+    expect(await readMembers(uids, { cards, maxResults: 50 })).toEqual(
+      uids.map((uid) => ({ uid, contact_ids: [`c-${uid}`], names: [] })),
+    );
+  });
+
+  test("does not join pages of two states", async () => {
+    const cards = [1, 2, 3].map((one) => ({ id: `c${one}`, uid: `u${one}` }));
+    const read = (changes: number) =>
+      readMembers(["u1", "u2", "u3"], {
+        cards,
+        maxResults: 2,
+        state: (query) => `s${Math.min(query, changes)}`,
+      });
+    expect(await read(2)).toHaveLength(3);
+    expect(await read(9)).toBe("STATE_CHANGED");
   });
 
   test("a moment of birth is not cut to a day", async () => {
@@ -536,6 +599,114 @@ describe("pim_update_contact", () => {
     expect((await update({ birthday: null })).error?.code).toBe(
       "BIRTHDAY_REFUSED",
     );
+    expect(writes()).toHaveLength(0);
+  });
+});
+
+describe("contact groups", () => {
+  const team = {
+    id: "g1",
+    kind: "group",
+    name: { full: "Team" },
+    members: { "urn:uuid:ada": true },
+  };
+  const bob = { id: "c2", uid: "bob/1", name: { full: "Bob" } };
+
+  test("a group is created with the UIDs of its members", async () => {
+    env.stalwart.jmap = contactCards(plain, bob);
+    const result = await env.call("pim_create_contact_group", {
+      address_book_id: "b1",
+      name: "Team",
+      contact_ids: ["c1", "c2"],
+    });
+    expect(result.structured).toEqual({
+      group_id: "k9",
+      uid: expect.any(String),
+    });
+    expect(writes()[0]!.create.new).toEqual({
+      "@type": "Card",
+      version: "1.0",
+      uid: result.structured!.uid,
+      kind: "group",
+      addressBookIds: { b1: true },
+      name: { full: "Team" },
+      members: { "urn:uuid:ada": true, "bob/1": true },
+    });
+  });
+
+  test("adding names only the new members", async () => {
+    env.stalwart.jmap = contactCards(plain, bob, team);
+    const result = await env.call("pim_add_contacts_to_group", {
+      group_id: "g1",
+      contact_ids: ["c1", "c2", "c2"],
+    });
+    expect(result.structured).toEqual({ group_id: "g1", added: ["c2"] });
+    expect(writes()[0]!.update).toEqual({ g1: { "members/bob~11": true } });
+  });
+
+  test("removing takes UIDs, also of cards that are gone", async () => {
+    env.stalwart.jmap = contactCards(team);
+    const remove = (uid: string) =>
+      env.call("pim_remove_contacts_from_group", {
+        group_id: "g1",
+        member_uids: [uid],
+      });
+    expect((await remove("urn:uuid:other")).structured).toEqual({
+      group_id: "g1",
+      removed: [],
+    });
+    expect(writes()).toHaveLength(0);
+    expect((await remove("urn:uuid:ada")).structured).toEqual({
+      group_id: "g1",
+      removed: ["urn:uuid:ada"],
+    });
+    expect(writes()[0]!.update).toEqual({
+      g1: { "members/urn:uuid:ada": null },
+    });
+  });
+
+  test("contacts added to an empty group at once all become members", async () => {
+    const { members: _none, ...empty } = team;
+    let members: object | undefined;
+    env.stalwart.jmap = (calls, using) => {
+      const now = members ? { ...empty, members } : empty;
+      const answers = contactCards(plain, bob, now)(calls, using);
+      for (const [, { update }] of calls) {
+        const patch = (update as Record<string, any> | undefined)?.g1 ?? {};
+        for (const [path, value] of Object.entries(patch))
+          members =
+            path === "members"
+              ? (value as object)
+              : { ...members, [path.slice(8).replace("~1", "/")]: value };
+      }
+      return answers;
+    };
+    await Promise.all(
+      ["c1", "c2"].map((contact) =>
+        env.call("pim_add_contacts_to_group", {
+          group_id: "g1",
+          contact_ids: [contact],
+        }),
+      ),
+    );
+    expect(members).toEqual({ "urn:uuid:ada": true, "bob/1": true });
+  });
+
+  test("refuses a card that is not a group, and members that are missing", async () => {
+    env.stalwart.jmap = contactCards(plain, team, {
+      id: "c3",
+      name: { full: "No UID" },
+    });
+    const add = async (group_id: string, contact_id: string) =>
+      (
+        await env.call("pim_add_contacts_to_group", {
+          group_id,
+          contact_ids: [contact_id],
+        })
+      ).error?.code;
+    expect(await add("c1", "c1")).toBe("NOT_A_GROUP");
+    expect(await add("g1", "x")).toBe("NOT_FOUND");
+    expect(await add("g1", "c3")).toBe("CONTACT_UID_MISSING");
     expect(writes()).toHaveLength(0);
   });
 });

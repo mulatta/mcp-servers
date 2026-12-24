@@ -140,6 +140,9 @@
                   "pim_create_contact"
                   "pim_update_contact"
                   "pim_delete_contact"
+                  "pim_create_contact_group"
+                  "pim_add_contacts_to_group"
+                  "pim_remove_contacts_from_group"
                 ];
               };
             };
