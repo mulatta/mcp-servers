@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import {
   SafeError,
@@ -17,7 +18,7 @@ import {
   type Recipient,
 } from "./recipients.ts";
 import { entry, expect, getList, id } from "./schema.ts";
-import { created, single } from "./set.ts";
+import { created, inReadState, newState, single } from "./set.ts";
 
 const recipient = z.object({
   email: z.email().max(320),
@@ -49,13 +50,19 @@ const identities = z.object({
   ),
 });
 const addressList = z
-  .array(z.object({ email: z.string().nullable() }))
+  .array(
+    z.object({
+      name: z.string().nullable().optional(),
+      email: z.string().nullable(),
+    }),
+  )
   .nullable()
   .optional();
 const stored = z.object({
   id: z.string(),
   subject: z.string().nullable().optional(),
   messageId: z.array(z.string()).nullable().optional(),
+  inReplyTo: z.array(z.string()).nullable().optional(),
   references: z.array(z.string()).nullable().optional(),
   mailboxIds: z.record(z.string(), z.boolean()).optional(),
   keywords: z.record(z.string(), z.boolean()).optional(),
@@ -64,9 +71,52 @@ const stored = z.object({
   cc: addressList,
   bcc: addressList,
 });
+type Stored = z.infer<typeof stored>;
+
+const bodyPart = z.object({
+  type: z.string().nullable(),
+  name: z.string().nullable(),
+  disposition: z.string().nullable(),
+  get subParts() {
+    return z.array(bodyPart).optional();
+  },
+});
+const draftContent = z.object({
+  headers: z.array(z.object({ name: z.string() })),
+  bodyStructure: bodyPart,
+});
+const replaceableHeaders = new Set([
+  "from",
+  "to",
+  "cc",
+  "bcc",
+  "subject",
+  "in-reply-to",
+  "references",
+  // Every client writes these, and Stalwart writes them anew.
+  "message-id",
+  "date",
+  "mime-version",
+  "content-type",
+  "content-transfer-encoding",
+  // These name the client and, in Bulwark, whether the old text ends with the signature.
+  "user-agent",
+  "x-bulwark-signature",
+]);
+const isPlainText = (part: z.infer<typeof bodyPart>): boolean =>
+  part.name === null &&
+  part.disposition !== "attachment" &&
+  (part.subParts
+    ? part.subParts.every(isPlainText)
+    : part.type === "text/plain");
 
 /** Everything a draft or send needs to know before writing, in one read. */
-async function prepare(jmap: Jmap, signal: AbortSignal, emailIds: string[]) {
+async function prepare(
+  jmap: Jmap,
+  signal: AbortSignal,
+  emailIds: string[],
+  moreProperties: string[] = [],
+) {
   const [boxes, who, emails] = await jmap.call(
     ["mail", "submission"],
     [
@@ -79,6 +129,7 @@ async function prepare(jmap: Jmap, signal: AbortSignal, emailIds: string[]) {
           properties: [
             "subject",
             "messageId",
+            "inReplyTo",
             "references",
             "mailboxIds",
             "keywords",
@@ -86,6 +137,7 @@ async function prepare(jmap: Jmap, signal: AbortSignal, emailIds: string[]) {
             "to",
             "cc",
             "bcc",
+            ...moreProperties,
           ],
         },
       ],
@@ -96,15 +148,18 @@ async function prepare(jmap: Jmap, signal: AbortSignal, emailIds: string[]) {
   for (const box of expect(mailboxes, boxes).list)
     if (box.role) roles.set(box.role, box.id);
   const { list } = expect(getList, emails);
+  const found = (emailId: string) => {
+    const email = entry(list, emailId);
+    if (!email) throw new SafeError("NOT_FOUND");
+    return email;
+  };
   return {
+    state: () => expect(z.object({ state: z.string() }), emails).state,
     drafts: requireRole(roles, "drafts"),
     sent: requireRole(roles, "sent"),
     identities: expect(identities, who).list,
-    email(emailId: string) {
-      const found = entry(list, emailId);
-      if (!found) throw new SafeError("NOT_FOUND");
-      return expect(stored, found);
-    },
+    email: (emailId: string) => expect(stored, found(emailId)),
+    content: (emailId: string) => expect(draftContent, found(emailId)),
   };
 }
 type Prepared = Awaited<ReturnType<typeof prepare>>;
@@ -137,7 +192,18 @@ function requireDraft(prepared: Prepared, emailId: string) {
   return email;
 }
 
-function draftBody(prepared: Prepared, input: Compose) {
+function requirePlainDraft(prepared: Prepared, emailId: string) {
+  const email = requireDraft(prepared, emailId);
+  const { headers, bodyStructure } = prepared.content(emailId);
+  if (
+    !isPlainText(bodyStructure) ||
+    headers.some(({ name }) => !replaceableHeaders.has(name.toLowerCase()))
+  )
+    throw new SafeError("DRAFT_CONTENT_REFUSED");
+  return email;
+}
+
+function draftBody(prepared: Prepared, input: Compose, old?: Stored) {
   const identity = identityFor(prepared, input.identity_id);
   const original = input.reply_to_email_id
     ? prepared.email(input.reply_to_email_id)
@@ -148,27 +214,30 @@ function draftBody(prepared: Prepared, input: Compose) {
     (/^re:/i.test(original?.subject ?? "")
       ? original!.subject!
       : `Re: ${original?.subject ?? ""}`.trimEnd());
-  const people = (list: z.infer<typeof recipients> | undefined) =>
+  const people = (list: z.infer<typeof addressList>) =>
     (list ?? []).map((person) => ({
       name: person.name ?? null,
       email: person.email,
     }));
+  const oldSender = input.identity_id ? undefined : old?.from;
   return {
     identity,
     email: {
-      mailboxIds: { [prepared.drafts]: true },
-      keywords: { $draft: true, $seen: true },
-      from: [{ name: identity.name, email: identity.email }],
+      mailboxIds: old?.mailboxIds ?? { [prepared.drafts]: true },
+      keywords: old?.keywords ?? { $draft: true, $seen: true },
+      from: people(oldSender?.length ? oldSender : [identity]),
       to: people(input.to),
-      cc: people(input.cc),
-      bcc: people(input.bcc),
+      cc: people(input.cc ?? old?.cc),
+      bcc: people(input.bcc ?? old?.bcc),
       subject,
       ...(parent
         ? {
             inReplyTo: [parent],
             references: [...(original?.references ?? []), parent],
           }
-        : {}),
+        : old && !original
+          ? { inReplyTo: old.inReplyTo, references: old.references }
+          : {}),
       textBody: [{ partId: "body", type: "text/plain" }],
       bodyValues: { body: { value: input.text_body } },
     },
@@ -204,7 +273,7 @@ export const createDraft = tool({
 export const updateDraft = tool({
   name: "pim_update_draft",
   effect: "change",
-  description: `Replace a draft's whole content (recipients, subject, body). Emails cannot be edited in place, so the server stores a new draft and deletes the old one: use the returned email_id from now on. Only drafts in the Drafts mailbox are accepted. ${replyNote}`,
+  description: `Replace a draft's recipients, subject and body. cc and bcc stay when they are left out; pass [] to remove them. The sender, the reply headers, the mailboxes, the flags and the tags stay, unless identity_id or reply_to_email_id changes them. The thread_id can change: always for a draft that is not a reply, and for a reply when its subject changes. A draft with an attachment, an HTML part or a header that this tool would lose is refused with DRAFT_CONTENT_REFUSED and stays as it is. Emails cannot be edited in place, so the server stores a new draft and then deletes the old one: use the returned email_id from now on. If the old one is not deleted, the error names the new draft in details.email_id and the old one in details.old_email_id. Only drafts in the Drafts mailbox are accepted. ${replyNote}`,
   input: { email_id: id, ...compose },
   check: hasSubject,
   async run(input, { jmap, signal, attempt }) {
@@ -212,18 +281,55 @@ export const updateDraft = tool({
       input.email_id,
       ...(input.reply_to_email_id ? [input.reply_to_email_id] : []),
     ];
-    const prepared = await prepare(jmap, signal, ids);
-    requireDraft(prepared, input.email_id);
-    const { email } = draftBody(prepared, input);
-    const [result] = await jmap.call(
-      ["mail"],
-      [["Email/set", { create: { draft: email }, destroy: [input.email_id] }]],
-      signal,
-      { attempt },
-    );
-    const emailId = created(result, "draft");
-    single(result, "destroyed", input.email_id);
-    return { email_id: emailId, replaced: input.email_id };
+    const { old, answer, email_id } = await inReadState(attempt, async () => {
+      const prepared = await prepare(jmap, signal, ids, [
+        "headers",
+        "bodyStructure",
+      ]);
+      const old = requirePlainDraft(prepared, input.email_id);
+      const { email } = draftBody(prepared, input, old);
+      const [answer] = await jmap.call(
+        ["mail"],
+        [
+          [
+            "Email/set",
+            { ifInState: prepared.state(), create: { draft: email } },
+          ],
+        ],
+        signal,
+        { attempt },
+      );
+      return { old, answer, email_id: created(answer, "draft") };
+    });
+
+    const left: WriteDetails = {
+      applied: ["store_draft"],
+      stopped_at: "delete_old_draft",
+      email_id,
+      old_email_id: old.id,
+    };
+    attempt.details = left;
+    const deleteOld = async (ifInState: string) => {
+      const [result] = await jmap.call(
+        ["mail"],
+        [["Email/set", { ifInState, destroy: [old.id] }]],
+        signal,
+        { attempt },
+      );
+      single(result, "destroyed", old.id);
+    };
+    try {
+      await deleteOld(newState(answer)).catch(async (error: unknown) => {
+        if (safeError(error).code !== "STATE_CHANGED") throw error;
+        // New mail changes the state too, so only a changed draft stops this.
+        const now = await prepare(jmap, signal, [old.id]);
+        if (!isDeepStrictEqual(now.email(old.id), old)) throw error;
+        await deleteOld(now.state());
+      });
+    } catch (error) {
+      throw stoppedWrite(error, left);
+    }
+    return { email_id, replaced: old.id };
   },
 });
 

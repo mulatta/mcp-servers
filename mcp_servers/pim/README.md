@@ -184,7 +184,7 @@ tools under [Read tools](#read-tools) have the effect `read`. The others are:
 | `pim_trash_emails` | `change` | |
 | `pim_destroy_emails` | `destroy` | Only mail solely in Trash or Junk |
 | `pim_create_draft` | `change` | |
-| `pim_update_draft` | `change` | Replaces the draft. Attachments and HTML of the old one are lost for good |
+| `pim_update_draft` | `change` | Replaces the draft. Refuses one with attachments, HTML or headers that it would lose |
 | `pim_delete_draft` | `destroy` | |
 | `pim_send_draft` | `send` | |
 | `pim_send_email` | `send` | |
@@ -221,9 +221,15 @@ pass only descriptions and error messages to the model.
   nothing was confirmed is an error.
 - **Drafts are not mail.** The draft tools create, replace and delete only
   messages with `$draft` in the Drafts mailbox (`NOT_A_DRAFT` otherwise) and
-  never reach `EmailSubmission`. Emails are immutable in JMAP, so replacing a
-  draft stores a new one and deletes the old in one request; use the returned
-  ID. A reply (`reply_to_email_id`) threads under the original.
+  never reach `EmailSubmission`. A reply (`reply_to_email_id`) threads under the
+  original.
+- **A changed draft is a new email.** Emails are immutable in JMAP, so
+  `pim_update_draft` stores a new draft and then deletes the old one; use the
+  returned ID. The sender, cc, bcc, thread headers, mailboxes and keywords stay
+  unless the call changes them. A draft with an attachment, an HTML part or a
+  header that the tool would lose, such as `Reply-To` or `X-Priority`, is refused
+  with `DRAFT_CONTENT_REFUSED`. Bulwark stores a draft as HTML unless its
+  composer is set to plain text, so most drafts written there are refused.
 - **Sending** submits the message and, once Stalwart accepts it, files it in
   Sent without `$draft`. It cannot be recalled. The result lists `recipients`
   with `email` and `status`: `queued`, or `refused` with the server's
@@ -257,10 +263,11 @@ pass only descriptions and error messages to the model.
   and refuses with `VACATION_TEXT_REQUIRED` when it would be on without one. An
   HTML body from another client counts as text. A new `text_body` removes it,
   and `html_body_removed` says so.
-- **Checked against the current data.** When another client changes the reply or
-  the scripts between the check and the write, `pim_set_vacation`,
+- **Checked against the current data.** When mail, the reply or the scripts change
+  between the check and the write, `pim_update_draft`, `pim_set_vacation`,
   `pim_save_sieve_script` and `pim_delete_sieve_script` change nothing and check
-  once more. A second change returns `STATE_CHANGED`.
+  once more. A second change returns `STATE_CHANGED`. New mail counts as a change
+  of the mail.
 - **Read-back.** Sieve activation and the vacation reply are confirmed by
   reading them in the same request. Text searches read Stalwart's search index,
   which a new email, event or contact reaches a moment after it is written.
@@ -272,13 +279,15 @@ Failures return `isError: true` with a text block holding JSON
 reply for a refused recipient. Requests running past 30 seconds return `TIMEOUT`
 (writes: `WRITE_OUTCOME_UNKNOWN` once sent).
 
-The sending tools add `details` when they know how far the call came: `applied`
-lists the steps that applied, `stopped_at` names the step that failed or whose
-outcome is unknown, `reason` is the code of a known failure, and `email_id`,
-`submission_id` and `recipients` follow where they exist. The steps are
-`store_draft`, `submit`, `file_in_sent`, `check_recipients` and
-`return_to_drafts`. When `applied` lists `submit`, send again only to recipients
-that `details` lists as refused.
+The sending tools and `pim_update_draft` add `details` when they know how far
+the call came: `applied` lists the steps that applied, `stopped_at` names the
+step that failed or whose outcome is unknown, `reason` is the code of a known
+failure, and `email_id`,
+`old_email_id`, `submission_id` and `recipients` follow where they exist. The
+steps are `store_draft`, `submit`, `file_in_sent`, `check_recipients`,
+`return_to_drafts` and `delete_old_draft`. After a failed `delete_old_draft`,
+`email_id` is the new draft and `old_email_id` the old one. When `applied` lists
+`submit`, send again only to recipients that `details` lists as refused.
 
 | Code | Meaning and what to do |
 | ----------------------- | --------------------------------------------------------------------------- |
@@ -292,6 +301,7 @@ that `details` lists as refused.
 | `LOCATION_REFUSED` | The event has several locations, or one with more than a name, which a new one would drop. Nothing was changed. |
 | `EXCEPTIONS_REFUSED` | Single dates of the series were cancelled, changed or added, and would not move with it. Leave `start`, `time_zone` and `all_day` out. Nothing was changed. |
 | `NOT_A_DRAFT` | The email is not a draft in Drafts. Nothing was changed. |
+| `DRAFT_CONTENT_REFUSED` | The draft has an attachment, an HTML part or a header that the tool would lose. Nothing was changed. |
 | `NOT_IN_TRASH` | An email to destroy is not solely in Trash or Junk. Nothing was changed. |
 | `TRASH_REFUSED` | Mail is not filed in Trash or Junk while it stays elsewhere, because Stalwart later deletes it everywhere. Nothing was changed. |
 | `MAILBOX_NOT_EMPTY` | The mailbox holds mail or child mailboxes. Nothing was changed. |
@@ -299,7 +309,7 @@ that `details` lists as refused.
 | `SCRIPT_INCLUDES` | The active Sieve script may include others, so no script is saved or deleted. Remove its `include` or deactivate it first. Nothing was changed. |
 | `VACATION_SCRIPT` | The Sieve script belongs to the vacation reply. Use `pim_set_vacation`. Nothing was changed. |
 | `VACATION_TEXT_REQUIRED` | The vacation reply cannot be on without a text. Pass `text_body`. Nothing was changed. |
-| `STATE_CHANGED` | Another client changed the same data twice during the call. Nothing was changed. Call again. |
+| `STATE_CHANGED` | The data that the tool checks changed twice during the call, through another client or new mail. Nothing was changed. Call again. |
 | `RECIPIENTS_REFUSED` | Stalwart refused every recipient. Nobody gets the message, which is in Drafts. |
 | `PARTLY_APPLIED` | Some steps applied before a later one failed. Read `details` and do not repeat the call. |
 | `WRITE_REJECTED` | Stalwart refused the change. Nothing was changed. |

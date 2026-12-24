@@ -111,19 +111,15 @@ async function jmap(method: string, args: Result): Promise<Result> {
   const session = (await (
     await fetch(`${stalwart}/jmap/session`, { headers })
   ).json()) as Result;
-  const capability = "urn:ietf:params:jmap:calendars";
+  const accountId = session.primaryAccounts["urn:ietf:params:jmap:mail"];
   const response = await fetch(`${stalwart}/jmap/`, {
     method: "POST",
     headers,
     body: JSON.stringify({
-      using: ["urn:ietf:params:jmap:core", capability],
-      methodCalls: [
-        [
-          method,
-          { accountId: session.primaryAccounts[capability], ...args },
-          "c0",
-        ],
-      ],
+      using: ["core", "blob", "mail", "calendars"].map(
+        (name) => `urn:ietf:params:jmap:${name}`,
+      ),
+      methodCalls: [[method, { accountId, ...args }, "c0"]],
     }),
   });
   return ((await response.json()) as Result).methodResponses[0][1];
@@ -248,6 +244,167 @@ await step("reply and send a draft", async () => {
   check(sent.email_id === draftId, "same email");
   const copy = await filedInSent(`${marker} draft`);
   check(copy.email_id === draftId && !copy.flags.draft, "draft filed in Sent");
+});
+
+await step("drafts of other clients", async () => {
+  const original = await call("pim_get_email", { email_id: mailId });
+  const subject = `Re: ${marker} hello`;
+  const change = { to: [{ email: friend }], subject, text_body: "changed" };
+  const upload = async (type: string, text: string) => {
+    const { created } = await jmap("Blob/upload", {
+      create: { file: { data: [{ "data:asText": text }], type } },
+    });
+    return created.file.id as string;
+  };
+  const store = async (email: Result, options: Result = {}) => {
+    const answer = await jmap("Email/set", {
+      ...options,
+      create: {
+        draft: {
+          mailboxIds: { [roles.drafts!]: true },
+          keywords: { $draft: true, $seen: true },
+          from: [{ name: "Tester", email: self }],
+          to: [{ email: friend }],
+          subject,
+          textBody: [{ partId: "text", type: "text/plain" }],
+          bodyValues: {
+            text: { value: "as written" },
+            html: { value: "<p>as written</p>" },
+          },
+          ...email,
+        },
+      },
+    });
+    check(answer.created?.draft, `stored: ${JSON.stringify(answer)}`);
+    return { email_id: answer.created.draft.id as string, answer };
+  };
+
+  const sender = { name: "Tester at work", email: `work-${self}` };
+  const copied = { name: "Copied", email: `copied-${self}` };
+  const hidden = { name: "Hidden", email: `hidden-${self}` };
+  const reply = await store({
+    mailboxIds: { [roles.drafts!]: true, [roles.inbox!]: true },
+    keywords: {
+      $draft: true,
+      $flagged: true,
+      "$label:work": true,
+      later: true,
+    },
+    from: [sender],
+    cc: [copied],
+    bcc: [hidden],
+    inReplyTo: [original.message_id],
+    references: [original.message_id],
+  });
+  const before = await call("pim_get_email", { email_id: reply.email_id });
+  check(before.thread_id === original.thread_id, "the draft is in the thread");
+  const updated = await call("pim_update_draft", {
+    email_id: reply.email_id,
+    ...change,
+  });
+  check(updated.replaced === reply.email_id, "the old draft is named");
+  await refused("NOT_FOUND", "pim_get_email", { email_id: reply.email_id });
+  const after = await call("pim_get_email", { email_id: updated.email_id });
+  check(after.body.text.trim() === "changed", "the text is new");
+  for (const field of [
+    "from",
+    "cc",
+    "bcc",
+    "thread_id",
+    "in_reply_to",
+    "references",
+    "mailbox_ids",
+    "flags",
+    "tags",
+    "keywords",
+  ])
+    check(
+      JSON.stringify(after[field]) === JSON.stringify(before[field]),
+      `${field} stays: ${JSON.stringify([before[field], after[field]])}`,
+    );
+  const cleared = await call("pim_update_draft", {
+    email_id: updated.email_id,
+    ...change,
+    cc: [],
+  });
+  const last = await call("pim_get_email", { email_id: cleared.email_id });
+  check(
+    last.cc.length === 0 && last.bcc[0]?.email === hidden.email,
+    "an empty cc removes it",
+  );
+
+  const file = await upload("application/pdf", "%PDF-1.4 synthetic");
+  const raw = await upload(
+    "message/rfc822",
+    [
+      "Message-ID: <synthetic@client.example.org>",
+      "Date: Tue, 01 Jan 2030 09:00:00 +0900",
+      "MIME-Version: 1.0",
+      `From: Tester <${self}>`,
+      `Reply-To: Desk <desk-${self}>`,
+      `To: ${friend}`,
+      `Subject: ${subject}`,
+      "Content-Type: text/plain; charset=UTF-8; format=flowed",
+      "Content-Transfer-Encoding: 7bit",
+      "",
+      "as written",
+      "",
+    ].join("\r\n"),
+  );
+  const imported = await jmap("Email/import", {
+    emails: {
+      draft: {
+        blobId: raw,
+        mailboxIds: { [roles.drafts!]: true },
+        keywords: { $draft: true, $seen: true },
+      },
+    },
+  });
+  const kept = {
+    "an attachment": await store({
+      attachments: [{ blobId: file, type: "application/pdf", name: "a.pdf" }],
+    }),
+    "an HTML part": await store({
+      htmlBody: [{ partId: "html", type: "text/html" }],
+    }),
+    "only an HTML part": await store({
+      textBody: undefined,
+      htmlBody: [{ partId: "html", type: "text/html" }],
+    }),
+    "a priority": await store({ "header:X-Priority:asText": "1 (Highest)" }),
+    "a reply address": { email_id: imported.created.draft.id as string },
+  };
+  for (const [what, { email_id }] of Object.entries(kept)) {
+    const properties = ["headers", "bodyStructure"];
+    const read = async () =>
+      JSON.stringify(
+        (await jmap("Email/get", { ids: [email_id], properties })).list,
+      );
+    const stored = await read();
+    await refused("DRAFT_CONTENT_REFUSED", "pim_update_draft", {
+      email_id,
+      ...change,
+    });
+    check((await read()) === stored, `the draft with ${what} is unchanged`);
+  }
+
+  const marked = await store({
+    "header:User-Agent:asText": "Synthetic/1.0",
+    "header:X-Bulwark-Signature:asText": "end",
+  });
+  await call("pim_update_draft", { email_id: marked.email_id, ...change });
+  await refused("NOT_FOUND", "pim_get_email", { email_id: marked.email_id });
+
+  const { state } = await jmap("Email/get", { ids: [], properties: ["id"] });
+  const { email_id, answer } = await store({}, { ifInState: state });
+  const destroy = { destroy: [email_id] };
+  const stale = await jmap("Email/set", { ...destroy, ifInState: state });
+  check(stale.type === "stateMismatch", "an old state changes nothing");
+  const fresh = { ...destroy, ifInState: answer.newState };
+  check(
+    (await jmap("Email/set", fresh)).destroyed?.[0] === email_id,
+    "the state after a store fits the delete",
+  );
 });
 
 await step("refused recipients", async () => {

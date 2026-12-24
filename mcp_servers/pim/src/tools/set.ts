@@ -82,6 +82,9 @@ export function created(answer: unknown, key: string): string {
   throw new SafeError("WRITE_OUTCOME_UNKNOWN");
 }
 
+export const newState = (answer: unknown): string =>
+  expect(z.object({ newState: z.string() }), answer).newState;
+
 /** Like `outcome` for one object, as an error when it was refused. */
 export function single(
   answer: unknown,

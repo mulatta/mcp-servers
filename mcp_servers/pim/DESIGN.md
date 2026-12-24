@@ -109,12 +109,11 @@ the blob, no client lists it, and it expires after an hour.
    confirmed that no part of the call applied. When a call has several steps and
    a later one failed, the error says which steps applied and names the IDs. A
    call on a list of emails succeeds when at least one changed, and the result
-   names the ones that did not. **Not built yet** for `pim_update_draft`.
+   names the ones that did not.
 1. **Nothing disappears silently.** When a write would drop content or switch
    something off that the caller did not name, the tool refuses or reports it.
-   **Not built yet** for [drafts](#drafts), and for the parts of a contact that
-   the tools do not take, such as labels, middle names and further
-   organizations.
+   **Not built yet** for the parts of a contact that the tools do not take, such
+   as labels, middle names and further organizations.
 1. **A check and the write after it see the same data.** Another client can
    change the account between the two. For emails, the vacation reply and saving
    or deleting a Sieve script, a tool that reads before it writes passes the
@@ -122,7 +121,8 @@ the blob, no client lists it, and it expires after an hour.
    nothing, and the tool reads and checks once more. A second refusal is an
    error that says to call again. Stalwart 0.15 ignores `ifInState` for events,
    contacts and submissions, so a change made between the check and the write
-   goes unnoticed there. **Not built yet** for emails.
+   goes unnoticed there. **Not built yet** for emails, except in
+   `pim_update_draft`.
 
 ## Rules by area
 
@@ -171,13 +171,20 @@ accepted submission is not a sent mail.
 ### Drafts
 
 An email cannot be edited in JMAP. Changing a draft stores a new email and
-deletes the old one, and three rules follow. All are **not built yet**.
+deletes the old one, and three rules follow.
 
-- The new draft keeps the sender, the thread and the tags of the old one unless
-  the caller changes them.
-- A draft that holds something the tool cannot carry over, such as an
-  attachment, is refused and stays as it is.
-- The old draft is deleted only after the new one is stored.
+- The new draft keeps what the caller does not change: the sender, the cc and
+  bcc, the thread headers, the mailboxes, the tags and every other keyword.
+- A draft that holds something the tool cannot carry over is refused and stays
+  as it is. That is an attachment, an HTML part, or a header that is not known to
+  be safe to lose. Safe are the headers that the tool or every client writes,
+  `User-Agent`, and `X-Bulwark-Signature`. The last one says whether the old text
+  ends with the signature, which the new text makes obsolete. Without it, Bulwark
+  looks at the text itself.
+- The old draft is deleted only after the new one is stored, in a request of its
+  own. New mail between the two requests does not stop the deletion. A change to
+  the old draft does, because the new one lacks that change. The error then
+  names both.
 
 ### Events
 
