@@ -83,3 +83,65 @@ test("empty intermediate pages can be followed without dropping later items", as
     f.close();
   }
 });
+
+const titles = (count: number) =>
+  Array.from({ length: count }, (_, i) => `Fixture ${i}`);
+
+test("a cursor survives a failed page and its retry loses and repeats nothing", async () => {
+  const f = await libraryServer({ pages: [4, 1, 1, 1] });
+  const pager = new Paginator(f.sessions);
+  try {
+    const first = await pager.read(parse({ limit: 3 }), signal());
+    const next = parse({ limit: 3, cursor: first.next_cursor! });
+    f.failedRead = 3;
+    await expect(pager.read(next, signal())).rejects.toMatchObject({
+      code: "UPSTREAM_UNAVAILABLE",
+    });
+    expect(f.reads).toBe(3);
+    const second = await pager.read(next, signal());
+    const last = await pager.read(
+      parse({ limit: 3, cursor: second.next_cursor! }),
+      signal(),
+    );
+    expect(
+      [first, second, last].flatMap((page) => page.items.map((x) => x.title)),
+    ).toEqual(titles(7));
+    expect(last.has_more).toBe(false);
+  } finally {
+    f.close();
+  }
+});
+
+test("a cursor survives the cancellation of one of its concurrent callers", async () => {
+  const f = await libraryServer({ pages: [3, 3] });
+  const pager = new Paginator(f.sessions);
+  try {
+    const first = await pager.read(parse({ limit: 2 }), signal());
+    const next = parse({ limit: 2, cursor: first.next_cursor! });
+    f.stall = true;
+    const cancelled = new AbortController();
+    const calls = [
+      pager.read(next, cancelled.signal),
+      pager.read(next, signal()),
+    ];
+    const settled = Promise.allSettled(calls);
+    await expect.poll(() => f.reads).toBe(2);
+    cancelled.abort();
+    expect((await settled)[0]!.status).toBe("rejected");
+    f.stall = false;
+    const [a, b] = await Promise.all([
+      pager.read(next, signal()),
+      pager.read(next, signal()),
+    ]);
+    expect(a).toEqual(b);
+    const last = await pager.read(
+      parse({ limit: 2, cursor: a.next_cursor! }),
+      signal(),
+    );
+    expect(
+      [first, a, last].flatMap((page) => page.items.map((x) => x.title)),
+    ).toEqual(titles(6));
+  } finally {
+    f.close();
+  }
+});
