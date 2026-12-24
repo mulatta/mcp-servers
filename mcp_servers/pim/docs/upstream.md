@@ -552,9 +552,32 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   period (`RDATE;VALUE=PERIOD`) is not in `recurrenceOverrides`, so it does not
   stop a move of the series. A parameter of the location, such as `ALTREP`, is
   not in `locations`, so a new location drops it.
-- Not handled, read in the source only. Moving an event also moves the email
-  alarms that are relative to it (`ACTION:EMAIL`), which another client has set, and Stalwart sends them
-  at the new time (`crates/services/src/task_manager/alarm.rs`).
+- Stalwart sends an alarm with `ACTION:EMAIL` as mail when it is due
+  (`crates/services/src/task_manager/alarm.rs`). Moving the event moves an alarm
+  that is relative to it, and the VM test receives the mail at the new time. The
+  mail goes to the address in the alarm if it belongs to the account or if
+  `calendar.alarms.allow-external-recipients` is on, and to the account otherwise
+  (source only). `pim_update_event` therefore refuses to move such an event.
+- Stalwart also mails an alarm with `ACTION:DISPLAY` whose summary or description
+  contains `@email` (`crates/groupware/src/calendar/alarm.rs`). The VM test
+  receives that mail too. An event title with that text sends nothing.
+- When an event has several alarms and one was due, Stalwart schedules only the
+  first alarm of the event for later occurrences, until the event is changed
+  (source only, `next_alarm` in the same file). A change of the title can
+  therefore bring back an email alarm that comes later in the calendar file.
+- `alerts` holds the alarms of the event. Parts that JSCalendar has no name for,
+  such as a description, `REPEAT` and `DURATION` or `ACTION:AUDIO`, are in the
+  `iCalendar` property of the alert, and a patch of one alert (`alerts/<id>`)
+  leaves the others as they are. The patch fails when the event has no alert yet,
+  so this server then sends the whole `alerts`.
+- calcard 0.3.2 does not read a duration of zero. An `offset` of `PT0S` loses the
+  trigger of the alarm. This server writes that trigger as an `iCalendar`
+  property, which the calendar file shows as `TRIGGER:PT0S`. An alarm of another
+  client reads the same way, with `RELATED=END` as a parameter of that property.
+  Stalwart itself sends no push message for it (source only).
+- `useDefaultAlerts` reads true for every event here, also for one that was
+  created with alerts of its own. Stalwart does not store a new value (source
+  only, `crates/jmap/src/calendar_event/set.rs`).
 - Stalwart stores the `color` of `Calendar/set` in the calendar's preferences and
   does not show it over CalDAV. The colour that a phone sets there is a property
   of its own, which `Calendar/get` does not return.

@@ -1,6 +1,6 @@
 # Verification record
 
-## 2026-12-25: VM test of recurring events
+## 2026-12-25: VM test of recurring events and reminders
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes with
 Stalwart 0.15.5. New checks:
@@ -19,13 +19,19 @@ Stalwart 0.15.5. New checks:
   new duration;
 - an all-day series is a date in the calendar file, also after it moved or got a new
   rule, and a search in the morning finds its last day. A series is refused for an event
-  with two time zones.
+  with two time zones;
+- the reminders in the calendar file. Reminders of other clients that the input
+  cannot express, such as one with a repetition or at the end of the event, stay and
+  are named;
+- an event with a reminder by email is not moved. When another client moves it,
+  the mail arrives. A reminder of this server on an event whose title contains
+  `@email` sends none.
 
 The dates that the tools work out for 3000 random rules, 2.3 million dates, equal
 those of calcard 0.3.2. So do the local times that happen once, for 16 time zones in
 six years between 1987 and 2087. This comparison is not part of the tests.
 
-Not tested: how phones and calendar apps show these events.
+Not tested: how phones and calendar apps show these events and reminders.
 
 ## 2026-12-25: VM test of time zones and all-day events
 

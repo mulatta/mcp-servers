@@ -118,7 +118,7 @@ in front.
 | `pim_list_identities` | Addresses the account may send as | None |
 | `pim_list_calendars` | Calendars and the default one | None |
 | `pim_search_events` | Event occurrences in a time range | `after`, `before`, and `time_zone` without `PIM_TIME_ZONE` |
-| `pim_get_event` | One event with description, recurrence rule, organizer and participants | `event_id` |
+| `pim_get_event` | One event with description, recurrence rule, reminders, organizer and participants | `event_id` |
 | `pim_list_address_books` | Address books and the default one | None |
 | `pim_search_contacts` | Contact summaries, newest created first unless `sort` and `order` say otherwise | None |
 | `pim_get_contact` | One contact with titles, notes, addresses, birthday, the members of a group, and the whole JSContact card | `contact_id` |
@@ -267,8 +267,8 @@ tools under [Read tools](#read-tools) have the effect `read`. The others are:
 | `pim_set_vacation` | `send` | Stops the active Sieve script |
 | `pim_create_calendar` | `change` | |
 | `pim_update_calendar` | `change` | Name and colour. A phone keeps a colour of its own |
-| `pim_create_event` | `change` | |
-| `pim_update_event` | `change` | |
+| `pim_create_event` | `change` | Reminders appear on the screen, never as mail |
+| `pim_update_event` | `change` | Never moves an event that has a reminder by email |
 | `pim_delete_event` | `destroy` | |
 | `pim_create_address_book` | `change` | |
 | `pim_update_address_book` | `change` | Name only |
@@ -449,6 +449,15 @@ pass only descriptions and error messages to the model.
   rule in the same call (`RECURRENCE_REFUSED`), unless the stored rule has a count
   and fits. An event that ends in another time zone than it starts in, such as a
   flight, takes no rule, because Stalwart would end its later dates at a wrong time.
+- **Reminders on the screen.** `reminders` lists minutes before the start, up to
+  four weeks, and `0` is the start itself. A phone or a calendar app shows them.
+  In `pim_update_event`, the list replaces the reminders of this kind. The others,
+  such as one with a sound, at a fixed time, before the end or with a repetition,
+  stay, and the result returns them as `other_reminders`.
+- **Reminders by email.** Stalwart sends these as mail, and only other clients set
+  them. `pim_get_event` shows them with the action `email`. An event that has one
+  keeps its start, duration, time zone, `all_day`, rule and reminders
+  (`EMAIL_REMINDER_REFUSED`), because Stalwart would send the mail at the new time.
 - **Checked before sending.** `pim_destroy_emails` reads every email first and
   refuses the whole batch with `NOT_IN_TRASH` unless each is solely in Trash or
   Junk. `pim_delete_mailbox` never deletes the mail in it.
@@ -538,6 +547,7 @@ draft may still have the keyword. After a failed `delete_old_draft`,
 | `RECURRENCE_REFUSED` | The start and the rule of the series would not fit each other, the stored rule does not move or take a new duration, or the event ends in another time zone than it starts in. In the first two cases, give `recurrence` in the same call. Nothing was changed. |
 | `RECURRENCE_TOO_LONG` | The series would have more than 3000 dates, or one later than 130 years after the start. Nothing was changed. |
 | `CLOCK_CHANGE_REFUSED` | One date of the series would start or end at a local time that a clock change skips or repeats. `details.date` names it. Nothing was changed. |
+| `EMAIL_REMINDER_REFUSED` | The event has a reminder by email, which Stalwart would send at the new time. Nothing was changed. |
 | `CONTACT_ENTRY_REFUSED` | `replaces` equals no value of the field, or several, or the new value is already there. Read the contact again. Nothing was changed. |
 | `CONTACT_NAME_REFUSED` | The display name is not just the parts of the name, or nothing would be left of it. Pass `name` too. Nothing was changed. |
 | `CONTACT_VALUE_REPEATED` | The card also holds the value as a translation or as a second display name, or a postal label on a line of its own (`LABEL`) can belong to the address. The old value would stay there. Change it in another client. Nothing was changed. |

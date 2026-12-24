@@ -3524,8 +3524,10 @@ async function startsOf(seriesId: string, after: string, before: string) {
     .filter((event: Result) => event.base_event_id === seriesId)
     .map((event: Result) => event.start.slice(0, 16));
 }
+const minutes = (event: Result) =>
+  event.reminders.map((one: Result) => [one.action, one.minutes_before_start]);
 
-await step("recurring events", async () => {
+await step("recurring events and reminders", async () => {
   const calendar_id = (await call("pim_list_calendars")).items[0].calendar_id;
   const make = async (name: string, fields: Result) =>
     call("pim_create_event", {
@@ -3556,6 +3558,7 @@ await step("recurring events", async () => {
   const weekly = await make("standup", {
     start: "2030-06-03T09:30:00",
     recurrence: { frequency: "weekly", by_day: ["mo", "we"], count: 3 },
+    reminders: [15, 0],
   });
   check(
     (await starts("standup")) === "06-03T09:30,06-05T09:30,06-10T09:30",
@@ -3564,11 +3567,16 @@ await step("recurring events", async () => {
   const [, second] = await occurrences("standup");
   const read = await call("pim_get_event", { event_id: second.event_id });
   check(
-    read.recurrence_rules[0].count === 3,
-    `the rule of an occurrence: ${JSON.stringify(read)}`,
+    JSON.stringify(minutes(read)) === '[["display",15],["display",0]]' &&
+      read.recurrence_rules[0].count === 3,
+    `the rule and the reminders: ${JSON.stringify(read)}`,
   );
   has(await calendarFile(weekly.uid), [
     "RRULE:FREQ=WEEKLY;COUNT=3;BYDAY=MO,WE",
+    "ACTION:DISPLAY",
+    "TRIGGER:-PT15M",
+    "TRIGGER:PT0S",
+    "DESCRIPTION:Reminder",
   ]);
 
   const event_id = weekly.event_id;
@@ -3585,19 +3593,35 @@ await step("recurring events", async () => {
     event_id,
     start: "2030-06-04T10:30:00",
     recurrence: { frequency: "weekly", interval: 2, until: "2030-07-02" },
+    reminders: [30, 0],
   });
   check(
     replaced.replaced_recurrence_rule.byDay.length === 2 &&
+      !replaced.other_reminders &&
       (await starts("standup")) === "06-04T10:30,06-18T10:30,07-02T10:30",
     `a new rule: ${await starts("standup")}`,
   );
-  await call("pim_update_event", { event_id, recurrence: null });
+  check(
+    JSON.stringify(
+      minutes(await call("pim_get_event", { event_id })).toSorted(),
+    ) === '[["display",0],["display",30]]',
+    "one reminder replaced",
+  );
+  await call("pim_update_event", { event_id, recurrence: null, reminders: [] });
   const ended = await call("pim_get_event", { event_id });
   check(
     ended.recurrence_rules.length === 0 &&
+      ended.reminders.length === 0 &&
       (await starts("standup")) === "06-04T10:30",
-    "no recurrence",
+    "no recurrence and no reminder",
   );
+  await call("pim_update_event", { event_id, reminders: [5] });
+  check(
+    JSON.stringify(minutes(await call("pim_get_event", { event_id }))) ===
+      '[["display",5]]',
+    "a first reminder",
+  );
+
   for (const [name, start, recurrence, expected] of [
     [
       "second tuesday",
@@ -3957,6 +3981,138 @@ await step("events of other clients", async () => {
     moved === "2030-04-03T02:00:00,2030-04-10T02:00:00,2030-04-17T02:00:00",
     `Stalwart 0.15 brings a cancelled date back when a series moves: ${moved}`,
   );
+
+  const alarm = (...lines: string[]) => [
+    "BEGIN:VALARM",
+    ...lines,
+    "END:VALARM",
+  ];
+  const others = [
+    alarm("ACTION:AUDIO", "TRIGGER:-PT15M"),
+    alarm("ACTION:DISPLAY", "DESCRIPTION:Over", "TRIGGER;RELATED=END:-PT5M"),
+    alarm("ACTION:NONE", "TRIGGER;VALUE=DATE-TIME:19760401T005545Z"),
+    alarm("ACTION:DISPLAY", "TRIGGER:-PT15M", "REPEAT:2", "DURATION:PT5M"),
+    alarm("ACTION:DISPLAY", "TRIGGER;RELATED=END:PT0S"),
+  ];
+  await store("reminders", [
+    "VEVENT",
+    ...hour("20300409"),
+    ...alarm(
+      "ACTION:DISPLAY",
+      "DESCRIPTION:Leave now",
+      "TRIGGER:-P1DT1H",
+      "X-WR-ALARMUID:synthetic",
+    ),
+    ...alarm("ACTION:DISPLAY", "DESCRIPTION:Now", "TRIGGER:PT0S"),
+    ...others.flat(),
+  ]);
+  const [reminded] = await listed("reminders");
+  check(
+    JSON.stringify(
+      minutes(await call("pim_get_event", { event_id: reminded.event_id })),
+    ) ===
+      '[["display",1500],["display",0],["audio",15],["display",null],["none",null],["display",15],["display",null]]',
+    "reminders of another client",
+  );
+  const kept = await call("pim_update_event", {
+    event_id: reminded.event_id,
+    reminders: [1500, 10],
+  });
+  check(
+    kept.other_reminders.length === 5 &&
+      kept.other_reminders[3].other_properties.join() ===
+        "repeat: 2,duration: PT5M" &&
+      kept.other_reminders[4].trigger.relativeTo === "end",
+    `the others are named: ${JSON.stringify(kept)}`,
+  );
+  const file = (await calendarFile(`${marker}-reminders`)).join("\n");
+  for (const line of [
+    "DESCRIPTION:Leave now",
+    "TRIGGER:-P1DT1H",
+    "X-WR-ALARMUID:synthetic",
+    "TRIGGER:-PT10M",
+    ...others.flat(),
+  ])
+    check(file.includes(line), `${line} in ${file}`);
+  check(!file.includes("DESCRIPTION:Now"), "a reminder not named is gone");
+
+  // Stalwart sends an email reminder as mail to the account itself.
+  const soon = (seconds: number) =>
+    new Date(Date.now() + 3_600_000 + seconds * 1000)
+      .toISOString()
+      .slice(0, 19);
+  const inMail = (seconds: number) => [
+    `DTSTART:${soon(seconds).replaceAll(/[-:]/g, "")}Z`,
+    "DURATION:PT1H",
+  ];
+  // A search for words depends on the language that Stalwart detects in the random marker.
+  const mails = async (name: string) => {
+    const { ids } = await jmap("Email/query", {
+      filter: { inMailbox: roles.inbox },
+      sort: [{ property: "receivedAt", isAscending: false }],
+      limit: 50,
+    });
+    const { list } = await jmap("Email/get", { ids, properties: ["subject"] });
+    return list.filter((email: Result) =>
+      email.subject?.includes(`${marker} ${name}`),
+    ).length;
+  };
+  await store("mailed", [
+    "VEVENT",
+    ...hour("20300410"),
+    ...alarm(
+      "ACTION:EMAIL",
+      `SUMMARY:${marker} mailed`,
+      "DESCRIPTION:x",
+      "TRIGGER:-PT1H",
+    ),
+  ]);
+  const [mailed] = await listed("mailed");
+  for (const change of [
+    { start: "2030-04-11T01:00:00" },
+    { duration: "PT2H" },
+    { time_zone: "Asia/Seoul" },
+    { recurrence: { frequency: "daily" } },
+    { reminders: [] },
+  ])
+    await refused("EMAIL_REMINDER_REFUSED", "pim_update_event", {
+      event_id: mailed.event_id,
+      ...change,
+    });
+  await call("pim_update_event", {
+    event_id: mailed.event_id,
+    description: "Bring card",
+  });
+  const shown = await call("pim_create_event", {
+    calendar_id,
+    title: `${marker} shown to me@email.example`,
+    description: "write to me@email.example",
+    start: soon(3),
+    time_zone: "Etc/UTC",
+    duration: "PT1H",
+    reminders: [60],
+  });
+  await store("texted", [
+    "VEVENT",
+    ...inMail(5),
+    ...alarm(
+      "ACTION:DISPLAY",
+      "DESCRIPTION:write to me@email.example",
+      "TRIGGER:-PT1H",
+    ),
+  ]);
+  await jmap("CalendarEvent/set", {
+    update: { [mailed.base_event_id]: { start: soon(8) } },
+  });
+  for (const name of ["texted", "mailed"])
+    await until(`the mail of ${name}`, async () =>
+      (await mails(name)) ? true : undefined,
+    );
+  check(
+    (await mails("shown")) === 0,
+    "a reminder of this server sends no mail",
+  );
+  await call("pim_delete_event", { event_id: shown.event_id });
 
   const people = [
     "ORGANIZER;CN=Boss:mailto:boss@example.com",

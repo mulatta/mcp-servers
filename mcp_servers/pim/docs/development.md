@@ -50,12 +50,13 @@ allowed by name. It:
    originals, HTML bodies, flags and tags, attachments, mailboxes, trash and
    destroy, Sieve, vacation, calendar and contacts, then removes what it made.
    With the `phone` password it also acts as another client: it stores calendar
-   entries over CalDAV, which are recurring events, events with participants and
-   a task, and reads the calendar files that the tools wrote. It stores drafts
-   through JMAP, with another sender, with the HTML and attachments that Bulwark
-   writes, and with parts and headers that `pim_update_draft` would lose. It
-   sends each of five drafts with 16 calls at the same moment, checks that
-   Stalwart holds one submission for each, and checks that a draft with an
+   entries over CalDAV, which are recurring events, events with participants or
+   with reminders and a task, and reads the calendar files that the tools wrote.
+   It moves an event with a reminder by email and waits for the mail. It stores
+   drafts through JMAP, with another sender, with the HTML and attachments that
+   Bulwark writes, and with parts and headers that `pim_update_draft` would
+   lose. It sends each of five drafts with 16 calls at the same moment, checks
+   that Stalwart holds one submission for each, and checks that a draft with an
    unfinished send is refused. It imports mail in English and in Korean and
    finds the same word in both. It checks which mail a common English word
    finds, and that Stalwart misses the last word of a very long email and a word

@@ -234,6 +234,16 @@ test.each<[string, Record<string, unknown>, string]>([
     ],
   ),
   [
+    "pim_create_event",
+    {
+      ...event,
+      start: "2026-11-20T09:00:00",
+      time_zone: "Asia/Seoul",
+      reminders: [15, 15],
+    },
+    "each number once",
+  ],
+  [
     "pim_update_event",
     { event_id: "ev1", recurrence: { frequency: "yearly", by_day: ["mo"] } },
     "weekly or monthly",

@@ -94,8 +94,7 @@ the blob, no client lists it, and it expires after
 | Area | Read | Write |
 | --- | --- | --- |
 | Mail | Search, one email, the contents of an attachment, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, reporting spam and taking a report back, trash, permanent deletion, drafts, replies to one person or to all, forwards, and sending with HTML and attachments |
-| Calendar | Calendars, events in a time range, one event | Create, change and delete events without participants, also recurring ones, create, rename and colour a calendar |
-| Calendar, **not built yet** | Reminders | Reminders |
+| Calendar | Calendars, events in a time range, one event with its reminders | Create, change and delete events without participants, also recurring ones, set reminders on the screen, create, rename and colour a calendar |
 | Contacts | Address books, search, one card, the members of a group | Create, change, move and delete a card, create a group, add and remove members, create and rename an address book |
 | Tasks, **not built yet** | List by due date and progress, one task | Create, change, complete and delete a task |
 | Filters | Sieve scripts, checking a script, the vacation reply | Save, activate and delete scripts, set the vacation reply |
@@ -443,6 +442,18 @@ deletes the old one, and three rules follow.
 - **A new rule replaces the whole old one.** The result returns the old rule,
   because another client can write parts that the input does not take. The first
   day of the week stays, because it decides which weeks count.
+- **Reminders appear on the screen only.** The input is a list of minutes before
+  the start. It replaces the reminders of that kind and no other: a sound, a
+  fixed time, a reminder counted from the end, or one with a part that the tools
+  do not know, such as a repetition, stays, and the result names it. A date that
+  was changed alone has reminders of its own, which stay.
+- **No reminder sends mail because of a change.** Stalwart sends an email
+  reminder of another client as mail, to an address outside the account too when
+  the operator allows that. An event with one therefore keeps its times, its rule
+  and its reminders. Its text can change, and the mail then goes out at the time
+  that its owner chose. Stalwart also mails a reminder on the screen whose text
+  contains `@email`, and the tools count it as one by email. The reminders that
+  they create have the fixed text `Reminder`.
 
 ### Tasks
 
