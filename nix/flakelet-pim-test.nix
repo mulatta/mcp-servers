@@ -319,6 +319,73 @@ in
         result = call("pim_list_mailboxes")
         assert '"role":"inbox"' in result, result
 
+    def jmap(user, secret, *calls):
+        """Sends JMAP calls straight to Stalwart and returns [name, arguments] pairs."""
+        def curl(path, extra=""):
+            return json.loads(machine.succeed(f"curl -sf -u '{user}:{secret}' {extra}http://127.0.0.1:8080{path}"))
+        account = curl("/jmap/session")["primaryAccounts"]["urn:ietf:params:jmap:mail"]
+        using = ["core", "mail", "submission", "vacationresponse"]
+        request = {
+            "using": [f"urn:ietf:params:jmap:{name}" for name in using],
+            "methodCalls": [[name, {"accountId": account, **args}, str(n)] for n, (name, args) in enumerate(calls)],
+        }
+        answers = curl("/jmap/", f"-H 'Content-Type: application/json' -d '{json.dumps(request)}' ")
+        return [[name, args] for name, args, _ in answers["methodResponses"]]
+
+    def set_vacation(**arguments):
+        """The tool's result, or its error."""
+        result = json.loads(call("pim_set_vacation", json.dumps(arguments)))["result"]
+        return result.get("structuredContent") or json.loads(result["content"][0]["text"])
+
+    with subtest("a vacation reply without a text is refused and mail still arrives"):
+        # Stalwart 0.15 activates an empty script for a reply without a body and stops delivering.
+        refusal = set_vacation(enabled=True)
+        assert refusal.get("code") == "VACATION_TEXT_REQUIRED", refusal
+        (_, boxes), (_, identities) = jmap(
+            "friend", friend_secret,
+            ["Mailbox/get", {"ids": None, "properties": ["role"]}],
+            ["Identity/get", {"ids": None}],
+        )
+        drafts = next(box["id"] for box in boxes["list"] if box["role"] == "drafts")
+        sent = jmap(
+            "friend", friend_secret,
+            ["Email/set", {"create": {"mail": {
+                "mailboxIds": {drafts: True},
+                "from": [{"email": "${friend}"}],
+                "to": [{"email": "${address}"}],
+                "subject": "still delivered",
+                "textBody": [{"partId": "body", "type": "text/plain"}],
+                "bodyValues": {"body": {"value": "hello"}},
+            }}}],
+            ["EmailSubmission/set", {
+                "create": {"send": {"identityId": identities["list"][0]["id"], "emailId": "#mail"}},
+                "onSuccessDestroyEmail": ["#send"],
+            }],
+        )
+        assert any(name == "Email/set" and args.get("destroyed") for name, args in sent), sent
+        for _ in range(30):
+            if "still delivered" in call("pim_search_emails"):
+                break
+            machine.sleep(1)
+        assert "still delivered" in call("pim_search_emails")
+
+    with subtest("an HTML reply and an old state"):
+        [_, answer] = jmap("${username}", phone_secret, ["VacationResponse/set", {
+            "update": {"singleton": {"isEnabled": False, "textBody": None, "htmlBody": "<p>Away</p>"}},
+        }])[0]
+        assert "singleton" in answer["updated"], answer
+        on = set_vacation(enabled=True)
+        assert on.get("enabled") and on["text_body"] is None and on["html_body"] == "<p>Away</p>", on
+        replaced = set_vacation(text_body="Back later")
+        assert replaced.get("enabled") and replaced["text_body"] == "Back later", replaced
+        assert replaced["html_body"] is None and replaced["html_body_removed"], replaced
+        stale = jmap("${username}", phone_secret, ["VacationResponse/set", {
+            "ifInState": answer["newState"],
+            "update": {"singleton": {"isEnabled": False}},
+        }])
+        assert stale[0][0] == "error" and stale[0][1]["type"] == "stateMismatch", stale
+        assert not set_vacation(enabled=False)["enabled"]
+
     with subtest("every tool against Stalwart"):
         output = machine.succeed(
             "PIM_VM_TOKEN_FILE=${tokenFile} PIM_VM_ADDRESS=${address} PIM_VM_FRIEND=${friend} "

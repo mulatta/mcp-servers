@@ -237,41 +237,98 @@ describe("sieve", () => {
     ).toBe("INVALID_REQUEST");
   });
 
-  test("activation is confirmed by reading the scripts back", async () => {
+  test("activation names the script that stopped", async () => {
+    const filters = await account(
+      {
+        scripts: [bills, { id: "s1", name: "other", source: "keep;\n" }],
+      },
+      ["pim_activate_sieve_script"],
+    );
+    const activate = async (script_id: string | null) =>
+      (await env.call("pim_activate_sieve_script", { script_id })).structured;
+    expect(await activate("s9")).toEqual({
+      active_script_id: "s9",
+      stopped_script_id: null,
+      vacation_reply_stopped: false,
+    });
+    expect(await activate("s9")).toMatchObject({ stopped_script_id: null });
+    expect(await activate("s1")).toEqual({
+      active_script_id: "s1",
+      stopped_script_id: "s9",
+      vacation_reply_stopped: false,
+    });
+    expect(await activate(null)).toEqual({
+      active_script_id: null,
+      stopped_script_id: "s1",
+      vacation_reply_stopped: false,
+    });
+    expect(filters.active).toBeNull();
+  });
+
+  test.each(["s9", null])(
+    "activating %s says that the vacation reply stopped",
+    async (script_id) => {
+      const filters = await account(
+        {
+          scripts: [bills],
+          active: replyScriptId,
+          reply: { textBody: "Away" },
+        },
+        ["pim_activate_sieve_script"],
+      );
+      expect(
+        (await env.call("pim_activate_sieve_script", { script_id })).structured,
+      ).toEqual({
+        active_script_id: script_id,
+        stopped_script_id: replyScriptId,
+        vacation_reply_stopped: true,
+      });
+      expect(filters.active).toBe(script_id);
+    },
+  );
+
+  test("an activation that the scripts do not show is not confirmed", async () => {
     env = await connected({ tools: ["pim_activate_sieve_script"] });
     env.stalwart.jmap = answer({
       "SieveScript/set": {},
       "SieveScript/get": {
-        list: [
-          { id: "s1", name: "a", isActive: false, blobId: "b" },
-          { id: "s2", name: "b", isActive: true, blobId: "c" },
-        ],
+        state: "s1",
+        list: [{ id: "s1", name: "a", isActive: false, blobId: "b" }],
+        notFound: [],
       },
-    });
-    expect(
-      (await env.call("pim_activate_sieve_script", { script_id: "s2" }))
-        .structured,
-    ).toEqual({ active_script_id: "s2" });
-    expect(request(0).calls[0]![1]).toMatchObject({
-      onSuccessActivateScript: "s2",
     });
     expect(
       (await env.call("pim_activate_sieve_script", { script_id: "s1" })).error
         ?.code,
     ).toBe("WRITE_OUTCOME_UNKNOWN");
-    env.stalwart.jmap = answer({
-      "SieveScript/set": {},
-      "SieveScript/get": {
-        list: [{ id: "s1", name: "a", isActive: false, blobId: "b" }],
-      },
-    });
+  });
+
+  test("activating a script that does not exist sends no write", async () => {
+    await account({}, ["pim_activate_sieve_script"]);
     expect(
-      (await env.call("pim_activate_sieve_script", { script_id: null }))
-        .structured,
-    ).toEqual({ active_script_id: null });
-    expect(request(2).calls[0]![1]).toMatchObject({
-      onSuccessDeactivateScript: true,
-    });
+      (await env.call("pim_activate_sieve_script", { script_id: "s9" })).error
+        ?.code,
+    ).toBe("NOT_FOUND");
+    expect(sentMethods()).toEqual(["SieveScript/get"]);
+  });
+
+  test.each([
+    ["pim_activate_sieve_script", { script_id: replyScriptId }],
+    ["pim_delete_sieve_script", { script_id: replyScriptId }],
+    [
+      "pim_save_sieve_script",
+      { script_id: replyScriptId, name: "filters", content: "keep;\n" },
+    ],
+    ["pim_save_sieve_script", { name: "Vacation", content: "keep;\n" }],
+  ])("%s refuses the vacation reply's script", async (name, args) => {
+    const filters = await account({ reply: { textBody: "Away" } }, [name]);
+    const { error } = await env.call(name, args);
+    expect(error?.code).toBe("VACATION_SCRIPT");
+    expect(error?.message).toContain("pim_set_vacation");
+    expect(filters.active).toBeNull();
+    expect(filters.scripts).toEqual([
+      { id: replyScriptId, name: "vacation", source: "" },
+    ]);
   });
 
   test("deleting removes a script, but not the active one", async () => {
@@ -309,46 +366,211 @@ describe("sieve", () => {
 });
 
 describe("vacation", () => {
-  test("sets the auto-reply and reads it back", async () => {
-    env = await connected({ tools: ["pim_set_vacation"] });
-    env.stalwart.jmap = answer({
-      "VacationResponse/set": { updated: { singleton: null } },
-      "VacationResponse/get": {
-        list: [
-          {
-            id: "singleton",
-            isEnabled: true,
-            fromDate: null,
-            toDate: "2026-11-20T00:00:00Z",
-            subject: "Away",
-            textBody: "Back on the 20th",
-          },
-        ],
-      },
-    });
-    const result = await env.call("pim_set_vacation", {
-      enabled: true,
-      to_date: "2026-11-20T09:00:00+09:00",
-      subject: "Away",
-      text_body: "Back on the 20th",
-    });
-    expect(result.structured).toEqual({
+  const set = (args: Record<string, unknown>) =>
+    env.call("pim_set_vacation", args);
+
+  test("turns the reply on for an account that never had one", async () => {
+    const filters = await account({}, ["pim_set_vacation"]);
+    expect(
+      (
+        await set({
+          enabled: true,
+          to_date: "2026-11-20T09:00:00+09:00",
+          subject: "Away",
+          text_body: "Back on the 20th",
+        })
+      ).structured,
+    ).toEqual({
       enabled: true,
       from_date: null,
       to_date: "2026-11-20T00:00:00Z",
       subject: "Away",
       text_body: "Back on the 20th",
+      html_body: null,
+      html_body_removed: false,
+      stopped_script_id: null,
     });
-    const [[set, args], [get]] = request(0).calls as [MethodCall, MethodCall];
-    expect(set).toBe("VacationResponse/set");
-    expect(args.update).toEqual({
-      singleton: {
-        isEnabled: true,
-        toDate: "2026-11-20T00:00:00Z",
-        subject: "Away",
-        textBody: "Back on the 20th",
+    expect(filters.active).toBe(replyScriptId);
+  });
+
+  test.each([
+    [undefined, { enabled: true }],
+    [undefined, { enabled: true, text_body: " \n" }],
+    [{ subject: "Away" }, { enabled: true, subject: "Out" }],
+    [{ textBody: "Back soon" }, { enabled: true, text_body: null }],
+  ])("reply %j is not turned on by %j", async (reply, args) => {
+    const filters = await account(
+      { scripts: [bills], active: "s9", ...(reply ? { reply } : {}) },
+      ["pim_set_vacation"],
+    );
+    const { error } = await set(args);
+    expect(error?.code).toBe("VACATION_TEXT_REQUIRED");
+    expect(error?.message).toContain("text_body");
+    expect(filters.active).toBe("s9");
+    expect(sentMethods()).not.toContain("VacationResponse/set");
+  });
+
+  test("a reply that is on stays on when only its text changes", async () => {
+    const filters = await account(
+      {
+        active: replyScriptId,
+        reply: { subject: "Away", textBody: "Back soon" },
       },
+      ["pim_set_vacation"],
+    );
+    expect((await set({ text_body: "Back later" })).structured).toMatchObject({
+      enabled: true,
+      subject: "Away",
+      text_body: "Back later",
+      stopped_script_id: null,
     });
-    expect(get).toBe("VacationResponse/get");
+    expect((await set({ text_body: null })).error?.code).toBe(
+      "VACATION_TEXT_REQUIRED",
+    );
+    expect(filters.active).toBe(replyScriptId);
+    expect(filters.reply!.textBody).toBe("Back later");
+  });
+
+  test("names the filter that stopped, and does not bring it back", async () => {
+    const filters = await account(
+      {
+        scripts: [bills],
+        active: "s9",
+        reply: { textBody: "Back soon" },
+      },
+      ["pim_set_vacation"],
+    );
+    expect(
+      (await set({ subject: "Away" })).structured!.stopped_script_id,
+    ).toBeNull();
+    expect(filters.active).toBe("s9");
+    expect((await set({ enabled: true })).structured!.stopped_script_id).toBe(
+      "s9",
+    );
+    expect(
+      (await set({ enabled: false })).structured!.stopped_script_id,
+    ).toBeNull();
+    expect(filters.active).toBeNull();
+  });
+
+  test("an HTML body counts as text until a new text replaces it", async () => {
+    const filters = await account({ reply: { htmlBody: "<p>Away</p>" } }, [
+      "pim_set_vacation",
+    ]);
+    expect((await set({ enabled: true })).structured).toMatchObject({
+      enabled: true,
+      text_body: null,
+      html_body: "<p>Away</p>",
+      html_body_removed: false,
+    });
+    expect((await set({ text_body: "Back soon" })).structured).toMatchObject({
+      enabled: true,
+      text_body: "Back soon",
+      html_body: null,
+      html_body_removed: true,
+    });
+    expect(filters.reply!.htmlBody).toBeNull();
+  });
+
+  test("only a new text removes the HTML body of a reply with both", async () => {
+    const filters = await account(
+      { reply: { textBody: "Away", htmlBody: "<p>Away</p>" } },
+      ["pim_set_vacation"],
+    );
+    for (const args of [
+      { subject: "Out" },
+      { enabled: true },
+      { text_body: "Away" },
+      { text_body: null },
+    ])
+      expect((await set(args)).structured).toMatchObject({
+        html_body: "<p>Away</p>",
+        html_body_removed: false,
+      });
+    filters.setReply({ textBody: "Away" });
+    expect((await set({ text_body: "Back soon" })).structured).toMatchObject({
+      text_body: "Back soon",
+      html_body: null,
+      html_body_removed: true,
+    });
+  });
+
+  test("a reply that reads back as off was not confirmed as on", async () => {
+    const filters = await account({ reply: { textBody: "Away" } }, [
+      "pim_set_vacation",
+    ]);
+    env.stalwart.jmap = (calls) =>
+      calls.flatMap((call) => {
+        const answers = filters.handle([call]);
+        filters.active = null;
+        return answers;
+      });
+    expect((await set({ enabled: true })).error?.code).toBe(
+      "WRITE_OUTCOME_UNKNOWN",
+    );
+  });
+
+  test("a failed second read does not say that a change was sent", async () => {
+    const filters = await account({ reply: { textBody: "Away" } }, [
+      "pim_set_vacation",
+    ]);
+    filters.interfere = () => {
+      filters.setReply({ subject: "Changed on the phone" });
+      env.stalwart.jmap = () => new Response(null, { status: 503 });
+    };
+    expect((await set({ enabled: true })).error?.code).toBe(
+      "UPSTREAM_UNAVAILABLE",
+    );
+    expect(filters.active).toBeNull();
+  });
+
+  test("reads again when another client changed the reply", async () => {
+    const filters = await account(
+      { active: replyScriptId, reply: { textBody: "Back soon" } },
+      ["pim_set_vacation"],
+    );
+    filters.interfere = () => {
+      filters.interfere = () => {};
+      filters.setReply({ textBody: "Changed on the phone" });
+    };
+    expect((await set({ subject: "Away" })).structured).toMatchObject({
+      enabled: true,
+      subject: "Away",
+      text_body: "Changed on the phone",
+    });
+  });
+
+  test("gives up when the reply keeps changing", async () => {
+    const filters = await account({ reply: { textBody: "Back soon" } }, [
+      "pim_set_vacation",
+    ]);
+    filters.interfere = () => filters.setReply({ textBody: "Changed again" });
+    const { error } = await set({ enabled: true });
+    expect(error?.code).toBe("STATE_CHANGED");
+    expect(error?.message).toContain("Call again");
+    expect(filters.active).toBeNull();
+    expect(
+      sentMethods().filter((name) => name === "VacationResponse/set"),
+    ).toHaveLength(2);
+  });
+
+  test("refuses a subject and a text that Stalwart has no room for", async () => {
+    await account({}, ["pim_set_vacation"]);
+    const refusal = async (args: Record<string, unknown>) => {
+      const result = await env.client.callTool({
+        name: "pim_set_vacation",
+        arguments: args,
+      });
+      return (result.content as { text: string }[])[0]!.text;
+    };
+    expect(await refusal({ subject: "가".repeat(171) })).toContain("512 bytes");
+    expect(await refusal({ text_body: "가".repeat(683) })).toContain(
+      "2048 bytes",
+    );
+    expect(env.stalwart.jmapRequests).toHaveLength(0);
+    expect(
+      (await set({ subject: "가".repeat(170), text_body: "가".repeat(682) }))
+        .isError,
+    ).toBe(false);
   });
 });

@@ -78,6 +78,9 @@ comes from reading the release tags up to 1.3.2, not from running them.
 | Text search reads the search index, written shortly after an object | Tests poll; descriptions warn that new items appear in text searches after a moment | Not in 1.3.2, by design |
 | Missing calendar properties are omitted rather than null | Event schemas treat them as optional | Not in 1.3.2 |
 | `VacationResponse/get` reports the singleton in `notFound` until the account first sets one; `VacationResponse/set` updates it anyway, creating it | An absent singleton reads as the reply being off | 0.16.0 |
+| `VacationResponse/set` without `isEnabled` turns the reply off | `pim_set_vacation` always sends `isEnabled` | 0.16.13 |
+| A reply that is turned on before it has any content is an empty script, and Stalwart stops delivering the account's mail | `pim_set_vacation` always sends the bodies and refuses to turn the reply on without one | 0.16.26, which sends a default text |
+| `VacationResponse/set` refuses a subject of 512 bytes or more and a body of 2048 bytes or more (exact limits: source only, `crates/jmap/src/vacation/set.rs`) | The input schema has the same limits | Not in 1.3.2 |
 
 ## Tags
 
@@ -115,6 +118,8 @@ Read in the source of 0.15.5, except where the VM test is named.
 - The vacation reply is a script named `vacation`. `SieveScript/set` and
   ManageSieve refuse that name in any case for other scripts, and refuse new
   source for the reply's script. `SieveScript/set` does activate and delete it.
+- `VacationResponse` and `SieveScript` share one state. An old `ifInState` fails
+  the call with `stateMismatch`, which the VM test shows for the reply.
 - An active script can include another personal script. Stalwart looks it up by
   name for each mail (`crates/email/src/sieve/ingest.rs`), so new source for the
   included script takes effect without an activation. Stalwart skips an

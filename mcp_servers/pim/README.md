@@ -119,8 +119,8 @@ in front.
 | `pim_list_address_books` | Address books and the default one | None |
 | `pim_search_contacts` | Contact summaries | None |
 | `pim_get_contact` | One contact with notes and the whole JSContact card | `contact_id` |
-| `pim_get_vacation` | Vacation reply state, dates, subject and text | None |
-| `pim_list_sieve_scripts` | Sieve scripts and which one is active | None |
+| `pim_get_vacation` | Vacation reply state, dates, subject, text and HTML body | None |
+| `pim_list_sieve_scripts` | Sieve scripts, which one is active and which one belongs to the vacation reply | None |
 | `pim_get_sieve_script` | One script with its source | `script_id` |
 | `pim_validate_sieve_script` | Whether Stalwart accepts a Sieve source, and its error | `content` |
 
@@ -184,7 +184,7 @@ tools under [Read tools](#read-tools) have the effect `read`. The others are:
 | `pim_save_sieve_script` | `change` | Activates nothing and refuses to overwrite the active script |
 | `pim_activate_sieve_script` | `send` | A script can forward mail |
 | `pim_delete_sieve_script` | `destroy` | Never the active script |
-| `pim_set_vacation` | `send` | |
+| `pim_set_vacation` | `send` | Stops the active Sieve script |
 | `pim_create_event` | `change` | |
 | `pim_update_event` | `change` | |
 | `pim_delete_event` | `destroy` | |
@@ -231,10 +231,20 @@ pass only descriptions and error messages to the model.
   Junk. `pim_delete_mailbox` never deletes the mail in it.
 - **The active Sieve script stays.** `pim_save_sieve_script` reads the script it
   is to replace first and refuses with `SCRIPT_ACTIVE` when that one is active.
-- **Checked against the current data.** When another client changes the scripts
-  between the check and the write, `pim_save_sieve_script` and
-  `pim_delete_sieve_script` change nothing and check once more. A second change
-  returns `STATE_CHANGED`.
+- **One script filters mail, and the vacation reply is one.** Turning the reply
+  on stops the active filter, and activating a filter stops the reply. The
+  results of `pim_set_vacation` and `pim_activate_sieve_script` hold the ID of
+  the script that stopped in `stopped_script_id`. Turning the reply off does not
+  bring the filter back. The Sieve tools refuse the reply's own script with
+  `VACATION_SCRIPT`.
+- **A reply that is on has a text.** `pim_set_vacation` reads the reply first
+  and refuses with `VACATION_TEXT_REQUIRED` when it would be on without one. An
+  HTML body from another client counts as text. A new `text_body` removes it,
+  and `html_body_removed` says so.
+- **Checked against the current data.** When another client changes the reply or
+  the scripts between the check and the write, `pim_set_vacation`,
+  `pim_save_sieve_script` and `pim_delete_sieve_script` change nothing and check
+  once more. A second change returns `STATE_CHANGED`.
 - **Read-back.** Sieve activation and the vacation reply are confirmed by
   reading them in the same request. Text searches read Stalwart's search index,
   which a new email, event or contact reaches a moment after it is written.
@@ -259,6 +269,8 @@ sent).
 | `MAILBOX_NOT_EMPTY` | The mailbox holds mail or child mailboxes. Nothing was changed. |
 | `SCRIPT_ACTIVE` | The Sieve script to replace is active. Save a new one and activate it. Nothing was changed. |
 | `SCRIPT_INCLUDES` | The active Sieve script may include others, so no script is saved or deleted. Remove its `include` or deactivate it first. Nothing was changed. |
+| `VACATION_SCRIPT` | The Sieve script belongs to the vacation reply. Use `pim_set_vacation`. Nothing was changed. |
+| `VACATION_TEXT_REQUIRED` | The vacation reply cannot be on without a text. Pass `text_body`. Nothing was changed. |
 | `STATE_CHANGED` | Another client changed the same data twice during the call. Nothing was changed. Call again. |
 | `WRITE_REJECTED` | Stalwart refused the change. Nothing was changed. |
 | `RATE_LIMITED` | Stalwart rate limited the request. Wait. |

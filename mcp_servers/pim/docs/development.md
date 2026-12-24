@@ -40,6 +40,9 @@ in, and the flakelet artifact with every tool allowed by name. It:
    bind token, and has each person issue application passwords: `pim` and
    `phone` for the account, `laptop` for the second account;
 1. restarts the server with the `pim` password and checks that it signs in;
+1. checks that a vacation reply without a text is refused while the account has
+   never had one, that mail still arrives, that a new text replaces an HTML body
+   that another client wrote, and that Stalwart refuses an old `ifInState`;
 1. runs `tests/vm/driver.ts` over HTTP, which exercises every tool: drafts,
    sending to the second account, replies, flags and tags, mailboxes, trash
    and destroy, Sieve, vacation, calendar and contacts, then removes what it
