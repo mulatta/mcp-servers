@@ -2,7 +2,15 @@ import { z } from "zod";
 import { SafeError } from "../errors.ts";
 import { decodeCursor, nextCursor } from "./cursor.ts";
 import { tool } from "./define.ts";
-import { entry, expect, getList, id, queryPage, trueKeys } from "./schema.ts";
+import {
+  entry,
+  expect,
+  getList,
+  id,
+  queryPage,
+  sortOrder,
+  trueKeys,
+} from "./schema.ts";
 
 const addressBook = z.object({
   id: z.string(),
@@ -114,16 +122,24 @@ function summarizeCard(value: unknown) {
   };
 }
 
+// On PostgreSQL, Stalwart 0.15 returns no contact for a sort without a filter.
+const everyContact = {
+  operator: "NOT",
+  conditions: [{ createdBefore: "1970-01-01T00:00:00Z" }],
+};
+
 export const searchContacts = tool({
   name: "pim_search_contacts",
   effect: "read",
   description:
-    "Search contacts. text matches whole words in names, nicknames, organizations, emails, phones, addresses and notes; email and name narrow further. Returns names, emails, phones and organizations; read a whole card with pim_get_contact.",
+    "Search contacts, newest created first. sort takes created (when the contact was added to this account) or updated, and order takes desc (default) or asc. text matches whole words in names, nicknames, organizations, emails, phones, addresses and notes; email and name narrow further. Returns names, emails, phones and organizations; read a whole card with pim_get_contact.",
   input: {
     address_book_id: id.optional(),
     text: z.string().min(1).max(500).optional(),
     email: z.string().min(1).max(500).optional(),
     name: z.string().min(1).max(500).optional(),
+    sort: z.enum(["created", "updated"]).default("created"),
+    order: sortOrder,
     limit: z.number().int().min(1).max(100).default(50),
     cursor: z.string().min(1).max(512).optional(),
   },
@@ -140,10 +156,12 @@ export const searchContacts = tool({
         [
           "ContactCard/query",
           {
-            // Stalwart rejects `filter: null`; no conditions means no filter at all.
-            ...(conditions.length
-              ? { filter: { operator: "AND", conditions } }
-              : {}),
+            filter: conditions.length
+              ? { operator: "AND", conditions }
+              : everyContact,
+            sort: [
+              { property: input.sort, isAscending: input.order === "asc" },
+            ],
             position,
             limit: input.limit,
             calculateTotal: true,

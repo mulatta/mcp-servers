@@ -117,7 +117,7 @@ in front.
 | `pim_search_events` | Event occurrences in a time range | `after`, `before` |
 | `pim_get_event` | One event with description, recurrence rule, organizer and participants | `event_id` |
 | `pim_list_address_books` | Address books and the default one | None |
-| `pim_search_contacts` | Contact summaries | None |
+| `pim_search_contacts` | Contact summaries, newest created first unless `sort` and `order` say otherwise | None |
 | `pim_get_contact` | One contact with notes and the whole JSContact card | `contact_id` |
 | `pim_get_vacation` | Vacation reply state, dates, subject, text and HTML body | None |
 | `pim_list_sieve_scripts` | Sieve scripts, which one is active and which one belongs to the vacation reply | None |
@@ -178,7 +178,8 @@ is the next position bound to the inputs, not a snapshot.
   `pim_search_events` can therefore hold fewer events than `limit`, or none, and
   `total` can count tasks. Follow `next_cursor` to the end.
 - Contact search matches whole words; name search covers given names and
-  surnames, not display names.
+  surnames, not display names. `sort` takes `created` or `updated`, and `order`
+  takes `desc`, the default, or `asc`.
 
 ## Allowed tools
 

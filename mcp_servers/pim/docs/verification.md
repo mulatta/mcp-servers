@@ -14,7 +14,9 @@ Stalwart 0.15.5 on PostgreSQL, with every tool allowed by name:
   and without a mailbox, over two pages, and with each new filter alone and
   combined;
 - a keyword in Korean with a space, and the order of two emails with the same
-  first recipient.
+  first recipient;
+- `pim_search_contacts` by both dates, ascending and descending, without a
+  filter, with an address book and with a text.
 
 The database of the VM has one locale, so the order of capitals under another
 one is not shown.

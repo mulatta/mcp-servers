@@ -1710,6 +1710,61 @@ await step("contacts", async () => {
   await refused("NOT_FOUND", "pim_get_contact", { contact_id });
 });
 
+await step("contacts by date", async () => {
+  const [{ address_book_id }] = (await call("pim_list_address_books")).items;
+  const names: Record<string, string> = {};
+  for (const name of ["one", "two", "three"]) {
+    const { contact_id } = await call("pim_create_contact", {
+      address_book_id,
+      given_name: word,
+      surname: name,
+    });
+    names[contact_id] = name;
+    // Stalwart keeps these dates in seconds.
+    await sleep(1100);
+  }
+  const contact_ids = Object.keys(names);
+  await call("pim_update_contact", {
+    contact_id: contact_ids[0],
+    note: "changed",
+  });
+  const named = (items: Result[]) =>
+    items.flatMap(({ contact_id }) => names[contact_id] ?? []).join();
+  await until("the contacts in the search index", async () => {
+    const { items } = await call("pim_search_contacts", { text: word });
+    return items.length === 3 ? true : undefined;
+  });
+  for (const filter of [{}, { address_book_id }, { text: word }])
+    for (const [input, wanted] of [
+      [{}, "three,two,one"],
+      [{ order: "asc" }, "one,two,three"],
+      [{ sort: "updated" }, "one,three,two"],
+      [{ sort: "updated", order: "asc" }, "two,three,one"],
+    ] as const) {
+      const search = { limit: 100, ...filter, ...input };
+      const { items, total } = await call("pim_search_contacts", search);
+      check(
+        named(items) === wanted && total === items.length,
+        `${JSON.stringify(search)}: ${named(items)} of ${total}`,
+      );
+    }
+  const first = { text: word, sort: "updated", limit: 2 };
+  const page = await call("pim_search_contacts", first);
+  const cursor = page.next_cursor;
+  const rest = await call("pim_search_contacts", { ...first, cursor });
+  check(
+    named([...page.items, ...rest.items]) === "one,three,two",
+    "pages keep the order",
+  );
+  const sort = [{ property: "created" }];
+  check(
+    (await jmap("ContactCard/query", { sort })).ids.length === 0,
+    "Stalwart 0.15 sorts no contacts without a filter",
+  );
+  for (const contact_id of contact_ids)
+    await call("pim_delete_contact", { contact_id });
+});
+
 await step("states that Stalwart ignores", async () => {
   const [calendar] = (await call("pim_list_calendars")).items;
   const [book] = (await call("pim_list_address_books")).items;
