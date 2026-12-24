@@ -1,5 +1,17 @@
 # Verification record
 
+## 2026-12-25: VM test of new events in a calendar file
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes with
+Stalwart 0.15.5. New checks:
+
+- a CalDAV `calendar-query` returns new events with their content, in the default
+  calendar and in one whose name has special characters, also after a later change. It
+  returns an event of another JMAP client empty.
+
+Not tested: the order in which phones ask. A `calendar-multiget` was only read in the
+source.
+
 ## 2026-12-25: VM test of recurring events and reminders
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes with

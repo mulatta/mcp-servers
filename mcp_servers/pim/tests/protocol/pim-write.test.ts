@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { connected, type Connected } from "../fixtures/client.ts";
 import { answer } from "../fixtures/answer.ts";
 import { serveCalendars } from "../fixtures/caldav.ts";
+import { captureLogs } from "../fixtures/log.ts";
 
 let env: Connected;
 afterEach(() => env.stop());
@@ -61,6 +62,81 @@ describe("calendar", () => {
         description: "Bring card",
         locations: { l1: { "@type": "Location", name: "Clinic" } },
       },
+    });
+  });
+
+  const creating = async (options: Parameters<typeof connected>[0] = {}) => {
+    env = await connected({ tools: ["pim_create_event"], ...options });
+    env.stalwart.jmap = answer({
+      "CalendarEvent/set": { created: { new: { id: "ev9" } } },
+    });
+    const calendars = serveCalendars(env.stalwart);
+    const create = () =>
+      env.call("pim_create_event", {
+        calendar_id: "c1",
+        title: "Dentist",
+        start: "2026-11-12T09:30:00",
+        time_zone: "Asia/Seoul",
+        duration: "PT1H",
+      });
+    return { calendars, create };
+  };
+
+  test("a new event gets the header that CalDAV clients need", async () => {
+    const logs = captureLogs();
+    const { calendars, create } = await creating({ logger: logs.logger });
+    const { structured } = await create();
+    expect(structured).toEqual({ event_id: "ev9", uid: expect.any(String) });
+    expect([...calendars.files.values()]).toEqual([
+      `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//pim-mcp//EN\r\nBEGIN:VEVENT\r\nUID:${structured!.uid}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`,
+    ]);
+    await logs.flush();
+    expect(logs.records).toContainEqual(
+      expect.objectContaining({
+        event: "upstream.write",
+        methods: ["CalDAV/put"],
+        confirmed: true,
+        http_status: 204,
+      }),
+    );
+  });
+
+  test("a file that is already complete is left alone", async () => {
+    const { calendars, create } = await creating();
+    calendars.files.set(
+      calendars.path,
+      "BEGIN:VCALENDAR\r\nPRODID:x\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:entry\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    );
+    expect((await create()).structured).not.toHaveProperty("incomplete_file");
+    expect(calendars.requests.join()).not.toContain("PUT");
+  });
+
+  test.each<[string, (state: ReturnType<typeof serveCalendars>) => void]>([
+    ["another client changed the file", (state) => (state.etag = '"2"')],
+    ["the event is in no calendar", (state) => (state.path = "/elsewhere")],
+    [
+      "CalDAV is not reachable",
+      () => (env.stalwart.dav = () => new Response(null, { status: 502 })),
+    ],
+  ])("the event stays and the result says so when %s", async (_case, spoil) => {
+    const { calendars, create } = await creating();
+    spoil(calendars);
+    expect((await create()).structured).toEqual({
+      event_id: "ev9",
+      uid: expect.any(String),
+      incomplete_file: true,
+    });
+    expect(calendars.files.size).toBe(0);
+    expect(methods()).toEqual(["CalendarEvent/set"]);
+  });
+
+  test("a call that ends while the file is completed names the event", async () => {
+    const { create } = await creating({ timeoutMs: 300 });
+    env.stalwart.dav = () => new Promise(() => {});
+    expect((await create()).structured).toEqual({
+      event_id: "ev9",
+      uid: expect.any(String),
+      incomplete_file: true,
     });
   });
 
@@ -143,6 +219,7 @@ describe("calendar", () => {
       "CalendarEvent/set": { created: { new: { id: "ev9" } } },
       "CalendarEvent/get": { list: shown, notFound: [] },
     });
+    serveCalendars(env.stalwart);
     return env.call("pim_create_event", {
       calendar_id: "c1",
       title: "Class",
@@ -376,6 +453,7 @@ describe("calendar", () => {
       calls[0]![0] === "CalendarEvent/query"
         ? new Promise(() => {})
         : replies(calls);
+    serveCalendars(env.stalwart);
     const recurrence = { frequency: "daily", count: 3 };
     const { structured: made } = await env.call("pim_create_event", {
       calendar_id: "c1",

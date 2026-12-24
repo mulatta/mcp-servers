@@ -243,7 +243,7 @@ export class Jmap {
 
   /** One CalDAV request with the same password. It never leaves the origin. */
   async dav(
-    method: "PROPFIND" | "REPORT" | "GET",
+    method: "PROPFIND" | "REPORT" | "GET" | "PUT",
     path: string,
     signal: AbortSignal,
     request: { headers?: Record<string, string>; body?: string } = {},
@@ -251,6 +251,9 @@ export class Jmap {
     const url = new URL(path, this.config.origin);
     if (url.origin !== this.config.origin)
       throw new SafeError("UPSTREAM_CHANGED");
+    const record = (confirmed: boolean, status?: number) => {
+      if (method === "PUT") this.recordWrite(["CalDAV/put"], confirmed, status);
+    };
     const response = await this.fetch(url, {
       ...request,
       method,
@@ -261,12 +264,14 @@ export class Jmap {
       redirect: "error",
       signal,
     }).catch(() => {
+      record(false);
       throw new SafeError("UPSTREAM_UNAVAILABLE");
     });
     if (response.status === 401) {
       this.credentials.reject();
       throw new SafeError("AUTH_REQUIRED");
     }
+    record(response.ok, response.status);
     const text = await response.text().catch(() => {
       throw new SafeError("UPSTREAM_UNAVAILABLE");
     });
@@ -303,9 +308,17 @@ export class Jmap {
     status?: number,
   ) {
     if (!write) return;
+    this.recordWrite(
+      calls.map(([method]) => method),
+      confirmed,
+      status,
+    );
+  }
+
+  private recordWrite(methods: string[], confirmed: boolean, status?: number) {
     this.logger?.emit({
       event: "upstream.write",
-      methods: calls.map(([method]) => method),
+      methods,
       confirmed,
       ...(status === undefined ? {} : { http_status: status }),
     });

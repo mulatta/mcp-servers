@@ -168,6 +168,24 @@ async function calendarFile(uid: string): Promise<string[]> {
   check(file, "the calendar file");
   return file;
 }
+/** What a client gets that asks a calendar for whole entries of one kind. */
+async function calendarQuery(
+  component: "VEVENT" | "VTODO",
+  calendar = "default",
+): Promise<string[]> {
+  const response = await fetch(
+    `${stalwart}/dav/cal/${encodeURIComponent(user)}/${calendar}/`,
+    {
+      method: "REPORT",
+      headers: { authorization, depth: "1", "content-type": "application/xml" },
+      body: `<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="${component}"/></c:comp-filter></c:filter></c:calendar-query>`,
+    },
+  );
+  const text = (await response.text()).replaceAll(/&#13;|\r/g, "");
+  return [...text.matchAll(/<!\[CDATA\[([^]*?)\]\]>/g)].map(([, file]) =>
+    file!.replaceAll("\n ", ""),
+  );
+}
 async function jmap(
   method: string,
   args: Result,
@@ -2958,6 +2976,83 @@ await step("a new calendar and its new name", async () => {
   await call("pim_delete_event", { event_id });
   const { destroyed } = await jmap("Calendar/set", { destroy: [calendar_id] });
   check(destroyed?.length === 1, "the calendar is empty and gone");
+});
+
+await step("new events in a calendar query", async () => {
+  const work = "R%26D%20plan";
+  const collection = (method: string) =>
+    fetch(`${stalwart}/dav/cal/${encodeURIComponent(user)}/${work}/`, {
+      method,
+      headers: { authorization },
+    });
+  const known = (await call("pim_list_calendars")).items.map(
+    (calendar: Result) => calendar.calendar_id,
+  );
+  check((await collection("MKCALENDAR")).ok, "a second calendar");
+  const { items } = await call("pim_list_calendars");
+  const added = items.find(
+    (calendar: Result) => !known.includes(calendar.calendar_id),
+  );
+  for (const [calendar_id, name] of [
+    [known[0], "default"],
+    [added.calendar_id, work],
+  ]) {
+    const before = (await calendarQuery("VEVENT", name)).length;
+    const made = await call("pim_create_event", {
+      calendar_id,
+      title: `${marker} queried`,
+      start: "2030-02-04T09:30:00",
+      time_zone: "Asia/Seoul",
+      duration: "PT1H",
+      reminders: [0],
+    });
+    check(!made.incomplete_file, "the file is complete");
+    const { event_id } = made;
+    await call("pim_update_event", { event_id, description: "Bring card" });
+    const files = await calendarQuery("VEVENT", name);
+    const file = files.find((text) => text.includes(`UID:${made.uid}\n`));
+    check(files.length === before + 1 && file, "the event in the query");
+    for (const line of [
+      "VERSION:2.0",
+      "PRODID:-//pim-mcp//EN",
+      "DTSTART;TZID=Asia/Seoul:20300204T093000",
+      "DESCRIPTION:Bring card",
+      "TRIGGER:PT0S",
+    ])
+      check(file.includes(`${line}\n`), `${line} in ${file}`);
+    await call("pim_delete_event", { event_id });
+  }
+  check((await collection("DELETE")).ok, "the second calendar removed");
+
+  const calendar_id = known[0];
+  for (const more of [{}, { prodId: "-//other//EN" }]) {
+    const uid = crypto.randomUUID();
+    const { created } = await jmap("CalendarEvent/set", {
+      create: {
+        other: {
+          uid,
+          calendarIds: { [calendar_id]: true },
+          title: `${marker} jmap`,
+          start: "2030-02-05T09:30:00",
+          timeZone: "Asia/Seoul",
+          duration: "PT1H",
+          ...more,
+        },
+      },
+    });
+    const event_id = created.other.id;
+    await call("pim_update_event", { event_id, description: "Bring card" });
+    const files = await calendarQuery("VEVENT");
+    check(
+      files.includes("") && !files.some((text) => text.includes(uid)),
+      "Stalwart 0.15 returns an event of another JMAP client empty",
+    );
+    check(
+      (await calendarFile(uid)).includes("DESCRIPTION:Bring card"),
+      "the same event in a listing",
+    );
+    await call("pim_delete_event", { event_id });
+  }
 });
 
 await step("what overlaps a range", async () => {

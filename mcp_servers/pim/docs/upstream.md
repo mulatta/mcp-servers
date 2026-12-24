@@ -99,6 +99,7 @@ them.
 | `Email/query` with `inMailboxOtherThan` leaves out an email that is in the named mailbox and in another one too, while RFC 8621 keeps it | `not_in_mailbox_id` sends `NOT` with `inMailbox`, which means the same everywhere | Not checked |
 | `Email/query` finds a message by `hasAttachment` only when Stalwart indexed the text of an attachment, so it misses a PDF or an image (the image: source only, `crates/email/src/message/index/search.rs`). `Email/get` reports `hasAttachment` correctly | `pim_search_emails` has no such filter | 0.16.0 |
 | `CalendarEvent/set`, `ContactCard/set` and `EmailSubmission/set` ignore `ifInState` without an error (submissions: source only, `crates/jmap/src/submission/set.rs`) | A change between the check of an event and the write goes unnoticed | 0.16.14 for events and contacts, 1.2.0 for submissions |
+| A CalDAV `calendar-query` returns `calendar-data` empty for an entry that was created over JMAP, because its file has no `VERSION` and `PRODID` (`serialize_ical` in `crates/dav/src/calendar/query.rs` skips a component without properties, together with its children) | New events are completed over CalDAV, see [below](#calendars-and-scheduling) | 0.16.14 |
 | Missing calendar properties are omitted rather than null | Event schemas treat them as optional | Not in 1.3.2 |
 | `VacationResponse/get` reports the singleton in `notFound` until the account first sets one; `VacationResponse/set` updates it anyway, creating it | An absent singleton reads as the reply being off | 0.16.0 |
 | `VacationResponse/set` without `isEnabled` turns the reply off | `pim_set_vacation` always sends `isEnabled` | 0.16.13 |
@@ -408,6 +409,17 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   and the event has participants. This server always sends `false` and refuses
   events with participants regardless, since other clients (CalDAV) may still
   schedule.
+- An event that is created over JMAP has a file without `VERSION` and `PRODID`. A
+  `calendar-query` returns that file empty. A `GET`, a listing with `PROPFIND` and,
+  in the source, a `calendar-multiget` return it with its content. The VM test shows:
+  - The property `prodId` does not help. calcard writes it into the event as
+    `JSPROP`, not into the `VCALENDAR` around it.
+  - Once a client has written the two lines over CalDAV, later changes over JMAP
+    keep them.
+  - An event that another JMAP client created stays empty in the query, also after a
+    change over JMAP. The same holds for events that this server created before it
+    completed the file. They appear when a CalDAV client saves them, or when the
+    server runs 0.16.14, which corrects the query and not the file.
 - `CalendarEvent/set` refuses the IDs of an expanded query
   (`crates/jmap/src/calendar_event/set.rs`), also for an event that does not
   recur. This server reads `baseEventId` first and writes to that ID.
