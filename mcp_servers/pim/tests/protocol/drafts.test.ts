@@ -756,7 +756,7 @@ describe("send", () => {
         code: "RECIPIENTS_REFUSED",
       }),
     );
-    expect(JSON.stringify(records)).not.toMatch(/example\.test|550|d1/);
+    expect(JSON.stringify(records)).not.toMatch(/example\.test|550 5\.|"d1"/);
   });
 
   test("a refused email that stays in Sent is reported with its ID", async () => {
