@@ -9,6 +9,9 @@ const url = new URL(process.env.PIM_VM_URL ?? "http://127.0.0.1:8766/mcp");
 const token = readFileSync(process.env.PIM_VM_TOKEN_FILE!, "utf8").trim();
 const self = process.env.PIM_VM_ADDRESS!;
 const friend = process.env.PIM_VM_FRIEND!;
+const stalwart = process.env.PIM_VM_STALWART!;
+const user = process.env.PIM_VM_USER!;
+const authorization = `Basic ${Buffer.from(`${user}:${process.env.PIM_VM_PASS}`).toString("base64")}`;
 
 type Result = Record<string, any>;
 class ToolError extends Error {
@@ -83,6 +86,41 @@ async function until<T>(
 async function step(name: string, run: () => Promise<void>) {
   await run();
   console.log(`ok ${name}`);
+}
+
+async function caldav(name: string, body?: string) {
+  const response = await fetch(
+    `${stalwart}/dav/cal/${encodeURIComponent(user)}/default/${name}.ics`,
+    {
+      method: body === undefined ? "DELETE" : "PUT",
+      headers: { authorization, "content-type": "text/calendar" },
+      ...(body === undefined ? {} : { body }),
+    },
+  );
+  if (!response.ok && !(body === undefined && response.status === 404))
+    throw new Error(`HTTP ${response.status} for ${name}.ics`);
+}
+async function jmap(method: string, args: Result): Promise<Result> {
+  const headers = { authorization, "content-type": "application/json" };
+  const session = (await (
+    await fetch(`${stalwart}/jmap/session`, { headers })
+  ).json()) as Result;
+  const capability = "urn:ietf:params:jmap:calendars";
+  const response = await fetch(`${stalwart}/jmap/`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      using: ["urn:ietf:params:jmap:core", capability],
+      methodCalls: [
+        [
+          method,
+          { accountId: session.primaryAccounts[capability], ...args },
+          "c0",
+        ],
+      ],
+    }),
+  });
+  return ((await response.json()) as Result).methodResponses[0][1];
 }
 
 const marker = `pim-vm-${crypto.randomUUID().slice(0, 8)}`;
@@ -551,6 +589,276 @@ await step("calendar", async () => {
   await call("pim_delete_event", { event_id: day.event_id });
   await call("pim_delete_event", { event_id });
   await refused("NOT_FOUND", "pim_get_event", { event_id });
+});
+
+await step("events of other clients", async () => {
+  const range = {
+    after: "2030-04-01T00:00:00Z",
+    before: "2030-04-30T00:00:00Z",
+  };
+  const listed = async (name: string) =>
+    (await call("pim_search_events", range)).items.filter(
+      (event: Result) => event.title === `${marker} ${name}`,
+    );
+  const stored: string[] = [];
+  const store = async (name: string, ...components: string[][]) => {
+    stored.push(`${marker}-${name}`);
+    const lines = components.flatMap(([kind, ...properties]) => [
+      `BEGIN:${kind}`,
+      `UID:${marker}-${name}`,
+      "DTSTAMP:20300101T000000Z",
+      `SUMMARY:${marker} ${name}`,
+      ...properties,
+      `END:${kind}`,
+    ]);
+    await caldav(
+      `${marker}-${name}`,
+      [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//pim-mcp//vm//EN",
+        ...lines,
+        "END:VCALENDAR",
+        "",
+      ].join("\r\n"),
+    );
+  };
+  const hour = (day: string) => [
+    `DTSTART:${day}T010000Z`,
+    `DTEND:${day}T020000Z`,
+  ];
+
+  const calendar_id = (await call("pim_list_calendars")).items[0].calendar_id;
+  await call("pim_create_event", {
+    calendar_id,
+    title: `${marker} single`,
+    start: "2030-04-02T09:30:00",
+    time_zone: "Asia/Seoul",
+    duration: "PT1H",
+  });
+  const [single] = await listed("single");
+  await call("pim_update_event", {
+    event_id: single.event_id,
+    title: `${marker} renamed`,
+  });
+  check((await listed("renamed")).length === 1, "changed by the ID it found");
+  await refused("ALL_DAY_REFUSED", "pim_update_event", {
+    event_id: single.event_id,
+    all_day: true,
+  });
+  await call("pim_update_event", {
+    event_id: single.event_id,
+    all_day: true,
+    start: "2030-04-02T00:00:00",
+    duration: "P1D",
+  });
+  check(
+    (await call("pim_get_event", { event_id: single.event_id })).all_day,
+    "made all-day",
+  );
+  await refused("ALL_DAY_REFUSED", "pim_update_event", {
+    event_id: single.event_id,
+    duration: "PT1H",
+  });
+  await call("pim_delete_event", { event_id: single.event_id });
+  check((await listed("renamed")).length === 0, "deleted by the ID it found");
+
+  await store("weekly", [
+    "VEVENT",
+    ...hour("20300403"),
+    "RRULE:FREQ=WEEKLY;COUNT=3",
+  ]);
+  const weekly = await listed("weekly");
+  check(weekly.length === 3, "every occurrence listed");
+  const second = await call("pim_get_event", { event_id: weekly[1].event_id });
+  check(
+    second.start === "2030-04-10T01:00:00" &&
+      second.recurrence_rules[0]?.frequency === "weekly" &&
+      second.recurrence_rules[0]?.count === 3,
+    `the rule of an occurrence: ${JSON.stringify(second.recurrence_rules)}`,
+  );
+  await store("dates", [
+    "VEVENT",
+    ...hour("20300403"),
+    "RDATE:20300405T010000Z",
+  ]);
+  const dates = await listed("dates");
+  check(dates.length === 2, "both dates listed");
+  for (const { event_id } of [...weekly, ...dates]) {
+    await refused("OCCURRENCE_REFUSED", "pim_update_event", {
+      event_id,
+      title: "x",
+    });
+    await refused("OCCURRENCE_REFUSED", "pim_delete_event", { event_id });
+  }
+  await call("pim_update_event", {
+    event_id: second.base_event_id,
+    title: `${marker} series`,
+  });
+  check((await listed("series")).length === 3, "the whole series changed");
+  await call("pim_delete_event", { event_id: second.base_event_id });
+  check((await listed("series")).length === 0, "the whole series deleted");
+
+  await store("cancelled", [
+    "VEVENT",
+    ...hour("20300403"),
+    "RRULE:FREQ=WEEKLY;COUNT=3",
+    "EXDATE:20300410T010000Z",
+  ]);
+  const starts = async () =>
+    (await listed("cancelled")).map((event: Result) => event.start).join();
+  const before = await starts();
+  check(before === "2030-04-03T01:00:00,2030-04-17T01:00:00", before);
+  const [{ base_event_id: cancelled }] = await listed("cancelled");
+  for (const change of [
+    { start: "2030-04-03T02:00:00" },
+    { time_zone: "Asia/Seoul" },
+  ])
+    await refused("EXCEPTIONS_REFUSED", "pim_update_event", {
+      event_id: cancelled,
+      ...change,
+    });
+  check((await starts()) === before, "the series stays where it was");
+  await jmap("CalendarEvent/set", {
+    update: { [cancelled]: { start: "2030-04-03T02:00:00" } },
+  });
+  const moved = await starts();
+  check(
+    moved === "2030-04-03T02:00:00,2030-04-10T02:00:00,2030-04-17T02:00:00",
+    `Stalwart 0.15 brings a cancelled date back when a series moves: ${moved}`,
+  );
+
+  const people = [
+    "ORGANIZER;CN=Boss:mailto:boss@example.com",
+    "ATTENDEE;CN=Ada;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:ada@example.com",
+    "ATTENDEE;CN=Bob;EMAIL=bob@example.com:/principals/bob",
+  ];
+  await store("people", ["VEVENT", ...hour("20300404"), ...people]);
+  const [invited] = await listed("people");
+  const event = await call("pim_get_event", { event_id: invited.event_id });
+  const ada = event.participants.find(
+    (person: Result) => person.name === "Ada",
+  );
+  const bob = event.participants.find(
+    (person: Result) => person.name === "Bob",
+  );
+  check(
+    event.organizer === "boss@example.com" &&
+      ada?.email === "ada@example.com" &&
+      ada.roles.join() === "required" &&
+      ada.participation_status === "accepted" &&
+      bob?.email === "bob@example.com",
+    `people: ${JSON.stringify([event.organizer, event.participants])}`,
+  );
+  await store(
+    "guest",
+    ["VEVENT", ...hour("20300404"), "RRULE:FREQ=WEEKLY;COUNT=2"],
+    [
+      "VEVENT",
+      "RECURRENCE-ID:20300411T010000Z",
+      ...hour("20300411"),
+      ...people,
+    ],
+  );
+  const [guest] = await listed("guest");
+  for (const event_id of [
+    invited.event_id,
+    invited.base_event_id,
+    guest.base_event_id,
+  ]) {
+    await refused("PARTICIPANTS_REFUSED", "pim_update_event", {
+      event_id,
+      title: "x",
+    });
+    await refused("PARTICIPANTS_REFUSED", "pim_delete_event", { event_id });
+  }
+
+  await store("principal", [
+    "VEVENT",
+    ...hour("20300404"),
+    "ORGANIZER;CN=Boss;EMAIL=boss@example.com:/principals/boss",
+    "ATTENDEE:mailto:ada@example.com",
+  ]);
+  const [principal] = await listed("principal");
+  const { organizer } = await call("pim_get_event", {
+    event_id: principal.event_id,
+  });
+  check(organizer === "boss@example.com", `organizer: ${organizer}`);
+
+  const midnight = "DTSTART:20300407T000000Z";
+  await store("no-length", ["VEVENT", midnight]);
+  await store("zero-length", ["VEVENT", midnight, "DURATION:PT0S"]);
+  await store("one-day", ["VEVENT", midnight, "DTEND:20300408T000000Z"]);
+  for (const name of ["no-length", "zero-length"]) {
+    const [event] = await listed(name);
+    await refused("ALL_DAY_REFUSED", "pim_update_event", {
+      event_id: event.event_id,
+      all_day: true,
+    });
+  }
+  const [day] = await listed("one-day");
+  await call("pim_update_event", { event_id: day.event_id, all_day: true });
+  check(
+    (await call("pim_get_event", { event_id: day.base_event_id })).all_day,
+    "made all-day from what is stored",
+  );
+
+  await store("date", ["VEVENT", "DTSTART;VALUE=DATE:20300408"]);
+  const [date] = await listed("date");
+  for (const event of [
+    date,
+    await call("pim_get_event", { event_id: date.event_id }),
+  ])
+    check(
+      !event.all_day &&
+        event.time_zone === "Etc/UTC" &&
+        event.start === "2030-04-08T00:00:00" &&
+        event.duration === "P1D",
+      `what the descriptions say of a date: ${JSON.stringify(event)}`,
+    );
+
+  await store("place", [
+    "VEVENT",
+    ...hour("20300405"),
+    "LOCATION:Hall",
+    "GEO:37.5;127.0",
+  ]);
+  const [place] = await listed("place");
+  await refused("LOCATION_REFUSED", "pim_update_event", {
+    event_id: place.event_id,
+    location: "Room 2",
+  });
+  await call("pim_update_event", {
+    event_id: place.event_id,
+    description: "Bring card",
+  });
+  const { list: places } = await jmap("CalendarEvent/get", {
+    ids: [place.base_event_id],
+    properties: ["description", "locations"],
+  });
+  check(
+    places[0].description === "Bring card" &&
+      (Object.values(places[0].locations)[0] as Result).coordinates ===
+        "geo:37.5,127",
+    "the location is unchanged",
+  );
+
+  await store("todo", ["VTODO", "DUE:20300406T010000Z", "STATUS:NEEDS-ACTION"]);
+  const { list } = await jmap("CalendarEvent/get", {
+    ids: null,
+    properties: ["title"],
+  });
+  const todo = list.find((entry: Result) => entry.title === `${marker} todo`);
+  check(todo, "the task is stored");
+  check((await listed("todo")).length === 0, "no task among the events");
+  await refused("NOT_FOUND", "pim_get_event", { event_id: todo.id });
+  await refused("NOT_FOUND", "pim_update_event", {
+    event_id: todo.id,
+    title: "x",
+  });
+  await refused("NOT_FOUND", "pim_delete_event", { event_id: todo.id });
+
+  for (const name of stored) await caldav(name);
 });
 
 await step("contacts", async () => {

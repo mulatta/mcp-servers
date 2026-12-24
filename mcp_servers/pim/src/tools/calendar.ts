@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { SafeError } from "../errors.ts";
+import type { Jmap } from "../jmap/client.ts";
 import { decodeCursor, nextCursor } from "./cursor.ts";
 import { tool } from "./define.ts";
+import type { EventShape } from "./event-properties.ts";
 import {
   entry,
   expect,
@@ -63,11 +65,13 @@ export const listCalendars = tool({
 
 const participant = z.object({
   name: z.string().nullable().optional(),
+  calendarAddress: z.string().nullable().optional(),
   email: z.string().nullable().optional(),
   roles: z.record(z.string(), z.boolean()).nullable().optional(),
   participationStatus: z.string().nullable().optional(),
-});
+} satisfies EventShape);
 const eventSummary = z.object({
+  "@type": z.string(),
   id: z.string(),
   baseEventId: z.string().nullable().optional(),
   calendarIds: z.record(z.string(), z.boolean()).nullable(),
@@ -84,24 +88,9 @@ const eventSummary = z.object({
     .nullable()
     .optional(),
   participants: z.record(z.string(), participant).nullable().optional(),
-});
-export const eventProperties = [
-  "baseEventId",
-  "calendarIds",
-  "title",
-  "start",
-  "timeZone",
-  "duration",
-  "showWithoutTime",
-  "utcStart",
-  "utcEnd",
-  "status",
-  "locations",
-  "participants",
-];
+} satisfies EventShape);
 
-function summarizeEvent(value: unknown) {
-  const event = expect(eventSummary, value);
+function summarizeEvent(event: z.infer<typeof eventSummary>) {
   return {
     event_id: event.id,
     // Stalwart names an event its own base when it is read directly.
@@ -125,14 +114,16 @@ function summarizeEvent(value: unknown) {
   };
 }
 
+const foreignDates =
+  "An all-day event from another client can show all_day false with time_zone Etc/UTC. It starts at T00:00:00 and lasts whole days.";
+
 // Stalwart's maxExpandedQueryDuration is P52W1D.
 const yearMs = 365 * 24 * 60 * 60 * 1000;
 
 export const searchEvents = tool({
   name: "pim_search_events",
   effect: "read",
-  description:
-    "List calendar events overlapping a time range (after and before, ISO 8601, at most 365 days apart), earliest first. Recurring events appear once per occurrence, each with its own event_id and the series in base_event_id. Optional calendar_id and text (title, description, location, people). Read details with pim_get_event.",
+  description: `List calendar events overlapping a time range (after and before, ISO 8601, at most 365 days apart), earliest first. Recurring events appear once per occurrence, each with its own event_id; base_event_id is the stored event, which is the whole series if it recurs. Tasks are left out, so a page can hold fewer events than limit, or none, and total can count tasks; follow next_cursor to the end. ${foreignDates} Optional calendar_id and text (title, description, location, people). Read details with pim_get_event.`,
   input: {
     after: utcDate,
     before: utcDate,
@@ -175,7 +166,7 @@ export const searchEvents = tool({
               name: "CalendarEvent/query",
               path: "/ids",
             },
-            properties: eventProperties,
+            properties: Object.keys(eventSummary.shape),
           },
         ],
       ],
@@ -185,7 +176,9 @@ export const searchEvents = tool({
     const { list } = expect(getList, get);
     const items = page.ids.flatMap((eventId) => {
       const found = entry(list, eventId);
-      return found ? [summarizeEvent(found)] : [];
+      if (!found) return [];
+      const event = expect(eventSummary, found);
+      return event["@type"] === "Event" ? [summarizeEvent(event)] : [];
     });
     return {
       items,
@@ -201,52 +194,111 @@ export const searchEvents = tool({
   },
 });
 
-const eventDetail = z.object({
+const eventDetail = eventSummary.extend({
   uid: z.string().nullable().optional(),
   description: z.string().nullable().optional(),
-  recurrenceRules: z
-    .array(z.record(z.string(), z.unknown()))
+  organizerCalendarAddress: z.string().nullable().optional(),
+} satisfies EventShape);
+
+const storedEvent = z.object({
+  "@type": z.string(),
+  id: z.string(),
+  start: z.string().optional(),
+  duration: z.string().optional(),
+  showWithoutTime: z.boolean().nullable().optional(),
+  locations: z
+    .record(z.string(), z.record(z.string(), z.unknown()))
     .nullable()
     .optional(),
-  participants: z.record(z.string(), participant).nullable().optional(),
-});
+  participants: z.unknown().optional(),
+  recurrenceRule: z.record(z.string(), z.unknown()).nullable().optional(),
+  recurrenceOverrides: z
+    .record(z.string(), z.object({ participants: z.unknown().optional() }))
+    .nullable()
+    .optional(),
+} satisfies EventShape);
+
+const namedEvent = z.object({
+  baseEventId: z.string(),
+  recurrenceId: z.string().nullable().optional(),
+} satisfies EventShape);
+
+// Stalwart refuses writes to the IDs of an expanded query; only baseEventId is writable.
+export async function loadEvent(
+  jmap: Jmap,
+  signal: AbortSignal,
+  eventId: string,
+) {
+  const [named, base] = await jmap.call(
+    ["calendars"],
+    [
+      [
+        "CalendarEvent/get",
+        {
+          ids: [eventId],
+          properties: Object.keys({
+            ...eventDetail.shape,
+            ...namedEvent.shape,
+          }),
+        },
+      ],
+      [
+        "CalendarEvent/get",
+        {
+          "#ids": {
+            resultOf: "c0",
+            name: "CalendarEvent/get",
+            path: "/list/*/baseEventId",
+          },
+          properties: Object.keys(storedEvent.shape),
+        },
+      ],
+    ],
+    signal,
+  );
+  const event = entry(expect(getList, named).list, eventId);
+  if (!event) throw new SafeError("NOT_FOUND");
+  const { baseEventId, recurrenceId } = expect(namedEvent, event);
+  const found = entry(expect(getList, base).list, baseEventId);
+  if (!found) throw new SafeError("NOT_FOUND");
+  const stored = expect(storedEvent, found);
+  if (stored["@type"] !== "Event") throw new SafeError("NOT_FOUND");
+  return {
+    event,
+    stored,
+    isOccurrence: baseEventId !== eventId && !!recurrenceId,
+  };
+}
+
+const address = (person: z.infer<typeof participant>) =>
+  (person.email ?? person.calendarAddress)?.replace(/^mailto:/i, "") ?? null;
 
 export const getEvent = tool({
   name: "pim_get_event",
   effect: "read",
-  description:
-    "Read one calendar event by ID (an occurrence ID from pim_search_events also works): summary fields plus UID, description, recurrence rules and participants.",
+  description: `Read one calendar event by ID (an occurrence ID from pim_search_events also works): summary fields plus UID, description, the recurrence rule of its series, the organizer and the participants. ${foreignDates} A task is NOT_FOUND.`,
   input: { event_id: id },
   async run(input, { jmap, signal }) {
-    const [result] = await jmap.call(
-      ["calendars"],
-      [
-        [
-          "CalendarEvent/get",
-          {
-            ids: [input.event_id],
-            properties: [
-              ...eventProperties,
-              "uid",
-              "description",
-              "recurrenceRules",
-            ],
-          },
-        ],
-      ],
-      signal,
-    );
-    const found = entry(expect(getList, result).list, input.event_id);
-    if (!found) throw new SafeError("NOT_FOUND");
-    const detail = expect(eventDetail, found);
+    const { event, stored } = await loadEvent(jmap, signal, input.event_id);
+    const detail = expect(eventDetail, event);
+    const people = Object.values(detail.participants ?? {});
+    const host = detail.organizerCalendarAddress;
+    const organizer =
+      host &&
+      address(
+        people.find(
+          (person) => person.email && person.calendarAddress === host,
+        ) ?? { calendarAddress: host },
+      );
     return {
-      ...summarizeEvent(found),
+      ...summarizeEvent(detail),
       uid: detail.uid ?? null,
       description: detail.description ?? null,
-      recurrence_rules: detail.recurrenceRules ?? [],
-      participants: Object.values(detail.participants ?? {}).map((person) => ({
+      recurrence_rules: stored.recurrenceRule ? [stored.recurrenceRule] : [],
+      organizer: organizer ?? null,
+      participants: people.map((person) => ({
         name: person.name ?? null,
-        email: person.email ?? null,
+        email: address(person),
         roles: trueKeys(person.roles),
         participation_status: person.participationStatus ?? null,
       })),

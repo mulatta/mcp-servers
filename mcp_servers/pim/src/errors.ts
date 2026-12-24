@@ -6,7 +6,15 @@ const messages = {
   INVALID_REQUEST: "The mail server rejected the request as invalid.",
   CURSOR_INVALID: "Cursor does not match this request.",
   PARTICIPANTS_REFUSED:
-    "Events with participants are not written: saving one would send invitations. Nothing was changed.",
+    "Events with participants are not changed or deleted: this server sends no scheduling messages, so the other people would keep the old version. Nothing was changed.",
+  OCCURRENCE_REFUSED:
+    "The ID names one occurrence of a recurring event, which cannot be written alone. Pass its base_event_id to change or delete the whole series. Nothing was changed.",
+  ALL_DAY_REFUSED:
+    "An all-day event starts at T00:00:00, lasts whole days and has no time_zone, and this change would break that. Give a start and a duration that fit, or set all_day to false together with a time_zone. Nothing was changed.",
+  LOCATION_REFUSED:
+    "The event has several locations, or one with more than a name, and a new location would drop them. Leave location out. Nothing was changed.",
+  EXCEPTIONS_REFUSED:
+    "Single dates of this recurring event were cancelled, changed or added. They would stay at the old time while the series moves, so a cancelled date would come back. Leave start, time_zone and all_day out. Nothing was changed.",
   NOT_A_DRAFT:
     "The email is not a draft in the Drafts mailbox. Nothing was changed.",
   NOT_IN_TRASH:

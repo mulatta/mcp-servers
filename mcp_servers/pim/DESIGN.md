@@ -113,9 +113,9 @@ the blob, no client lists it, and it expires after an hour.
    names the ones that did not. **Not built yet** for calls with several steps.
 1. **Nothing disappears silently.** When a write would drop content or switch
    something off that the caller did not name, the tool refuses or reports it.
-   **Not built yet** for [drafts](#drafts), for an event with more than one
-   location, and for the parts of a contact that the tools do not take, such as
-   labels, middle names and further organizations.
+   **Not built yet** for [drafts](#drafts), and for the parts of a contact that
+   the tools do not take, such as labels, middle names and further
+   organizations.
 1. **A check and the write after it see the same data.** Another client can
    change the account between the two. For emails, the vacation reply and saving
    or deleting a Sieve script, a tool that reads before it writes passes the
@@ -187,22 +187,28 @@ deletes the old one, and three rules follow. All are **not built yet**.
 - **Any ID from a search works.** Stalwart gives every search result an ID of
   its own, even for an event that does not recur. The server finds the stored
   event behind an ID. A write to one occurrence of a recurring event is refused,
-  and the error names the ID of the series. **Not built yet.**
+  and the error points at `base_event_id`, which names the series in every
+  result.
 - **A read shows the rule and the people.** Recurrence rules come from the
   stored event, because Stalwart leaves them out of an occurrence. Participants
-  carry their address. **Not built yet.**
+  carry their address, and the organizer is named.
 - **No write sends mail.** Every event write tells Stalwart not to send
   scheduling messages, and an event with participants is refused. A participants
-  field that the server cannot read counts as participants. **Not built yet**
-  for the unreadable field.
+  field that the server cannot read counts as participants, and so do the
+  participants of a single occurrence.
+- **A change fits the stored event.** Making an event all-day is refused when it
+  would not start at midnight and last whole days. Setting the location is
+  refused when the event has several, or one with more than a name. Moving a
+  series to another time is refused when single dates of it were cancelled,
+  changed or added, because Stalwart leaves those dates at the old time.
 
 ### Tasks
 
 Stalwart has no JMAP interface for tasks. A task is a calendar entry of type
 `Task`, stored beside the events.
 
-- Event tools neither return nor change tasks. Today they show a task as an
-  event. **Not built yet.**
+- Event tools neither return nor change tasks. An ID of a task is `NOT_FOUND`
+  there.
 - Tasks have tools of their own, so they are allowed apart from events.
   **Not built yet.**
 - Stalwart cannot filter or sort by type, due date or progress, so the server
@@ -254,7 +260,7 @@ belief about the server, so knowledge of Stalwart has one direction:
    has seen, never with shapes taken from a specification. **Not built yet.**
 
 Names of event properties are one list, copied from the parser that the deployed
-version uses. Requests and answers both use that list. **Not built yet.**
+version uses. Requests and answers both use that list.
 
 A type is worth its lines when it makes a known fault impossible to write. The
 vacation reply is one: a reply that is on always has its text. Separate types

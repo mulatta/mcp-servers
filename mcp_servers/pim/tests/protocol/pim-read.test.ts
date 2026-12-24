@@ -10,8 +10,9 @@ afterEach(() => env.stop());
 const sent = (index = 0) => env.stalwart.jmapRequests[index]!;
 
 const event = {
+  "@type": "Event",
   id: "ev1",
-  baseEventId: null,
+  baseEventId: "ev1",
   calendarIds: { c1: true },
   title: "Dentist",
   start: "2026-11-12T09:30:00",
@@ -22,7 +23,6 @@ const event = {
   utcEnd: "2026-11-12T01:30:00Z",
   status: "confirmed",
   locations: { l1: { "@type": "Location", name: "Clinic" } },
-  participants: null,
 };
 
 describe("calendars", () => {
@@ -118,20 +118,80 @@ describe("calendars", () => {
     expect(env.stalwart.jmapRequests).toHaveLength(0);
   });
 
+  test("pim_search_events leaves tasks out and still pages past them", async () => {
+    env.stalwart.jmap = answer({
+      "CalendarEvent/query": { ids: ["ev1", "t1"], position: 0, total: 3 },
+      "CalendarEvent/get": {
+        list: [
+          event,
+          {
+            "@type": "Task",
+            id: "t1",
+            baseEventId: "t2",
+            calendarIds: { c1: true },
+            title: "File taxes",
+          },
+        ],
+        notFound: [],
+      },
+    });
+    const range = {
+      after: "2026-11-10T00:00:00Z",
+      before: "2026-11-17T00:00:00Z",
+    };
+    const { structured } = await env.call("pim_search_events", range);
+    expect(
+      (structured!.items as { event_id: string }[]).map(
+        ({ event_id }) => event_id,
+      ),
+    ).toEqual(["ev1"]);
+    await env.call("pim_search_events", {
+      ...range,
+      cursor: structured!.next_cursor,
+    });
+    expect(sent(1).calls[0]![1].position).toBe(2);
+  });
+
   test("an event read directly is its own base, not an occurrence", async () => {
+    env.stalwart.jmap = answer({
+      "CalendarEvent/get": { notFound: [], list: [event] },
+    });
+    expect(
+      (await env.call("pim_get_event", { event_id: "ev1" })).structured,
+    ).toMatchObject({
+      base_event_id: null,
+      recurrence_rules: [],
+      organizer: null,
+      participants: [],
+    });
+  });
+
+  test("pim_get_event reads the rule of an occurrence from its series", async () => {
     env.stalwart.jmap = answer({
       "CalendarEvent/get": {
         notFound: [],
-        list: [{ ...event, baseEventId: "ev1" }],
+        list: [
+          {
+            ...event,
+            id: "occ2",
+            start: "2026-11-19T09:30:00",
+            recurrenceId: "2026-11-19T09:30:00",
+          },
+          { ...event, recurrenceRule: { frequency: "weekly", count: 3 } },
+        ],
       },
     });
     expect(
-      (await env.call("pim_get_event", { event_id: "ev1" })).structured!
-        .base_event_id,
-    ).toBeNull();
+      (await env.call("pim_get_event", { event_id: "occ2" })).structured,
+    ).toMatchObject({
+      event_id: "occ2",
+      base_event_id: "ev1",
+      start: "2026-11-19T09:30:00",
+      recurrence_rules: [{ frequency: "weekly", count: 3 }],
+    });
   });
 
-  test("pim_get_event returns participants and description", async () => {
+  test("pim_get_event returns the people and the description", async () => {
     env.stalwart.jmap = answer({
       "CalendarEvent/get": {
         notFound: [],
@@ -140,16 +200,18 @@ describe("calendars", () => {
             ...event,
             uid: "uid-1",
             description: "Bring card",
-            recurrenceRules: [
-              { "@type": "RecurrenceRule", frequency: "weekly" },
-            ],
+            organizerCalendarAddress: "mailto:host@example.test",
             participants: {
               p1: {
                 "@type": "Participant",
                 name: "Friend",
-                email: "friend@example.test",
-                roles: { attendee: true },
+                calendarAddress: "MAILTO:friend@example.test",
+                roles: { required: true },
                 participationStatus: "accepted",
+              },
+              p2: {
+                "@type": "Participant",
+                calendarAddress: "mailto:host@example.test",
               },
             },
           },
@@ -161,23 +223,84 @@ describe("calendars", () => {
       event_id: "ev1",
       uid: "uid-1",
       description: "Bring card",
-      recurrence_rules: [{ "@type": "RecurrenceRule", frequency: "weekly" }],
+      organizer: "host@example.test",
       participants: [
         {
           name: "Friend",
           email: "friend@example.test",
-          roles: ["attendee"],
+          roles: ["required"],
           participation_status: "accepted",
         },
+        {
+          name: null,
+          email: "host@example.test",
+          roles: [],
+          participation_status: null,
+        },
       ],
-      participant_count: 1,
+      participant_count: 2,
     });
+  });
+
+  test("pim_get_event prefers an email over another kind of address", async () => {
+    const host = "/principals/host";
     env.stalwart.jmap = answer({
-      "CalendarEvent/get": { list: [], notFound: ["x"] },
+      "CalendarEvent/get": {
+        notFound: [],
+        list: [
+          {
+            ...event,
+            organizerCalendarAddress: host,
+            participants: {
+              p1: {
+                "@type": "Participant",
+                calendarAddress: "/principals/ada",
+                email: "ada@example.test",
+              },
+              p2: {
+                "@type": "Participant",
+                calendarAddress: host,
+                email: "host@example.test",
+              },
+            },
+          },
+        ],
+      },
+    });
+    const { structured } = await env.call("pim_get_event", { event_id: "ev1" });
+    expect(structured).toMatchObject({
+      organizer: "host@example.test",
+      participants: [
+        { email: "ada@example.test" },
+        { email: "host@example.test" },
+      ],
+    });
+
+    env.stalwart.jmap = answer({
+      "CalendarEvent/get": {
+        notFound: [],
+        list: [{ ...event, participants: { p1: { email: "a@example.test" } } }],
+      },
     });
     expect(
-      (await env.call("pim_get_event", { event_id: "x" })).error?.code,
-    ).toBe("NOT_FOUND");
+      (await env.call("pim_get_event", { event_id: "ev1" })).structured,
+    ).toMatchObject({
+      organizer: null,
+      participants: [{ email: "a@example.test" }],
+    });
+  });
+
+  test("pim_get_event finds neither an unknown ID nor a task", async () => {
+    env.stalwart.jmap = answer({
+      "CalendarEvent/get": {
+        list: [{ "@type": "Task", id: "t1", baseEventId: "t1" }],
+        notFound: ["x"],
+      },
+    });
+    for (const event_id of ["x", "t1"])
+      expect((await env.call("pim_get_event", { event_id })).error?.code).toBe(
+        "NOT_FOUND",
+      );
   });
 });
 
