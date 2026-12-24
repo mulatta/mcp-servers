@@ -87,6 +87,8 @@ test("list tool descriptions warn that old cursors predate writes", async () => 
           "A cursor from before a write returns pre-write results",
         ),
       });
+    expect(tools.youtube_get_playlist_details).toMatch(/^Read a playlist/);
+    expect(tools.youtube_get_playlist_details).not.toMatch(/cursor/i);
   } finally {
     await close();
   }
@@ -118,5 +120,8 @@ test("error messages tell the caller what to do next", () => {
   );
   expect(new SafeError("CHANNEL_NOT_SUBSCRIBED").message).toMatch(
     /Subscribe first\./,
+  );
+  expect(new SafeError("CURSOR_INVALID").message).toMatch(
+    /Repeat every argument of the call that returned it/,
   );
 });

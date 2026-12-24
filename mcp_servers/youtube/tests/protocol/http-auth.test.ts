@@ -15,8 +15,8 @@ afterEach(async () => {
 
 function spyReader() {
   const calls: string[] = [];
-  const reader: Reader = async (name) => {
-    calls.push(name);
+  const reader: Reader = async ({ tool }) => {
+    calls.push(tool);
     return { account_id: null, items: [], next_cursor: null, has_more: false };
   };
   return { calls, reader };
@@ -219,7 +219,7 @@ test("duplicate allowed Hosts collapse instead of refusing to start", async () =
 test("a client disconnect aborts the in-flight read", async () => {
   const { promise: started, resolve: start } = Promise.withResolvers<void>();
   const { promise: aborted, resolve: abort } = Promise.withResolvers<void>();
-  const reader: Reader = (_name, _input, signal) => {
+  const reader: Reader = (_request, signal) => {
     start();
     signal.addEventListener("abort", () => abort(), { once: true });
     return new Promise(() => {});

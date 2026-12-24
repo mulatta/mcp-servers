@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createServer, toolNames, type ReadInput } from "../../src/server.ts";
+import { createServer, toolNames } from "../../src/server.ts";
+import type { ReadRequest } from "../../src/request.ts";
 import { createBackend } from "../../src/reader.ts";
 import { resultSchema } from "../../src/youtube/normalize.ts";
 import { libraryServer } from "../fixtures/library-server.ts";
@@ -10,10 +11,10 @@ import { checkTools } from "../integration/check-tools.ts";
 test("live check calls every MCP tool with limit five and discovers the playlist ID", async () => {
   const f = await libraryServer({ pages: [100] });
   const backend = createBackend({ cdpUrl: f.browser.url, network: f.network });
-  const calls: { name: string; input: ReadInput }[] = [];
-  const server = createServer((name, input, signal) => {
-    calls.push({ name, input });
-    return backend.reader(name, input, signal);
+  const calls: ReadRequest[] = [];
+  const server = createServer((request, signal) => {
+    calls.push(request);
+    return backend.reader(request, signal);
   });
   const client = new Client({ name: "live-check-test", version: "1" });
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -22,15 +23,16 @@ test("live check calls every MCP tool with limit five and discovers the playlist
     await client.connect(b);
     const reports = await checkTools(client);
     // The details read reuses the playlist ID found by the first list read.
-    expect(calls.map((c) => c.name)).toEqual([
+    expect(calls.map((c) => c.tool)).toEqual([
       ...toolNames,
       "youtube_get_playlist_details",
     ]);
-    expect(
-      calls.slice(0, -1).every((c) => c.input.limit === 5 && !c.input.cursor),
-    ).toBe(true);
-    expect(calls[1]!.input.playlist_id).toBe("PLfixture0000000016");
-    expect(calls.at(-1)!.input.playlist_id).toBe("PLfixture0000000016");
+    for (const call of calls.slice(0, -1))
+      expect(call).toMatchObject({ limit: 5, cursor: null });
+    expect(calls[1]).toMatchObject({
+      source: { playlist_id: "PLfixture0000000016" },
+    });
+    expect(calls.at(-1)).toMatchObject({ playlist_id: "PLfixture0000000016" });
     expect(reports.map((r) => r.items)).toEqual([
       2,
       5,
@@ -65,7 +67,7 @@ test("live check calls every MCP tool with limit five and discovers the playlist
       name: "youtube_get_watch_later",
       arguments: {},
     });
-    expect(calls.at(-1)!.input.limit).toBe(50);
+    expect(calls.at(-1)).toMatchObject({ limit: 50 });
     expect(resultSchema.parse(result.structuredContent).items).toHaveLength(50);
   } finally {
     await client.close();

@@ -4,7 +4,8 @@ const messages = {
   AUTH_REQUIRED: "Sign in to YouTube in the browser, then try again.",
   ACCOUNT_CHANGED:
     "Browser account changed. Confirm the account and restart this server.",
-  CURSOR_INVALID: "Cursor does not match this request.",
+  CURSOR_INVALID:
+    "Cursor does not match this request. Repeat every argument of the call that returned it, or start without a cursor.",
   CURSOR_EXPIRED: "Cursor expired. Start again without a cursor.",
   PLAYLIST_UNAVAILABLE: "Playlist is unavailable to this account.",
   CHANNEL_UNAVAILABLE: "Channel does not exist or is unavailable.",

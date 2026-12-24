@@ -5,10 +5,11 @@ import channelVideos from "../fixtures/library/channel-videos.json" with { type:
 import { accountPage } from "../fixtures/account.ts";
 import { normalize } from "../../src/youtube/normalize.ts";
 import { YoutubeClient } from "../../src/youtube/client.ts";
-import { createServer, type ReadInput } from "../../src/server.ts";
+import { createServer } from "../../src/server.ts";
 import { libraryServer } from "../fixtures/library-server.ts";
 import { Paginator } from "../../src/pagination.ts";
 import { serve } from "../../src/serve.ts";
+import { readTools, type ReadRequest } from "../../src/request.ts";
 
 const channel = "UCfixture000000000000001";
 
@@ -63,8 +64,8 @@ test("channel uploads browse the channel's Videos tab", async () => {
       (req) => fetch(new Request(`http://127.0.0.1:${server.port}/`, req)),
     );
     await session.value.page(
-      "youtube_get_channel_videos",
-      { limit: 5, channel_id: channel },
+      readTools.youtube_get_channel_videos.parse({ channel_id: channel })
+        .source,
       signal,
     );
     expect(bodies.at(-1)).toMatchObject({
@@ -78,11 +79,12 @@ test("channel uploads browse the channel's Videos tab", async () => {
 
 async function connect() {
   const f = await libraryServer();
-  const calls: ReadInput[] = [];
+  const calls: ReadRequest[] = [];
   const pager = new Paginator(f.sessions);
-  const server = createServer((name, input, signal) => {
-    calls.push(input);
-    return pager.read(name, input, signal);
+  const server = createServer((request, signal) => {
+    calls.push(request);
+    if (!("source" in request)) throw new Error("not a list read");
+    return pager.read(request, signal);
   });
   const client = new Client({ name: "channel-videos-test", version: "1" });
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -234,8 +236,8 @@ test("an unknown channel ID reports CHANNEL_UNAVAILABLE", async () => {
     );
     await expect(
       session.value.page(
-        "youtube_get_channel_videos",
-        { limit: 5, channel_id: channel },
+        readTools.youtube_get_channel_videos.parse({ channel_id: channel })
+          .source,
         signal,
       ),
     ).rejects.toMatchObject({ code: "CHANNEL_UNAVAILABLE" });

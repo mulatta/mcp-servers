@@ -1,0 +1,119 @@
+import { z } from "zod";
+import { SafeError } from "./errors.ts";
+import type { ReadToolName, ToolName } from "./tools.ts";
+import { channelId, playlistId, type Source } from "./youtube/source.ts";
+
+const cursorId = z.uuidv4().lowercase().brand<"Cursor">();
+export type Cursor = z.output<typeof cursorId>;
+
+export function newCursor(): Cursor {
+  return cursorId.parse(crypto.randomUUID());
+}
+
+function parseCursor(value: string | undefined): Cursor | null {
+  if (value === undefined) return null;
+  const parsed = cursorId.safeParse(value);
+  if (!parsed.success) throw new SafeError("CURSOR_INVALID");
+  return parsed.data;
+}
+
+const paging = {
+  limit: z.number().int().min(1).max(100).default(50),
+  cursor: z.string().min(1).max(256).optional(),
+};
+
+// The MCP SDK publishes an empty schema for anything but a ZodObject.
+function list<
+  N extends ToolName,
+  I extends z.ZodObject<typeof paging>,
+  R extends { source: Source },
+>(
+  tool: N,
+  input: I,
+  read: (fields: Omit<z.output<I>, keyof typeof paging>) => R,
+) {
+  return {
+    input,
+    parse(raw: unknown) {
+      const { limit, cursor, ...fields } = input.parse(raw);
+      return { tool, limit, cursor: parseCursor(cursor), ...read(fields) };
+    },
+  };
+}
+
+const watchLater = playlistId.parse("WL");
+const likedVideos = playlistId.parse("LL");
+const detailsInput = z.strictObject({ playlist_id: playlistId });
+
+export const readTools = {
+  youtube_list_playlists: list(
+    "youtube_list_playlists",
+    z.strictObject(paging),
+    () => ({ source: { kind: "playlists" } }),
+  ),
+  youtube_get_playlist: list(
+    "youtube_get_playlist",
+    z.strictObject({ ...paging, playlist_id: playlistId }),
+    ({ playlist_id }) => ({ source: { kind: "videos", playlist_id } }),
+  ),
+  youtube_get_watch_later: list(
+    "youtube_get_watch_later",
+    z.strictObject(paging),
+    () => ({ source: { kind: "videos", playlist_id: watchLater } }),
+  ),
+  youtube_get_liked_videos: list(
+    "youtube_get_liked_videos",
+    z.strictObject(paging),
+    () => ({ source: { kind: "videos", playlist_id: likedVideos } }),
+  ),
+  youtube_get_watch_history: list(
+    "youtube_get_watch_history",
+    z.strictObject(paging),
+    () => ({ source: { kind: "history" } }),
+  ),
+  youtube_list_subscriptions: list(
+    "youtube_list_subscriptions",
+    z.strictObject(paging),
+    () => ({ source: { kind: "channels" } }),
+  ),
+  youtube_get_channel_videos: list(
+    "youtube_get_channel_videos",
+    z.strictObject({ ...paging, channel_id: channelId }),
+    ({ channel_id }) => ({ source: { kind: "channel_videos", channel_id } }),
+  ),
+  youtube_get_subscription_feed: list(
+    "youtube_get_subscription_feed",
+    z.strictObject(paging),
+    () => ({ source: { kind: "subscription_feed" } }),
+  ),
+  youtube_get_playlist_details: {
+    input: detailsInput,
+    parse: (raw: unknown) => ({
+      tool: "youtube_get_playlist_details" as const,
+      ...detailsInput.parse(raw),
+    }),
+  },
+} satisfies {
+  [N in ReadToolName]: { input: z.ZodObject; parse(raw: unknown): { tool: N } };
+};
+
+type ReadTools = typeof readTools;
+export type ReadArguments<N extends ReadToolName> = z.input<
+  ReadTools[N]["input"]
+>;
+export type ReadRequest<N extends ReadToolName = ReadToolName> = ReturnType<
+  ReadTools[N]["parse"]
+>;
+export type ListRequest = ReadRequest<ToolName>;
+
+type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly Json[]
+  | { readonly [key: string]: Json };
+
+export function cursorKey({ cursor: _, ...request }: ListRequest): string {
+  return JSON.stringify(request satisfies Json);
+}

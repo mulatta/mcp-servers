@@ -1,0 +1,189 @@
+import { expect, test } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import {
+  cursorKey,
+  newCursor,
+  readTools,
+  type ReadArguments,
+} from "../../src/request.ts";
+import { createServer, toolNames, type ToolName } from "../../src/server.ts";
+import type { Logger } from "../../src/observability/logger.ts";
+import { browseBody } from "../../src/youtube/source.ts";
+import { captureDiagnostics } from "../fixtures/diagnostic-capture.ts";
+
+const channel_id = "UCfixture000000000000001";
+
+async function connect(logger?: Logger) {
+  const server = createServer(async (request) => ({ ...request }), { logger });
+  const client = new Client({ name: "request-test", version: "1" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  await client.connect(b);
+  return {
+    client,
+    close: () => Promise.all([client.close(), server.close()]),
+  };
+}
+
+test("a client sees one flat closed object per read tool", async () => {
+  const { client, close } = await connect();
+  const paging = {
+    limit: { type: "integer", minimum: 1, maximum: 100, default: 50 },
+    cursor: { type: "string", minLength: 1, maxLength: 256 },
+  };
+  const playlist_id = { type: "string", pattern: "^[A-Za-z0-9_-]{2,150}$" };
+  const flat = (properties: object, required?: string[]) => ({
+    $schema: "http://json-schema.org/draft-07/schema#",
+    type: "object",
+    additionalProperties: false,
+    properties,
+    ...(required ? { required } : {}),
+  });
+  try {
+    const published = Object.fromEntries(
+      (await client.listTools()).tools.map((tool) => [
+        tool.name,
+        tool.inputSchema,
+      ]),
+    );
+    expect(published).toEqual({
+      youtube_list_playlists: flat(paging),
+      youtube_get_playlist: flat({ ...paging, playlist_id }, ["playlist_id"]),
+      youtube_get_watch_later: flat(paging),
+      youtube_get_liked_videos: flat(paging),
+      youtube_get_watch_history: flat(paging),
+      youtube_list_subscriptions: flat(paging),
+      youtube_get_channel_videos: flat(
+        {
+          ...paging,
+          channel_id: { type: "string", pattern: "^UC[A-Za-z0-9_-]{22}$" },
+        },
+        ["channel_id"],
+      ),
+      youtube_get_subscription_feed: flat(paging),
+      youtube_get_playlist_details: flat({ playlist_id }, ["playlist_id"]),
+    });
+  } finally {
+    await close();
+  }
+});
+
+test("a call reaches the reader as one parsed request", async () => {
+  const { client, close } = await connect();
+  const received = async (name: string, args: Record<string, unknown>) =>
+    (await client.callTool({ name, arguments: args })).structuredContent;
+  try {
+    expect(
+      await received("youtube_get_playlist", { playlist_id: "PLx" }),
+    ).toEqual({
+      tool: "youtube_get_playlist",
+      limit: 50,
+      cursor: null,
+      source: { kind: "videos", playlist_id: "PLx" },
+    });
+    expect(
+      await received("youtube_get_playlist_details", { playlist_id: "PLx" }),
+    ).toEqual({ tool: "youtube_get_playlist_details", playlist_id: "PLx" });
+  } finally {
+    await close();
+  }
+});
+
+test("a cursor the server could not have issued is CURSOR_INVALID and logged", async () => {
+  const diagnostics = captureDiagnostics();
+  const { client, close } = await connect(diagnostics.logger);
+  const cursor = newCursor();
+  const read = (value: string) =>
+    client.callTool({
+      name: "youtube_get_watch_later",
+      arguments: { cursor: value },
+    });
+  try {
+    expect((await read(cursor)).structuredContent).toMatchObject({ cursor });
+    for (const wrong of ["bad", cursor.toUpperCase()]) {
+      const result = await read(wrong);
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result)).toContain("CURSOR_INVALID");
+    }
+  } finally {
+    await close();
+  }
+  const records = await diagnostics.finish();
+  expect(
+    records
+      .filter((record) => record.event === "request.end")
+      .map(({ outcome, code }) => ({ outcome, code })),
+  ).toMatchObject([
+    { outcome: "ok" },
+    { outcome: "error", code: "CURSOR_INVALID" },
+    { outcome: "error", code: "CURSOR_INVALID" },
+  ]);
+});
+
+test("each list tool browses its own upstream page", () => {
+  const body = (name: ToolName, args: object = {}) =>
+    browseBody(readTools[name].parse(args).source);
+  expect(body("youtube_list_playlists")).toEqual({
+    browseId: "FEplaylist_aggregation",
+  });
+  expect(body("youtube_get_playlist", { playlist_id: "PLx" })).toEqual({
+    browseId: "VLPLx",
+  });
+  expect(body("youtube_get_watch_later")).toEqual({ browseId: "VLWL" });
+  expect(body("youtube_get_liked_videos")).toEqual({ browseId: "VLLL" });
+  expect(body("youtube_get_watch_history")).toEqual({ browseId: "FEhistory" });
+  expect(body("youtube_list_subscriptions")).toEqual({
+    browseId: "FEchannels",
+  });
+  expect(body("youtube_get_channel_videos", { channel_id })).toEqual({
+    browseId: channel_id,
+    params: "EgZ2aWRlb3PyBgQKAjoA",
+  });
+  expect(body("youtube_get_subscription_feed")).toEqual({
+    browseId: "FEsubscriptions",
+  });
+});
+
+const samples: {
+  [N in ToolName]: {
+    base: ReadArguments<N>;
+    changed: Required<Omit<ReadArguments<N>, "cursor">>;
+  };
+} = {
+  youtube_list_playlists: { base: {}, changed: { limit: 2 } },
+  youtube_get_playlist: {
+    base: { playlist_id: "PLx" },
+    changed: { limit: 2, playlist_id: "PLy" },
+  },
+  youtube_get_watch_later: { base: {}, changed: { limit: 2 } },
+  youtube_get_liked_videos: { base: {}, changed: { limit: 2 } },
+  youtube_get_watch_history: { base: {}, changed: { limit: 2 } },
+  youtube_list_subscriptions: { base: {}, changed: { limit: 2 } },
+  youtube_get_channel_videos: {
+    base: { channel_id },
+    changed: { limit: 2, channel_id: "UCfixture000000000000002" },
+  },
+  youtube_get_subscription_feed: { base: {}, changed: { limit: 2 } },
+};
+
+test("every argument but the cursor changes the cursor key", () => {
+  const keys: string[] = [];
+  for (const name of toolNames) {
+    const { base, changed } = samples[name];
+    const key = (args: object) => cursorKey(readTools[name].parse(args));
+    expect(key({ ...base, cursor: newCursor() })).toBe(key(base));
+    keys.push(key(base));
+    for (const [field, value] of Object.entries(changed))
+      keys.push(key({ ...base, [field]: value }));
+  }
+  expect(new Set(keys).size).toBe(keys.length);
+});
+
+test("two tools that read one list do not share a cursor key", () => {
+  const { youtube_get_playlist: playlist, youtube_get_watch_later: later } =
+    readTools;
+  expect(cursorKey(playlist.parse({ playlist_id: "WL" }))).not.toBe(
+    cursorKey(later.parse({})),
+  );
+});

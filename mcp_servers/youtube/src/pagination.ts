@@ -1,10 +1,19 @@
 import { SessionProvider, type Snapshot } from "./auth/session.ts";
 import { SafeError } from "./errors.ts";
 import { stage, recordCache } from "./observability/trace.ts";
-import type { ReadInput, ToolName } from "./server.ts";
-import type { ReadToolName } from "./tools.ts";
+import {
+  cursorKey,
+  newCursor,
+  type Cursor,
+  type ListRequest,
+} from "./request.ts";
 import type { YoutubeClient } from "./youtube/client.ts";
-import { resultEnvelope, type Item, type Result } from "./youtube/normalize.ts";
+import {
+  resultEnvelope,
+  type ContinuationToken,
+  type Item,
+  type Result,
+} from "./youtube/normalize.ts";
 
 type State = {
   key: string;
@@ -12,13 +21,13 @@ type State = {
   generation: number;
   created: number;
   buffer: Item[];
-  continuation: string | null;
+  continuation: ContinuationToken | null;
   result?: Result;
   pending?: Promise<Result>;
 };
 
 export class Paginator {
-  private states = new Map<string, State>();
+  private states = new Map<Cursor, State>();
   private now: () => number;
   private maxStates: number;
   private maxBytes: number;
@@ -63,46 +72,28 @@ export class Paginator {
     }
   }
 
-  async read(
-    name: ReadToolName,
-    input: ReadInput,
-    signal: AbortSignal,
-  ): Promise<Result> {
-    // Detail tools return one object and never page.
-    if (name === "youtube_get_playlist_details")
-      throw new SafeError("UPSTREAM_UNAVAILABLE");
-    return stage("pagination", () => this.readPage(name, input, signal));
+  async read(request: ListRequest, signal: AbortSignal): Promise<Result> {
+    return stage("pagination", () => this.readPage(request, signal));
   }
 
   private async readPage(
-    name: ToolName,
-    input: ReadInput,
+    request: ListRequest,
     signal: AbortSignal,
   ): Promise<Result> {
     signal.throwIfAborted();
     this.sessions.assertAccountUnchanged();
     this.trim();
-    const key = JSON.stringify([
-      name,
-      input.playlist_id ?? null,
-      input.channel_id ?? null,
-      input.limit,
-    ]);
+    const key = cursorKey(request);
+    const given = request.cursor;
     let state: State | undefined;
-    if (input.cursor) {
-      if (
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
-          input.cursor,
-        )
-      )
-        throw new SafeError("CURSOR_INVALID");
-      state = this.states.get(input.cursor);
+    if (given) {
+      state = this.states.get(given);
       if (!state) throw new SafeError("CURSOR_EXPIRED");
       if (state.key !== key) throw new SafeError("CURSOR_INVALID");
-      this.states.delete(input.cursor);
-      this.states.set(input.cursor, state);
+      this.states.delete(given);
+      this.states.set(given, state);
     }
-    return this.sessions.run(signal, !!input.cursor, async (snapshot) => {
+    return this.sessions.run(signal, !!given, async (snapshot) => {
       for (const [cursor, saved] of this.states)
         if (
           saved.generation !== snapshot.generation ||
@@ -113,7 +104,7 @@ export class Paginator {
         if (
           state.generation !== snapshot.generation ||
           state.accountId !== snapshot.accountId ||
-          this.states.get(input.cursor!) !== state ||
+          this.states.get(given!) !== state ||
           this.now() >= state.created + 300_000
         )
           throw new SafeError("CURSOR_EXPIRED");
@@ -125,14 +116,13 @@ export class Paginator {
           "page_cache",
           state.pending
             ? "shared"
-            : state.buffer.length >= input.limit || !state.continuation
+            : state.buffer.length >= request.limit || !state.continuation
               ? "buffer"
               : "miss",
         );
         if (!state.pending) {
           state.pending = this.compute(
-            name,
-            input,
+            request,
             key,
             snapshot,
             signal,
@@ -148,17 +138,16 @@ export class Paginator {
               return result;
             })
             .catch((error) => {
-              this.states.delete(input.cursor!);
+              this.states.delete(given!);
               throw error;
             });
         }
         return structuredClone(await state.pending);
       }
       recordCache("page_cache", "miss");
-      const page = await snapshot.value.page(name, input, signal);
+      const page = await snapshot.value.page(request.source, signal);
       return this.compute(
-        name,
-        input,
+        request,
         key,
         snapshot,
         signal,
@@ -169,37 +158,40 @@ export class Paginator {
   }
 
   private async compute(
-    name: ToolName,
-    input: ReadInput,
+    request: ListRequest,
     key: string,
     snapshot: Snapshot<YoutubeClient>,
     signal: AbortSignal,
     original: Item[],
-    initialContinuation: string | null,
+    initialContinuation: ContinuationToken | null,
   ): Promise<Result> {
     let buffer = [...original],
       continuation = initialContinuation;
     // Avoid unbounded traversal through empty or filtered upstream pages.
     for (
       let extra = 0;
-      buffer.length < input.limit && continuation && extra < 3;
+      buffer.length < request.limit && continuation && extra < 3;
       extra++
     ) {
       signal.throwIfAborted();
       if (!this.sessions.isCurrent(snapshot))
         throw new SafeError("CURSOR_EXPIRED");
-      const page = await snapshot.value.page(name, input, signal, continuation);
+      const page = await snapshot.value.page(
+        request.source,
+        signal,
+        continuation,
+      );
       buffer.push(...page.items);
       continuation = page.continuation;
     }
     signal.throwIfAborted();
     if (!this.sessions.isCurrent(snapshot))
       throw new SafeError("CURSOR_EXPIRED");
-    const items = buffer.slice(0, input.limit),
-      rest = buffer.slice(input.limit);
-    let cursor: string | null = null;
+    const items = buffer.slice(0, request.limit),
+      rest = buffer.slice(request.limit);
+    let cursor: Cursor | null = null;
     if (rest.length || continuation) {
-      cursor = crypto.randomUUID();
+      cursor = newCursor();
       this.states.set(cursor, {
         key,
         accountId: snapshot.accountId,

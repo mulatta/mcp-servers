@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { Paginator } from "../../src/pagination.ts";
 import { withRequest } from "../../src/observability/trace.ts";
 import { resultSchema } from "../../src/youtube/normalize.ts";
+import { readTools } from "../../src/request.ts";
 import { libraryServer } from "../fixtures/library-server.ts";
 import { captureDiagnostics } from "../fixtures/diagnostic-capture.ts";
 
@@ -14,8 +15,7 @@ test("buffer and replay traces do not invent upstream reads or reveal cursors", 
     resultSchema.parse(
       await withRequest(c.logger, "youtube_get_watch_later", 1, () =>
         pages.read(
-          "youtube_get_watch_later",
-          { limit: 1, cursor },
+          readTools.youtube_get_watch_later.parse({ limit: 1, cursor }),
           new AbortController().signal,
         ),
       ),
@@ -69,8 +69,7 @@ test("concurrent cursor computation records a waiter, not duplicated upstream wo
     resultSchema.parse(
       await withRequest(c.logger, "youtube_get_watch_later", 1, () =>
         pages.read(
-          "youtube_get_watch_later",
-          { limit: 1, cursor },
+          readTools.youtube_get_watch_later.parse({ limit: 1, cursor }),
           new AbortController().signal,
         ),
       ),

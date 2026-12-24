@@ -8,8 +8,9 @@ import subscriptionFeed from "../fixtures/library/subscription-feed.json" with {
 import { normalize, resultEnvelope } from "../../src/youtube/normalize.ts";
 import { YoutubeClient } from "../../src/youtube/client.ts";
 import { accountPage } from "../fixtures/account.ts";
-import { toolNames } from "../../src/server.ts";
+import { toolNames, type ToolName } from "../../src/server.ts";
 import { serve } from "../../src/serve.ts";
+import { readTools } from "../../src/request.ts";
 
 test("library reads select fixed endpoints and emit account-bound envelopes", async () => {
   const seen: string[] = [];
@@ -43,14 +44,13 @@ test("library reads select fixed endpoints and emit account-bound envelopes", as
       signal,
       (req) => fetch(new Request(`http://127.0.0.1:${server.port}/`, req)),
     );
+    const targets: Partial<Record<ToolName, object>> = {
+      youtube_get_playlist: { playlist_id: "PLfixture" },
+      youtube_get_channel_videos: { channel_id: "UCfixture000000000000001" },
+    };
     for (const name of toolNames) {
       const page = await session.value.page(
-        name,
-        {
-          limit: 50,
-          playlist_id: "PLfixture",
-          channel_id: "UCfixture000000000000001",
-        },
+        readTools[name].parse(targets[name] ?? {}).source,
         signal,
       );
       const result = resultEnvelope(session.accountId, page.items, null);

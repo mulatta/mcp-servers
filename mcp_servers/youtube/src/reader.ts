@@ -19,14 +19,14 @@ export function createBackend(
   });
   const pages = new Paginator(sessions);
   return {
-    reader: (name, input, signal) =>
-      name === "youtube_get_playlist_details"
+    reader: (request, signal) =>
+      request.tool === "youtube_get_playlist_details"
         ? sessions.run(signal, false, async (snapshot) => ({
             account_id: snapshot.accountId,
-            playlist_id: input.playlist_id,
-            ...(await snapshot.value.details(input.playlist_id!, signal)),
+            playlist_id: request.playlist_id,
+            ...(await snapshot.value.details(request.playlist_id, signal)),
           }))
-        : pages.read(name, input, signal),
+        : pages.read(request, signal),
     writer: createWriter(sessions),
   };
 }
