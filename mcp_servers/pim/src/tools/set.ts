@@ -21,10 +21,10 @@ const setErrors: Record<string, ErrorCode> = {
   noRecipients: "RECIPIENTS_REFUSED",
   invalidRecipients: "INVALID_REQUEST",
 };
-const setErrorCode = (error: unknown): ErrorCode => {
-  const type = (error as { type?: unknown } | null)?.type;
-  return (typeof type === "string" && setErrors[type]) || "WRITE_REJECTED";
-};
+const setError = z.object({ type: z.string().catch("") });
+const setErrorCode = ({ type }: z.infer<typeof setError>): ErrorCode =>
+  setErrors[type] ?? "WRITE_REJECTED";
+const refusals = z.record(z.string(), setError).nullable().optional();
 
 const setResponse = z.object({
   created: z
@@ -33,9 +33,9 @@ const setResponse = z.object({
     .optional(),
   updated: z.record(z.string(), z.unknown()).nullable().optional(),
   destroyed: z.array(z.string()).nullable().optional(),
-  notCreated: z.record(z.string(), z.unknown()).nullable().optional(),
-  notUpdated: z.record(z.string(), z.unknown()).nullable().optional(),
-  notDestroyed: z.record(z.string(), z.unknown()).nullable().optional(),
+  notCreated: refusals,
+  notUpdated: refusals,
+  notDestroyed: refusals,
 });
 
 export interface Outcome {
@@ -64,7 +64,7 @@ export function outcome(
   const result: Outcome = { done: [], failed: [] };
   for (const id of ids) {
     if (confirmed.has(id)) result.done.push(id);
-    else if (refused && id in refused)
+    else if (refused?.[id])
       result.failed.push({ id, code: setErrorCode(refused[id]) });
     else throw new SafeError("WRITE_OUTCOME_UNKNOWN");
   }
@@ -77,8 +77,8 @@ export function created(answer: unknown, key: string): string {
   const response = expect(setResponse, answer);
   const made = response.created?.[key];
   if (made) return made.id;
-  if (response.notCreated && key in response.notCreated)
-    throw new SafeError(setErrorCode(response.notCreated[key]));
+  const refusal = response.notCreated?.[key];
+  if (refusal) throw new SafeError(setErrorCode(refusal));
   throw new SafeError("WRITE_OUTCOME_UNKNOWN");
 }
 

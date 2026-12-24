@@ -397,7 +397,7 @@ describe("changing a draft", () => {
 });
 
 const queued = {
-  delivered: "queued",
+  delivered: "unknown",
   smtpReply: "250 2.1.5 Queued",
   displayed: "unknown",
 };
@@ -524,7 +524,7 @@ describe("send", () => {
     ]);
   });
 
-  test.each(["yes", "unknown"])(
+  test.each(["yes", "queued"])(
     "an accepted recipient whose delivery reads %s stays sent",
     async (delivered) => {
       env = await connected({ tools: ["pim_send_draft"] });

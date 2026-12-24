@@ -2,7 +2,7 @@ import { z } from "zod";
 import { SafeError } from "../errors.ts";
 import type { Call } from "../jmap/client.ts";
 import { tool, type ToolContext } from "./define.ts";
-import { entry, expect, getList, id, utcDate } from "./schema.ts";
+import { entry, expect, getList, id, stateList, utcDate } from "./schema.ts";
 import { created, inReadState, single } from "./set.ts";
 
 const vacation = z.object({
@@ -42,7 +42,7 @@ async function readVacation({ jmap, signal }: ToolContext) {
     [["VacationResponse/get", { ids: ["singleton"] }]],
     signal,
   );
-  const answer = expect(getList.extend({ state: z.string() }), result);
+  const answer = expect(stateList, result);
   const found = entry(answer.list, "singleton");
   if (!found && !answer.notFound?.includes("singleton"))
     throw new SafeError("UPSTREAM_CHANGED");

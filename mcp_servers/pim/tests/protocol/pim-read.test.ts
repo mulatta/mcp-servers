@@ -36,7 +36,6 @@ describe("calendars", () => {
             description: null,
             color: "#3366ff",
             isDefault: true,
-            isVisible: true,
             sortOrder: 0,
           },
         ],

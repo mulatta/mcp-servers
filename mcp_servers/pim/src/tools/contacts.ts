@@ -79,8 +79,8 @@ const cardProperties = [
 
 /** Values of one string field across a JSContact map such as emails. */
 const values = (map: z.infer<typeof named>, field: string) =>
-  Object.values(map ?? {}).flatMap((item) =>
-    typeof item[field] === "string" ? [item[field] as string] : [],
+  Object.values(map ?? {}).flatMap(({ [field]: value }) =>
+    typeof value === "string" ? [value] : [],
   );
 
 const order = [

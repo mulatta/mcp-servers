@@ -260,7 +260,6 @@ export const trashEmails = tool({
 });
 
 const placed = z.object({
-  id: z.string(),
   mailboxIds: z.record(z.string(), z.boolean()),
 });
 

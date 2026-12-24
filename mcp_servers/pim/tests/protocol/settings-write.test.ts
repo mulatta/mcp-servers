@@ -60,7 +60,10 @@ describe("sieve", () => {
     env.stalwart.jmap = answer({
       "Blob/upload": upload,
       "SieveScript/validate": {
-        error: { type: "invalidSieve", description: "line 1: unknown command" },
+        error: {
+          type: "invalidScript",
+          description: "line 1: unknown command",
+        },
       },
     });
     expect(
