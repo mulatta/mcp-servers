@@ -33,7 +33,7 @@ them is synthetic.
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` boots a NixOS VM with a real
 Stalwart 0.15 set up like the production host (PostgreSQL storage, accounts in
-a Kanidm 1.11 LDAP directory with the entry UUID as account secret), binding
+a Kanidm 1.12 LDAP directory with the entry UUID as account secret), binding
 through a Kanidm application `mail` so that only application passwords sign
 in, and the flakelet artifact with every write group. It:
 

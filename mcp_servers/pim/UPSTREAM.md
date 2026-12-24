@@ -3,7 +3,7 @@
 Behaviour of Stalwart that this server depends on. Source statements were
 checked against Stalwart 0.15.5 (`stalwart_0_15` in the pinned nixpkgs);
 behaviour statements come from the NixOS VM test, which runs that version with
-PostgreSQL storage and a Kanidm 1.11 LDAP directory that binds through a Kanidm
+PostgreSQL storage and a Kanidm 1.12 LDAP directory that binds through a Kanidm
 application, as planned for the production host.
 
 ## Authentication
@@ -18,7 +18,7 @@ application, as planned for the production host.
   `/api/account/auth`, saw it listed, and was refused when signing in with it.
   In that test, the refused bind also locked the person's Unix password for a
   while, which is Kanidm's lockout after a failed bind.
-- Kanidm application passwords (Kanidm 1.11) authenticate binds whose DN names
+- Kanidm application passwords (Kanidm 1.12) authenticate binds whose DN names
   the application (`spn=<person>,app=<application>,<base DN>`); such a bind
   accepts only that application's passwords. Only the person may issue or
   delete them (`idm_acp_self_write`), and the person needs a privileged

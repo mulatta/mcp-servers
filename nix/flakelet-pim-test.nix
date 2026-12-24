@@ -58,9 +58,8 @@ in
     services.kanidm = {
       server.enable = true;
       client.enable = true;
-      # The cask host's version; move with it (1.11 reaches end of life on
-      # 2026-12-01).
-      package = pkgs.kanidmWithSecretProvisioning_1_11;
+      # The cask host's version; move with it.
+      package = pkgs.kanidmWithSecretProvisioning_1_12;
       client.settings.uri = "https://${idmDomain}";
       server.settings = {
         domain = idmDomain;
