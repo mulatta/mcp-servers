@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { SafeError } from "../errors.ts";
-import { tool } from "./define.ts";
+import type { Call } from "../jmap/client.ts";
+import { tool, type ToolContext } from "./define.ts";
 import { entry, expect, getList, id, utcDate } from "./schema.ts";
-import { created, single } from "./set.ts";
+import { created, inReadState, single } from "./set.ts";
 
 const vacation = z.object({
   isEnabled: z.boolean(),
@@ -58,6 +59,26 @@ const script = z.object({
   isActive: z.boolean(),
   blobId: z.string(),
 });
+const scriptList = z.object({ list: z.array(script) });
+type Script = z.infer<typeof script>;
+
+// Stalwart keeps the vacation reply as a script with this name, in any case.
+const isReplyName = (name: string | null) => name?.toLowerCase() === "vacation";
+
+const allScripts: Call = ["SieveScript/get", { ids: null }];
+const activeScript = (scripts: Script[]) =>
+  scripts.find((entry) => entry.isActive);
+
+function ownScript(scripts: Script[], wanted: string): Script {
+  const found = scripts.find((entry) => entry.id === wanted);
+  if (!found) throw new SafeError("NOT_FOUND");
+  return found;
+}
+
+async function readScripts({ jmap, signal }: ToolContext) {
+  const [result] = await jmap.call(["sieve"], [allScripts], signal);
+  return expect(scriptList.extend({ state: z.string() }), result);
+}
 
 export const listSieveScripts = tool({
   name: "pim_list_sieve_scripts",
@@ -186,47 +207,68 @@ export const validateSieveScript = tool({
   },
 });
 
+const source = z.object({ id: z.string(), "data:asBase64": z.string() });
+
+// Stalwart resolves an included script by name for each mail, also from a global script.
+async function refuseIncludes(
+  { jmap, signal }: ToolContext,
+  scripts: Script[],
+) {
+  const active = activeScript(scripts);
+  if (!active || isReplyName(active.name)) return;
+  const [result] = await jmap.call(
+    ["blob"],
+    [["Blob/get", { ids: [active.blobId], properties: ["data:asBase64"] }]],
+    signal,
+  );
+  const found = entry(expect(getList, result).list, active.blobId);
+  const text = Buffer.from(
+    expect(source, found)["data:asBase64"],
+    "base64",
+  ).toString("latin1");
+  if (/\binclude\b/i.test(text)) throw new SafeError("SCRIPT_INCLUDES");
+}
+
 export const saveSieveScript = tool({
   name: "pim_save_sieve_script",
   effect: "change",
   description:
-    "Create a Sieve filter script, or replace the name and source of script_id. The server refuses invalid source with INVALID_REQUEST (check first with pim_validate_sieve_script). Saving never activates a script: incoming mail is filtered as before until pim_activate_sieve_script is called, unless the active script includes one of that name, which then takes effect at once and can forward mail. The active script is not overwritten (SCRIPT_ACTIVE): save under another name without script_id, then activate that script.",
+    "Create a Sieve filter script, or replace the name and source of script_id. The server refuses invalid source with INVALID_REQUEST (check first with pim_validate_sieve_script). Saving never activates a script: incoming mail is filtered as before until pim_activate_sieve_script is called. The active script is not overwritten (SCRIPT_ACTIVE): save under another name without script_id, then activate that script. While the active script contains the word include, even in a comment, nothing is saved (SCRIPT_INCLUDES), because an included script takes effect at once.",
   input: {
     script_id: id.optional(),
     name: z.string().min(1).max(255),
     content: scriptContent,
   },
-  async run(input, { jmap, signal, attempt }) {
-    if (input.script_id) {
-      const [current] = await jmap.call(
-        ["sieve"],
-        [["SieveScript/get", { ids: [input.script_id] }]],
-        signal,
-      );
-      const found = entry(expect(getList, current).list, input.script_id);
-      if (!found) throw new SafeError("NOT_FOUND");
-      if (expect(script, found).isActive) throw new SafeError("SCRIPT_ACTIVE");
-    }
-    const fields = { name: input.name, blobId: "#script" };
-    const [, result] = await jmap.call(
-      ["sieve", "blob"],
-      [
-        uploadScript(input.content),
+  run: (input, context) =>
+    inReadState(context.attempt, async () => {
+      const { jmap, signal, attempt } = context;
+      const { state, list } = await readScripts(context);
+      if (input.script_id && ownScript(list, input.script_id).isActive)
+        throw new SafeError("SCRIPT_ACTIVE");
+      await refuseIncludes(context, list);
+      const fields = { name: input.name, blobId: "#script" };
+      const [, result] = await jmap.call(
+        ["sieve", "blob"],
         [
-          "SieveScript/set",
-          input.script_id
-            ? { update: { [input.script_id]: fields } }
-            : { create: { new: fields } },
+          uploadScript(input.content),
+          [
+            "SieveScript/set",
+            {
+              ifInState: state,
+              ...(input.script_id
+                ? { update: { [input.script_id]: fields } }
+                : { create: { new: fields } }),
+            },
+          ],
         ],
-      ],
-      signal,
-      { attempt },
-    );
-    let scriptId = input.script_id;
-    if (scriptId) single(result, "updated", scriptId);
-    else scriptId = created(result, "new");
-    return { script_id: scriptId, name: input.name };
-  },
+        signal,
+        { attempt },
+      );
+      let scriptId = input.script_id;
+      if (scriptId) single(result, "updated", scriptId);
+      else scriptId = created(result, "new");
+      return { script_id: scriptId, name: input.name };
+    }),
 });
 
 export const activateSieveScript = tool({
@@ -273,21 +315,23 @@ export const deleteSieveScript = tool({
   name: "pim_delete_sieve_script",
   effect: "destroy",
   description:
-    "Delete a Sieve script. The active script cannot be deleted (WRITE_REJECTED); deactivate it first with pim_activate_sieve_script.",
+    "Delete a Sieve script. The active script cannot be deleted (WRITE_REJECTED); deactivate it first with pim_activate_sieve_script. While the active script contains the word include, even in a comment, no other script is deleted (SCRIPT_INCLUDES), because mail is filtered without an included script at once.",
   input: { script_id: id },
   idempotent: true,
-  async run(input, { jmap, signal, attempt }) {
-    const [result] = await jmap.call(
-      ["sieve"],
-      [["SieveScript/set", { destroy: [input.script_id] }]],
-      signal,
-      {
-        attempt,
-      },
-    );
-    single(result, "destroyed", input.script_id);
-    return { deleted: input.script_id };
-  },
+  run: (input, context) =>
+    inReadState(context.attempt, async () => {
+      const { state, list } = await readScripts(context);
+      if (!ownScript(list, input.script_id).isActive)
+        await refuseIncludes(context, list);
+      const [result] = await context.jmap.call(
+        ["sieve"],
+        [["SieveScript/set", { ifInState: state, destroy: [input.script_id] }]],
+        context.signal,
+        { attempt: context.attempt },
+      );
+      single(result, "destroyed", input.script_id);
+      return { deleted: input.script_id };
+    }),
 });
 
 export const setVacation = tool({

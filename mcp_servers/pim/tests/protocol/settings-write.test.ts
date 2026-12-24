@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { connected, type Connected } from "../fixtures/client.ts";
 import { answer } from "../fixtures/answer.ts";
+import { Filters, replyScriptId } from "../fixtures/filters.ts";
 import type { MethodCall } from "../fixtures/stalwart.ts";
 
 let env: Connected;
@@ -15,10 +16,17 @@ const script =
 const upload = {
   created: { script: { id: "blob1", type: "application/sieve", size: 80 } },
 };
-const stored = (state: { isActive: boolean }) => ({
-  list: [{ id: "s9", name: "filters", blobId: "b9", ...state }],
-  notFound: [],
-});
+const bills = { id: "s9", name: "filters", source: script };
+
+async function account(
+  initial: ConstructorParameters<typeof Filters>[0],
+  tools: string[],
+) {
+  env = await connected({ tools });
+  const filters = new Filters(structuredClone(initial));
+  env.stalwart.jmap = filters.handle;
+  return filters;
+}
 
 describe("sieve", () => {
   test("validation uploads the text, then asks the server's parser", async () => {
@@ -65,66 +73,45 @@ describe("sieve", () => {
   });
 
   test("saving creates a script and replaces an inactive one", async () => {
-    env = await connected({ tools: ["pim_save_sieve_script"] });
-    env.stalwart.jmap = answer({
-      "Blob/upload": upload,
-      "SieveScript/set": { created: { new: { id: "s9" } } },
+    const filters = await account({}, ["pim_save_sieve_script"]);
+    const { structured } = await env.call("pim_save_sieve_script", {
+      name: "filters",
+      content: "keep;\n",
     });
+    expect(structured!.name).toBe("filters");
+    const { script_id } = structured!;
+    expect(filters.source(script_id)).toBe("keep;\n");
     expect(
       (
         await env.call("pim_save_sieve_script", {
-          name: "filters",
-          content: script,
-        })
-      ).structured,
-    ).toEqual({ script_id: "s9", name: "filters" });
-    expect(request(0).calls[1]![1]).toEqual({
-      accountId: "a1",
-      create: { new: { name: "filters", blobId: "#script" } },
-    });
-
-    env.stalwart.jmap = answer({
-      "SieveScript/get": stored({ isActive: false }),
-      "Blob/upload": upload,
-      "SieveScript/set": { updated: { s9: null } },
-    });
-    expect(
-      (
-        await env.call("pim_save_sieve_script", {
-          script_id: "s9",
+          script_id,
           name: "renamed",
           content: script,
         })
       ).structured,
-    ).toEqual({ script_id: "s9", name: "renamed" });
-    expect(env.stalwart.jmapRequests.at(-1)!.calls[1]![1]).toEqual({
-      accountId: "a1",
-      update: { s9: { name: "renamed", blobId: "#script" } },
-    });
+    ).toEqual({ script_id, name: "renamed" });
+    expect(filters.scripts).toEqual([
+      { id: script_id, name: "renamed", source: script },
+    ]);
+    expect(filters.active).toBeNull();
   });
 
   test("the active script is not overwritten", async () => {
-    env = await connected({ tools: ["pim_save_sieve_script"] });
-    env.stalwart.jmap = answer({
-      "SieveScript/get": stored({ isActive: true }),
-      "Blob/upload": upload,
-      "SieveScript/set": { updated: { s9: null } },
-    });
+    const filters = await account({ scripts: [bills], active: "s9" }, [
+      "pim_save_sieve_script",
+    ]);
     const { error } = await env.call("pim_save_sieve_script", {
       script_id: "s9",
       name: "filters",
-      content: script,
+      content: "discard;\n",
     });
     expect(error?.code).toBe("SCRIPT_ACTIVE");
     expect(error?.message).toContain("pim_activate_sieve_script");
-    expect(sentMethods()).toEqual(["SieveScript/get"]);
+    expect(filters.source("s9")).toBe(script);
   });
 
   test("replacing a script that does not exist sends no write", async () => {
-    env = await connected({ tools: ["pim_save_sieve_script"] });
-    env.stalwart.jmap = answer({
-      "SieveScript/get": { list: [], notFound: ["s9"] },
-    });
+    await account({}, ["pim_save_sieve_script"]);
     expect(
       (
         await env.call("pim_save_sieve_script", {
@@ -136,6 +123,90 @@ describe("sieve", () => {
     ).toBe("NOT_FOUND");
     expect(sentMethods()).toEqual(["SieveScript/get"]);
   });
+
+  test.each([
+    'require ["include"];\ninclude :personal "extra";\n',
+    'require "include"; INCLUDE\n:once "extra";\n',
+    'require ["include"]; if true {include/**/"extra";}\n',
+    'require ["include"];\ninclude :global "shared";\n',
+  ])("no script changes while the active one has %j", async (source) => {
+    const filters = await account(
+      {
+        scripts: [{ id: "s1", name: "main", source }, bills],
+        active: "s1",
+      },
+      ["pim_save_sieve_script", "pim_delete_sieve_script"],
+    );
+    for (const target of [{}, { script_id: "s9" }]) {
+      const { error } = await env.call("pim_save_sieve_script", {
+        ...target,
+        name: "extra",
+        content: 'redirect "someone@example.org";\n',
+      });
+      expect(error?.code).toBe("SCRIPT_INCLUDES");
+    }
+    const { error } = await env.call("pim_delete_sieve_script", {
+      script_id: "s9",
+    });
+    expect(error?.code).toBe("SCRIPT_INCLUDES");
+    expect(filters.scripts).toHaveLength(2);
+    expect(filters.source("s9")).toBe(script);
+  });
+
+  test("a script that is not active may include others", async () => {
+    const filters = await account(
+      {
+        scripts: [
+          { id: "s1", name: "main", source: 'include "extra";\n' },
+          bills,
+        ],
+        active: "s9",
+      },
+      ["pim_save_sieve_script"],
+    );
+    await env.call("pim_save_sieve_script", {
+      name: "extra",
+      content: "keep;\n",
+    });
+    expect(filters.scripts).toHaveLength(3);
+  });
+
+  test("the text of the vacation reply is not taken for an include", async () => {
+    const filters = await account({ reply: { textBody: "x" } }, [
+      "pim_save_sieve_script",
+    ]);
+    filters.active = replyScriptId;
+    filters.scripts[0]!.source = 'vacation "Please include your number";\n';
+    const { isError } = await env.call("pim_save_sieve_script", {
+      name: "filters",
+      content: script,
+    });
+    expect(isError).toBe(false);
+  });
+
+  test.each([
+    ["pim_save_sieve_script", { name: "new", content: "keep;\n" }],
+    ["pim_delete_sieve_script", { script_id: "s1" }],
+  ])(
+    "%s checks again when another client changed the scripts",
+    async (name, args) => {
+      const extra = { id: "s1", name: "extra", source: "keep;\n" };
+      const filters = await account({ scripts: [bills, extra], active: "s9" }, [
+        name,
+      ]);
+      filters.interfere = () => {
+        filters.interfere = () => {};
+        filters.scripts[0]!.source = 'include "extra";\n';
+        filters.setReply({ subject: "changes the state" });
+      };
+      expect((await env.call(name, args)).error?.code).toBe("SCRIPT_INCLUDES");
+      expect(filters.scripts.map(({ id }) => id)).toEqual([
+        "s9",
+        "s1",
+        replyScriptId,
+      ]);
+    },
+  );
 
   test("saving takes no input that activates the script", async () => {
     env = await connected({ tools: ["pim_save_sieve_script"] });
@@ -150,6 +221,7 @@ describe("sieve", () => {
   test("an invalid script is refused without changing anything", async () => {
     env = await connected({ tools: ["pim_save_sieve_script"] });
     env.stalwart.jmap = answer({
+      "SieveScript/get": { state: "s1", list: [], notFound: [] },
       "Blob/upload": upload,
       "SieveScript/set": {
         notCreated: { new: { type: "invalidScript", description: "syntax" } },
@@ -202,11 +274,33 @@ describe("sieve", () => {
     });
   });
 
-  test("deleting the active script is refused by the server", async () => {
-    env = await connected({ tools: ["pim_delete_sieve_script"] });
-    env.stalwart.jmap = answer({
-      "SieveScript/set": { notDestroyed: { s1: { type: "scriptIsActive" } } },
-    });
+  test("deleting removes a script, but not the active one", async () => {
+    const filters = await account(
+      {
+        scripts: [bills, { id: "s1", name: "other", source: "keep;\n" }],
+        active: "s1",
+      },
+      ["pim_delete_sieve_script"],
+    );
+    expect(
+      (await env.call("pim_delete_sieve_script", { script_id: "s9" }))
+        .structured,
+    ).toEqual({ deleted: "s9" });
+    expect(
+      (await env.call("pim_delete_sieve_script", { script_id: "s1" })).error
+        ?.code,
+    ).toBe("WRITE_REJECTED");
+    expect(filters.scripts.map(({ id }) => id)).toEqual(["s1"]);
+  });
+
+  test("the active script is refused as active, even when it includes others", async () => {
+    await account(
+      {
+        scripts: [{ id: "s1", name: "main", source: 'include "extra";\n' }],
+        active: "s1",
+      },
+      ["pim_delete_sieve_script"],
+    );
     expect(
       (await env.call("pim_delete_sieve_script", { script_id: "s1" })).error
         ?.code,

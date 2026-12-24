@@ -50,8 +50,7 @@ is the only limit on the agent.
   new tool that only reads.
 - **A tool has one effect, whatever its input.** The operator can then decide by
   the name alone. A tool whose input could give it a second effect refuses that
-  input, or is split. **Not built yet** for saving or deleting a Sieve script
-  that the active script includes.
+  input, or is split.
 
 | Effect | Means | Examples |
 | --- | --- | --- |
@@ -70,9 +69,18 @@ mail. Saving one has the effect `change`: it takes no input that activates the
 script, and it refuses to overwrite the active one. An agent can therefore
 propose a filter that a person activates.
 
-One case escapes that refusal. Another client can activate the script between
-the check and the save, and `ifInState` does not help, because activating a
-script leaves the state as it was.
+An active script can include another one by name. A script saved under that name
+filters mail at once. When it is deleted, mail that it kept can reach a command
+in the active script that forwards it. While the source of the active script
+contains the word `include`, no script is therefore saved or deleted. The test
+never misses an include, because a Sieve command is one plain word. It also
+refuses when the word stands only in a comment or a string, and when only global
+scripts are included. The latter is needed, because a global script can include a
+personal one.
+
+One case escapes both refusals. Another client can activate a script between the
+check and the write, and `ifInState` does not help, because activating a script
+leaves the state as it was.
 
 Checking a Sieve script has the effect `read`. Stalwart checks only source that
 was uploaded, so the tool uploads it as a temporary blob. No script refers to
@@ -110,12 +118,13 @@ the blob, no client lists it, and it expires after an hour.
    for the parts of a contact that the tools do not take, such as labels, middle
    names and further organizations.
 1. **A check and the write after it see the same data.** Another client can
-   change the account between the two. For emails and the vacation reply, a tool
-   that reads before it writes passes the state it read as `ifInState`. When
-   that state is old, Stalwart changes nothing, and the tool reads and checks
-   once more. A second refusal is an error that says to call again. Stalwart
-   0.15 ignores `ifInState` for events, contacts and submissions, so a change
-   made between the check and the write goes unnoticed there. **Not built yet.**
+   change the account between the two. For emails, the vacation reply and saving
+   or deleting a Sieve script, a tool that reads before it writes passes the
+   state it read as `ifInState`. When that state is old, Stalwart changes
+   nothing, and the tool reads and checks once more. A second refusal is an
+   error that says to call again. Stalwart 0.15 ignores `ifInState` for events,
+   contacts and submissions, so a change made between the check and the write
+   goes unnoticed there. **Not built yet** for emails and the vacation reply.
 
 ## Rules by area
 

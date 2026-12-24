@@ -112,9 +112,17 @@ Read in the source of 0.15.5, except where the VM test is named.
 - Activating a script writes only the account's active script ID
   (`crates/jmap/src/sieve/set.rs`). The state of `SieveScript` stays the same,
   so `ifInState` does not notice an activation.
+- The vacation reply is a script named `vacation`. `SieveScript/set` and
+  ManageSieve refuse that name in any case for other scripts, and refuse new
+  source for the reply's script. `SieveScript/set` does activate and delete it.
 - An active script can include another personal script. Stalwart looks it up by
   name for each mail (`crates/email/src/sieve/ingest.rs`), so new source for the
-  included script takes effect without an activation.
+  included script takes effect without an activation. Stalwart skips an
+  included script that does not exist and goes on with the active one
+  (`src/runtime/context.rs` in `sieve-rs` 0.7.1).
+- The compiler accepts the command `include` only as one unbroken word, in any
+  case (`src/compiler/lexer/tokenizer.rs` in `sieve-rs` 0.7.1). An included
+  global script can include a personal one.
 - `Blob/upload` keeps an unused blob for `jmap.protocol.upload.ttl`, one hour by
   default, and counts it toward the account's quota for temporary uploads, 1000
   files or 50 MB by default (`crates/common/src/config/jmap/settings.rs`).

@@ -153,8 +153,7 @@ start with `INVALID_TOOLS`.
 Unset or empty, it allows every tool with the effect `read`, including those
 that a later version adds. With the setting, an update adds no tool.
 
-Each tool has one effect, whatever its input. `pim_save_sieve_script` is the
-exception, described below the tables:
+Each tool has one effect, whatever its input:
 
 | Effect | Means |
 | --------- | --------------------------------------------------------------- |
@@ -182,7 +181,7 @@ tools under [Read tools](#read-tools) have the effect `read`. The others are:
 | `pim_delete_draft` | `destroy` | |
 | `pim_send_draft` | `send` | |
 | `pim_send_email` | `send` | |
-| `pim_save_sieve_script` | `change` | Activates nothing and refuses to overwrite the active script. If the active script includes others, saving can forward mail at once |
+| `pim_save_sieve_script` | `change` | Activates nothing and refuses to overwrite the active script |
 | `pim_activate_sieve_script` | `send` | A script can forward mail |
 | `pim_delete_sieve_script` | `destroy` | Never the active script |
 | `pim_set_vacation` | `send` | |
@@ -193,19 +192,19 @@ tools under [Read tools](#read-tools) have the effect `read`. The others are:
 | `pim_update_contact` | `change` | |
 | `pim_delete_contact` | `destroy` | |
 
-An active Sieve script can include other scripts by name. Saving a script under
-an included name, new or existing, changes how mail is filtered at once and can
-forward mail. If your active script includes others, allow
-`pim_save_sieve_script` only where you would allow `pim_activate_sieve_script`.
+An active Sieve script can include other scripts by name. Saving or deleting one
+of those changes at once how mail is filtered. While the active script contains
+the word `include`, even in a comment or a string, `pim_save_sieve_script` and
+`pim_delete_sieve_script` therefore change nothing.
 
 ### How a write behaves
 
 Each tool's description states its own caveats, because some clients (Hermes)
 pass only descriptions and error messages to the model.
 
-- **Sent once.** The server never sends a write a second time. After a 401, the
-  call fails with `AUTH_REQUIRED` and nothing was changed, because Stalwart
-  checks the password before it runs anything.
+- **Sent once.** The server never repeats a write that Stalwart may have run.
+  After a 401, the call fails with `AUTH_REQUIRED` and nothing was changed,
+  because Stalwart checks the password before it runs anything.
 - **Confirmed by Stalwart's answer.** A change counts only when the `/set`
   answer lists it as created, updated or destroyed. A refusal maps to a fixed
   code; an answer that neither confirms nor refuses, a 5xx, a dropped
@@ -232,6 +231,10 @@ pass only descriptions and error messages to the model.
   Junk. `pim_delete_mailbox` never deletes the mail in it.
 - **The active Sieve script stays.** `pim_save_sieve_script` reads the script it
   is to replace first and refuses with `SCRIPT_ACTIVE` when that one is active.
+- **Checked against the current data.** When another client changes the scripts
+  between the check and the write, `pim_save_sieve_script` and
+  `pim_delete_sieve_script` change nothing and check once more. A second change
+  returns `STATE_CHANGED`.
 - **Read-back.** Sieve activation and the vacation reply are confirmed by
   reading them in the same request. Text searches read Stalwart's search index,
   which a new email, event or contact reaches a moment after it is written.
@@ -255,6 +258,8 @@ sent).
 | `TRASH_REFUSED` | Mail is not filed in Trash or Junk while it stays elsewhere, because Stalwart later deletes it everywhere. Nothing was changed. |
 | `MAILBOX_NOT_EMPTY` | The mailbox holds mail or child mailboxes. Nothing was changed. |
 | `SCRIPT_ACTIVE` | The Sieve script to replace is active. Save a new one and activate it. Nothing was changed. |
+| `SCRIPT_INCLUDES` | The active Sieve script may include others, so no script is saved or deleted. Remove its `include` or deactivate it first. Nothing was changed. |
+| `STATE_CHANGED` | Another client changed the same data twice during the call. Nothing was changed. Call again. |
 | `WRITE_REJECTED` | Stalwart refused the change. Nothing was changed. |
 | `RATE_LIMITED` | Stalwart rate limited the request. Wait. |
 | `UPSTREAM_CHANGED` | Stalwart answered in a shape this server does not support. |

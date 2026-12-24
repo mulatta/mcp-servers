@@ -373,6 +373,36 @@ await step("vacation", async () => {
   );
 });
 
+await step("the active script", async () => {
+  const { script_id } = await call("pim_save_sieve_script", {
+    name: `${marker} filter`,
+    content: "keep;\n",
+  });
+  const outer = await call("pim_save_sieve_script", {
+    name: `${marker} outer`,
+    content: `require ["include"];\ninclude :personal "${marker} filter";\n`,
+  });
+  await call("pim_activate_sieve_script", { script_id: outer.script_id });
+  const save = { name: `${marker} filter`, content: "discard;\n" };
+  await refused("SCRIPT_INCLUDES", "pim_save_sieve_script", {
+    script_id,
+    ...save,
+  });
+  await refused("SCRIPT_INCLUDES", "pim_save_sieve_script", {
+    ...save,
+    name: `${marker} new`,
+  });
+  await refused("SCRIPT_INCLUDES", "pim_delete_sieve_script", { script_id });
+  check(
+    (await call("pim_get_sieve_script", { script_id })).content === "keep;\n",
+    "the included script is unchanged",
+  );
+  await call("pim_activate_sieve_script", { script_id: null });
+  await call("pim_save_sieve_script", { script_id, ...save });
+  await call("pim_delete_sieve_script", { script_id });
+  await call("pim_delete_sieve_script", { script_id: outer.script_id });
+});
+
 await step("calendar", async () => {
   const calendars = (await call("pim_list_calendars")).items;
   check(calendars.length, "a calendar");
