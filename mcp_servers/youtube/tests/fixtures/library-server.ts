@@ -28,6 +28,7 @@ export async function libraryServer(
   const pages = options.pages ?? [2];
   let accountId = "UCaaaaaaaaaaaaaaaaaaaaaa";
   let authFailures = 0;
+  let failedRead = 0;
   let reads = 0;
   let stall = false;
   let aborted = 0;
@@ -61,6 +62,7 @@ export async function libraryServer(
             { once: true },
           );
         });
+      if (reads === failedRead) return new Response(null, { status: 500 });
       if (authFailures-- > 0) return new Response(null, { status: 401 });
       if (body.browseId === "FEplaylist_aggregation")
         return Response.json(playlists);
@@ -156,6 +158,9 @@ export async function libraryServer(
     },
     set authFailures(count: number) {
       authFailures = count;
+    },
+    set failedRead(read: number) {
+      failedRead = read;
     },
     close() {
       browser.close();

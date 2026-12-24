@@ -114,6 +114,21 @@ request.
 characters. With it, the tool returns only the entries that YouTube's own
 history search finds.
 
+`youtube_get_playlist` and `youtube_get_watch_later` also take optional filters:
+
+| Input | Keeps videos |
+| --- | --- |
+| `title_contains` | whose title contains this text, 1 to 200 characters |
+| `channel_name_contains` | whose channel name contains this text, 1 to 200 characters |
+| `min_duration_seconds` | at least this long, a whole number from 0 |
+| `max_duration_seconds` | at most this long, a whole number from 0 |
+
+A video must meet every filter given. Text is matched as one piece. Letter case
+and Unicode width or composition are ignored, but accents count. A `null` value
+never meets a filter on it, so a duration filter leaves out live streams and
+other videos without an exact length, and a channel filter leaves out videos
+without a channel name.
+
 ### Results
 
 [Validated examples](examples/results.json) cover every list tool. Successful
@@ -180,8 +195,18 @@ for await (const page of walk(client, "youtube_get_watch_later", { limit: 20 }))
 When passing `next_cursor`, call the same tool and repeat every other argument
 of the call that returned it. Any difference returns `CURSOR_INVALID`. Replaying
 a still-valid cursor returns the same page. Empty `items` with a non-null cursor
-is valid: follow the cursor. The server makes at most three additional upstream
-requests per page.
+is valid: follow the cursor. Without a filter, the server makes at most three
+additional upstream requests per page.
+
+YouTube has no playlist filter, so the server reads the list and filters it. A
+filtered call starts no new upstream page once 15 seconds have passed. It still
+reads at least one page, unless the matches it already holds fill the answer.
+Empty `items` with `has_more: true` means no match so far. Only
+`has_more: false` means that the whole list was read.
+
+A read that fails with `TIMEOUT`, `RATE_LIMITED` or `UPSTREAM_UNAVAILABLE` does
+not use up its cursor. Repeat the call with the same cursor to continue from the
+same place.
 
 Cursors last at most five minutes and exist only in this process, limited to
 128 cursors and 16 MiB of retained data, evicted by LRU. Session refresh,

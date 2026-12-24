@@ -1,5 +1,11 @@
 import { z } from "zod";
 import { SafeError } from "./errors.ts";
+import {
+  activeFilter,
+  boundsInOrder,
+  filterFields,
+  type VideoFilter,
+} from "./filter.ts";
 import type { ReadToolName, ToolName } from "./tools.ts";
 import {
   channelId,
@@ -31,7 +37,7 @@ const paging = {
 function list<
   N extends ToolName,
   I extends z.ZodObject<typeof paging>,
-  R extends { source: Source },
+  R extends { source: Source; filter?: VideoFilter | null },
 >(
   tool: N,
   input: I,
@@ -48,6 +54,8 @@ function list<
 
 const watchLater = playlistId.parse("WL");
 const likedVideos = playlistId.parse("LL");
+const boundsError =
+  "min_duration_seconds must not exceed max_duration_seconds.";
 const detailsInput = z.strictObject({ playlist_id: playlistId });
 
 export const readTools = {
@@ -58,13 +66,23 @@ export const readTools = {
   ),
   youtube_get_playlist: list(
     "youtube_get_playlist",
-    z.strictObject({ ...paging, playlist_id: playlistId }),
-    ({ playlist_id }) => ({ source: { kind: "videos", playlist_id } }),
+    z
+      .strictObject({ ...paging, playlist_id: playlistId, ...filterFields })
+      .refine(boundsInOrder, boundsError),
+    ({ playlist_id, ...filter }) => ({
+      source: { kind: "videos", playlist_id },
+      filter: activeFilter(filter),
+    }),
   ),
   youtube_get_watch_later: list(
     "youtube_get_watch_later",
-    z.strictObject(paging),
-    () => ({ source: { kind: "videos", playlist_id: watchLater } }),
+    z
+      .strictObject({ ...paging, ...filterFields })
+      .refine(boundsInOrder, boundsError),
+    (filter) => ({
+      source: { kind: "videos", playlist_id: watchLater },
+      filter: activeFilter(filter),
+    }),
   ),
   youtube_get_liked_videos: list(
     "youtube_get_liked_videos",
@@ -116,6 +134,7 @@ type Json =
   | number
   | boolean
   | null
+  | undefined
   | readonly Json[]
   | { readonly [key: string]: Json };
 

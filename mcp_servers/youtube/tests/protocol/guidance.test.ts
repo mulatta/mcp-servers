@@ -97,7 +97,10 @@ test("list tool descriptions warn that old cursors predate writes", async () => 
 test("read tool descriptions explain the arguments that change the result", async () => {
   const { tools, close } = await connect();
   try {
+    const filtered = [/title_contains/, /has_more/, /next_cursor/];
     const guidance: Record<string, RegExp[]> = {
+      youtube_get_playlist: filtered,
+      youtube_get_watch_later: filtered,
       youtube_get_watch_history: [/query keeps only/],
     };
     for (const [name, patterns] of Object.entries(guidance))

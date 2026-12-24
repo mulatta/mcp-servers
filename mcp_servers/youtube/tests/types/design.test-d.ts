@@ -1,3 +1,4 @@
+import type { VideoFilter } from "../../src/filter.ts";
 import type { Paginator } from "../../src/pagination.ts";
 import {
   cursorKey,
@@ -45,6 +46,9 @@ holds<Equal<ListRequest["tool"], ToolName>>();
 holds<Equal<ListRequest["cursor"], Cursor | null>>();
 holds<Equal<typeof details.playlist_id, PlaylistId>>();
 holds<
+  Equal<ReadRequest<"youtube_get_watch_later">["filter"], VideoFilter | null>
+>();
+holds<
   Equal<
     ReadRequest<"youtube_get_watch_history">["source"]["query"],
     QueryText | null
@@ -65,7 +69,10 @@ holds<
 
 export const legal = () => [
   { channel_id: "UC" } satisfies ReadArguments<"youtube_get_channel_videos">,
-  {} satisfies ReadArguments<"youtube_get_watch_later">,
+  {
+    title_contains: "a",
+    max_duration_seconds: 60,
+  } satisfies ReadArguments<"youtube_get_watch_later">,
   reader(readTools.youtube_get_playlist_details.parse({}), signal),
   paginator.read(request, signal),
   client.page(request.source, signal, token),
@@ -89,6 +96,15 @@ export const illegal = () => [
     source: { kind: "channels" },
   } satisfies ReadRequest<"youtube_get_watch_history">,
 
+  {
+    tool: "youtube_get_liked_videos",
+    limit: 50,
+    cursor: null,
+    source: { kind: "videos", playlist_id },
+    // @ts-expect-error liked videos take no filter
+    filter: null,
+  } satisfies ReadRequest<"youtube_get_liked_videos">,
+
   // @ts-expect-error a loose bag of arguments is not a request
   paginator.read({ limit: 1, channel_id: "UC" }, signal),
   // @ts-expect-error details never page
@@ -96,7 +112,7 @@ export const illegal = () => [
   // @ts-expect-error details have no cursor to key
   cursorKey(details),
 
-  // @ts-expect-error Watch Later has no search
+  // @ts-expect-error Watch Later is filtered, not searched
   { query: "a" } satisfies ReadArguments<"youtube_get_watch_later">,
 
   // @ts-expect-error the caller's cursor never goes to YouTube
@@ -105,7 +121,7 @@ export const illegal = () => [
   resultEnvelope("account", [], token),
   // @ts-expect-error only a parse or newCursor makes a cursor
   crypto.randomUUID() satisfies Cursor,
-  // @ts-expect-error the client gets no cursor or limit
+  // @ts-expect-error the client gets no filter, cursor or limit
   client.page(request, signal),
   // @ts-expect-error an unparsed string is not a playlist ID
   client.details("PL", signal),

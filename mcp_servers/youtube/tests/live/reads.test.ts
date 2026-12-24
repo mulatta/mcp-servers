@@ -1,9 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
+  all,
   connect,
+  ids,
   items,
   publicChannels,
   reads,
+  sameOrder,
   timeout,
   verifyAccount,
   type Live,
@@ -85,6 +88,36 @@ describe.skipIf(!reads)("live reads", () => {
       });
       expect(items(none).length).toBe(0);
       expect(none.has_more).toBe(false);
+    },
+    timeout,
+  );
+
+  test(
+    "a filtered read equals the same filter over an unfiltered read",
+    async () => {
+      const tool = "youtube_get_watch_later";
+      const whole = await all(live, tool, {}, 60);
+      const filtered = await all(
+        live,
+        tool,
+        {
+          title_contains: "a",
+          min_duration_seconds: 60,
+          max_duration_seconds: 1200,
+        },
+        60,
+      );
+      expect(whole.complete && filtered.complete).toBe(true);
+      const expected = whole.items.filter(
+        ({ title, duration_seconds: length }) =>
+          typeof title === "string" &&
+          /a/i.test(title.normalize("NFKC")) &&
+          typeof length === "number" &&
+          length >= 60 &&
+          length <= 1200,
+      );
+      expect(expected.length > 0).toBe(true);
+      expect(sameOrder(ids(filtered.items), ids(expected))).toBe(true);
     },
     timeout,
   );
