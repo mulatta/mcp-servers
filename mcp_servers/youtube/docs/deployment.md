@@ -22,7 +22,7 @@ flowchart LR
 ```
 
 Every port listens on `127.0.0.1` only. All services run as an ordinary user. You need
-systemd, Podman 5 or newer with pasta, and the server's own
+systemd, Podman 5.3 or newer with pasta, and the server's own
 [prerequisites](../README.md#prerequisites).
 
 ## 1. Prepare the files
@@ -220,8 +220,14 @@ youtube-mcp.example.com {
 }
 ```
 
-Add `Environment=YOUTUBE_HTTP_ALLOWED_HOSTS=youtube-mcp.example.com` to the service, or the
-server answers 403. The URL is then `https://youtube-mcp.example.com/mcp`.
+Add this to the service, or the server answers 403 to the proxy. The setting replaces the
+default list, so keep the loopback names for the tunnel and the check in step 4:
+
+```ini
+Environment=YOUTUBE_HTTP_ALLOWED_HOSTS=localhost,127.0.0.1,youtube-mcp.example.com
+```
+
+The URL is then `https://youtube-mcp.example.com/mcp`.
 
 ## Before you leave it running
 
