@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { withDeadline } from "./deadline.ts";
-import { errorResult, safeError, SafeError } from "./errors.ts";
+import { errorResult, safeError, SafeError, stoppedWrite } from "./errors.ts";
 import type { Attempt, Jmap } from "./jmap/client.ts";
 import type { Logger } from "./observability/logger.ts";
 import type { Tool } from "./tools/define.ts";
@@ -12,7 +12,7 @@ import type { Tool } from "./tools/define.ts";
 export const instructions = [
   "This server reads, and when enabled changes, one Stalwart mail account: mail, calendars and contacts.",
   "Use IDs from read results; IDs are opaque.",
-  "Writes are sent once and never retried. WRITE_OUTCOME_UNKNOWN means the change may have happened: read the target before trying again, because repeating a create or send can duplicate it.",
+  "A write that may have run is never repeated. WRITE_OUTCOME_UNKNOWN means the change may have happened: read the target before trying again, because repeating a create or send can duplicate it.",
   "Tags are Bulwark webmail labels, shown by their ID only.",
 ].join(" ");
 
@@ -62,9 +62,10 @@ export function createServer(jmap: Jmap, options: ServerOptions) {
             const interrupted =
               !(error instanceof SafeError) ||
               error.code === "TIMEOUT" ||
+              error.code === "UPSTREAM_CHANGED" ||
               error.code === "UPSTREAM_UNAVAILABLE";
-            throw write && attempt.dispatched && interrupted
-              ? new SafeError("WRITE_OUTCOME_UNKNOWN", attempt.details)
+            throw write && interrupted
+              ? stoppedWrite(error, attempt.details, attempt.dispatched)
               : error;
           });
           options.logger?.emit({

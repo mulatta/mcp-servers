@@ -76,9 +76,10 @@ them.
 | The set answer does not report activation of a script that the same request neither created nor updated | Activation reads the scripts back in the same request | 1.2.0 |
 | Contact name and text search use name components only, not `name.full`, and match whole words | Contacts are written with given-name and surname components | 1.0.0 also searches the display name. Whole words: not checked |
 | Identities are created on first `Identity/get` only for addresses that pass `sanitize_email`, which checks the public suffix list | Test accounts use a reserved domain with a real suffix (`example.org`) | 0.16.6 also accepts reserved domains such as `.test`. Other unknown suffixes are still refused in 1.3.2 |
-| A delivered message whose Message-ID the account already holds is skipped as a duplicate, unless the copy is in the Inbox or Junk (the exception: source only) | Mail sent to the account itself never reaches its Inbox; tests send to a second account | 0.16.0, which skips only when the copy is in the Inbox or Junk |
+| A delivered message whose Message-ID the account already holds is skipped as a duplicate, unless the copy is in the first mailbox of this delivery or in Junk (the exception: source only) | Mail sent to the account itself never reaches its Inbox; tests send to a second account | 0.16.0, which skips only when the copy is in one of these two |
 | Text search reads the search index, written shortly after an object | Tests poll; descriptions warn that new items appear in text searches after a moment | Not in 1.3.2, by design |
 | `Email/query` finds a message by `hasAttachment` only when Stalwart indexed the text of an attachment, so it misses a PDF or an image (the image: source only, `crates/email/src/message/index/search.rs`). `Email/get` reports `hasAttachment` correctly | `pim_search_emails` has no such filter | 0.16.0 |
+| `CalendarEvent/set`, `ContactCard/set` and `EmailSubmission/set` ignore `ifInState` without an error (submissions: source only, `crates/jmap/src/submission/set.rs`) | A change between the check of an event and the write goes unnoticed | 0.16.14 for events and contacts, 1.2.0 for submissions |
 | Missing calendar properties are omitted rather than null | Event schemas treat them as optional | Not in 1.3.2 |
 | `VacationResponse/get` reports the singleton in `notFound` until the account first sets one; `VacationResponse/set` updates it anyway, creating it | An absent singleton reads as the reply being off | 0.16.0 |
 | `VacationResponse/set` without `isEnabled` turns the reply off | `pim_set_vacation` always sends `isEnabled` | 0.16.13 |
@@ -126,6 +127,17 @@ Shown by the VM test, except where the source of 0.15.5 is named.
 
 Shown by the VM test, except where the source of 0.15.5 is named.
 
+- `Email/get` returns the last of several headers with the same name, while a
+  submission takes the addresses of all To, Cc and Bcc headers and removes only
+  the last Bcc header, so the others show a hidden recipient
+  (`crates/jmap/src/submission/set.rs`). This server refuses to change or send
+  such a draft.
+- Stalwart reads an ID with leading `a` as the same object but answers with the
+  short form (`crates/types/src/id.rs`). `pim_destroy_emails` deletes only IDs
+  that the answer to its check names.
+- `Email/set` compares `ifInState` once, before it reads the emails to delete
+  (`crates/jmap/src/email/set.rs`), so a change after that moment goes
+  unnoticed.
 - `Email/set` with an old `ifInState` fails with `stateMismatch` and changes
   nothing. The state covers all emails of the account, so new mail changes it.
   The `newState` of the answer that stored a draft fits the next `Email/set`.
@@ -170,6 +182,15 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   of null. `pim_search_events` therefore reports it with `all_day` false. After
   a JMAP update the stored event reads the same way, although its calendar file
   keeps the date.
+- Not handled, read in the source only. Any JMAP change of an event writes its
+  calendar file anew, and calcard 0.3.2 then drops an added date (`RDATE`) whose
+  local time occurs twice because daylight saving time ends. A date added as a
+  period (`RDATE;VALUE=PERIOD`) is not in `recurrenceOverrides`, so it does not
+  stop a move of the series. A parameter of the location, such as `ALTREP`, is
+  not in `locations`, so a new location drops it.
+- Not handled, read in the source only. Moving an event also moves the email
+  alarms that are relative to it (`ACTION:EMAIL`), which another client has set, and Stalwart sends them
+  at the new time (`crates/services/src/task_manager/alarm.rs`).
 - Tasks are calendar entries with `@type` `Task`. `CalendarEvent/query` returns
   them among the events and cannot filter by type.
 
@@ -183,6 +204,11 @@ Read in the source of 0.15.5, except where the VM test is named.
 - Activating a script writes only the account's active script ID
   (`crates/jmap/src/sieve/set.rs`). The state of `SieveScript` stays the same,
   so `ifInState` does not notice an activation.
+- `SieveScript/get` without IDs stops at `jmap.protocol.get.max-objects`, 500 by
+  default, and does not say so (`crates/jmap/src/sieve/get.rs`). An account holds
+  at most `object-quota.sieve-script` scripts, 100 by default. When an operator
+  sets the first below the second, this server can miss the active script and
+  save or delete a script that it includes.
 - The vacation reply is a script named `vacation`. `SieveScript/set` and
   ManageSieve refuse that name in any case for other scripts, and refuse new
   source for the reply's script. `SieveScript/set` does activate and delete it.

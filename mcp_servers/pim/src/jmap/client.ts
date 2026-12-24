@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { withDeadline } from "../deadline.ts";
 import { SafeError, type ErrorCode, type WriteDetails } from "../errors.ts";
 import type { Password } from "../auth/password.ts";
 import type { Logger } from "../observability/logger.ts";
@@ -15,7 +16,6 @@ export const using = {
 } as const;
 export type Capability = Exclude<keyof typeof using, "core">;
 
-/** Tracks whether a write left this process, so failures after it read as unknown. */
 export interface Attempt {
   dispatched: boolean;
   details?: WriteDetails;
@@ -83,19 +83,25 @@ export class Jmap {
   private sessionState: string | undefined;
   private fetch: typeof fetch;
   private logger: Logger | undefined;
+  private sessionTimeoutMs: number;
 
   private config: { origin: string };
   private credentials: Password;
   constructor(
     config: { origin: string },
     credentials: Password,
-    options: { fetch?: typeof fetch; logger?: Logger | undefined } = {},
+    options: {
+      fetch?: typeof fetch;
+      logger?: Logger | undefined;
+      sessionTimeoutMs?: number;
+    } = {},
   ) {
     this.config = config;
     this.credentials = credentials;
 
     this.fetch = options.fetch ?? fetch;
     this.logger = options.logger;
+    this.sessionTimeoutMs = options.sessionTimeoutMs ?? 30_000;
   }
 
   /** The signed-in account's login name, for checks that pin an account. */
@@ -115,6 +121,14 @@ export class Jmap {
     options: { attempt?: Attempt } = {},
   ): Promise<Args[]> {
     const answers = await this.answers(capabilities, calls, signal, options);
+    // Stalwart runs the other calls of a request when one of them fails.
+    const refused = answers.some(([first]) => first && "error" in first);
+    const wrote = answers.some(
+      ([first], index) =>
+        calls[index]![0].endsWith("/set") && first && "args" in first,
+    );
+    if (options.attempt && refused && wrote)
+      throw new SafeError("WRITE_OUTCOME_UNKNOWN");
     return answers.map(([first]) => {
       if (!first) throw this.failed(calls, options.attempt, "UPSTREAM_CHANGED");
       return argsOf(first);
@@ -220,12 +234,18 @@ export class Jmap {
     });
   }
 
-  private currentSession(signal: AbortSignal): Promise<Session> {
-    this.session ??= this.fetchSession(signal).catch((error) => {
+  private async currentSession(signal: AbortSignal): Promise<Session> {
+    this.session ??= withDeadline(
+      new AbortController().signal,
+      this.sessionTimeoutMs,
+      (shared) => this.fetchSession(shared),
+    ).catch((error) => {
       this.session = undefined;
       throw error;
     });
-    return this.session;
+    const session = await this.session;
+    if (signal.aborted) throw new SafeError("UPSTREAM_UNAVAILABLE");
+    return session;
   }
 
   private async fetchSession(signal: AbortSignal): Promise<Session> {

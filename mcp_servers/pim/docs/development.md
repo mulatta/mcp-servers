@@ -52,8 +52,8 @@ in, and the flakelet artifact with every tool allowed by name. It:
    events with participants and a task, and it stores drafts through JMAP, with
    another sender, an attachment, an HTML part and headers that
    `pim_update_draft` would lose. It also checks that Stalwart 0.15 does not find
-   a PDF by `hasAttachment`. When an upgrade makes that check fail, the server can
-   use the filter;
+   a PDF by `hasAttachment` and ignores `ifInState` for events and contacts. When
+   an upgrade makes one of these two checks fail, the server can use the feature;
 1. checks that the second account received the mail;
 1. purges the second account and checks that Stalwart deletes mail that is in
    Trash or Junk, also when it is in the Inbox too;

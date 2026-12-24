@@ -17,7 +17,7 @@ import {
   type Deliveries,
   type Recipient,
 } from "./recipients.ts";
-import { entry, expect, getList, id } from "./schema.ts";
+import { entry, expect, id, stateList } from "./schema.ts";
 import { created, inReadState, newState, single } from "./set.ts";
 
 const recipient = z.object({
@@ -79,13 +79,13 @@ const bodyPart = z.object({
   type: z.string().nullable(),
   name: z.string().nullable(),
   disposition: z.string().nullable(),
-  get subParts() {
-    return z.array(bodyPart).optional();
-  },
 });
+const groups = z.array(z.object({ name: z.string().nullable() })).nullish();
 const draftContent = z.object({
   headers: z.array(z.object({ name: z.string() })),
   bodyStructure: bodyPart,
+  "header:Cc:asGroupedAddresses": groups,
+  "header:Bcc:asGroupedAddresses": groups,
 });
 const replaceableHeaders = new Set([
   "from",
@@ -105,12 +105,18 @@ const replaceableHeaders = new Set([
   "user-agent",
   "x-bulwark-signature",
 ]);
-const isPlainText = (part: z.infer<typeof bodyPart>): boolean =>
+const isReplaceable = (headers: { name: string }[]) => {
+  const names = headers.map(({ name }) => name.toLowerCase());
+  return (
+    names.every((name) => replaceableHeaders.has(name)) &&
+    new Set(names).size === names.length
+  );
+};
+// Stalwart marks an attached text without a name in no way, so only a single part is safe.
+const isPlainText = (part: z.infer<typeof bodyPart>) =>
+  part.type === "text/plain" &&
   part.name === null &&
-  part.disposition !== "attachment" &&
-  (part.subParts
-    ? part.subParts.every(isPlainText)
-    : part.type === "text/plain");
+  part.disposition !== "attachment";
 
 /** Everything a draft or send needs to know before writing, in one read. */
 async function prepare(
@@ -149,18 +155,20 @@ async function prepare(
   const roles = new Map<string, string>();
   for (const box of expect(mailboxes, boxes).list)
     if (box.role) roles.set(box.role, box.id);
-  const { list } = expect(getList, emails);
+  const { state, list } = expect(stateList, emails);
   const found = (emailId: string) => {
     const email = entry(list, emailId);
     if (!email) throw new SafeError("NOT_FOUND");
     return email;
   };
   return {
-    state: () => expect(z.object({ state: z.string() }), emails).state,
+    state,
     drafts: requireRole(roles, "drafts"),
     sent: requireRole(roles, "sent"),
     identities: expect(identities, who).list,
     email: (emailId: string) => expect(stored, found(emailId)),
+    headers: (emailId: string) =>
+      expect(draftContent.pick({ headers: true }), found(emailId)).headers,
     content: (emailId: string) => expect(draftContent, found(emailId)),
   };
 }
@@ -196,10 +204,16 @@ function requireDraft(prepared: Prepared, emailId: string) {
 
 function requirePlainDraft(prepared: Prepared, emailId: string) {
   const email = requireDraft(prepared, emailId);
-  const { headers, bodyStructure } = prepared.content(emailId);
+  const content = prepared.content(emailId);
+  // Stalwart shows only the last of several Cc headers, and an address without its group.
+  const groups = [
+    ...(content["header:Cc:asGroupedAddresses"] ?? []),
+    ...(content["header:Bcc:asGroupedAddresses"] ?? []),
+  ];
   if (
-    !isPlainText(bodyStructure) ||
-    headers.some(({ name }) => !replaceableHeaders.has(name.toLowerCase()))
+    !isPlainText(content.bodyStructure) ||
+    !isReplaceable(content.headers) ||
+    groups.some(({ name }) => name !== null)
   )
     throw new SafeError("DRAFT_CONTENT_REFUSED");
   return email;
@@ -275,7 +289,7 @@ export const createDraft = tool({
 export const updateDraft = tool({
   name: "pim_update_draft",
   effect: "change",
-  description: `Replace a draft's recipients, subject and body. cc and bcc stay when they are left out; pass [] to remove them. The sender, the reply headers, the mailboxes, the flags and the tags stay, unless identity_id or reply_to_email_id changes them. The thread_id can change: always for a draft that is not a reply, and for a reply when its subject changes. A draft with an attachment, an HTML part or a header that this tool would lose is refused with DRAFT_CONTENT_REFUSED and stays as it is. Emails cannot be edited in place, so the server stores a new draft and then deletes the old one: use the returned email_id from now on. If the old one is not deleted, the error names the new draft in details.email_id and the old one in details.old_email_id. Only drafts in the Drafts mailbox are accepted. ${replyNote}`,
+  description: `Replace a draft's recipients, subject and body. cc and bcc stay when they are left out; pass [] to remove them. The sender, the reply headers, the mailboxes, the flags and the tags stay, unless identity_id or reply_to_email_id changes them. The thread_id can change: always for a draft that is not a reply, and for a reply when its subject changes. A draft with an attachment, more than one part, an HTML part or a header that this tool would lose is refused with DRAFT_CONTENT_REFUSED and stays as it is. Emails cannot be edited in place, so the server stores a new draft and then deletes the old one: use the returned email_id from now on. If the old one is not deleted, the error names the new draft in details.email_id and the old one in details.old_email_id. Only drafts in the Drafts mailbox are accepted. ${replyNote}`,
   input: { email_id: id, ...compose },
   check: subjectRule,
   async run(input, { jmap, signal, attempt }) {
@@ -284,10 +298,12 @@ export const updateDraft = tool({
       ...(input.reply_to_email_id ? [input.reply_to_email_id] : []),
     ];
     const { old, answer, email_id } = await inReadState(attempt, async () => {
-      const prepared = await prepare(jmap, signal, ids, [
-        "headers",
-        "bodyStructure",
-      ]);
+      const prepared = await prepare(
+        jmap,
+        signal,
+        ids,
+        Object.keys(draftContent.shape),
+      );
       const old = requirePlainDraft(prepared, input.email_id);
       const { email } = draftBody(prepared, input, old);
       const [answer] = await jmap.call(
@@ -295,7 +311,7 @@ export const updateDraft = tool({
         [
           [
             "Email/set",
-            { ifInState: prepared.state(), create: { draft: email } },
+            { ifInState: prepared.state, create: { draft: email } },
           ],
         ],
         signal,
@@ -311,6 +327,7 @@ export const updateDraft = tool({
       old_email_id: old.id,
     };
     attempt.details = left;
+    attempt.dispatched = false;
     const deleteOld = async (ifInState: string) => {
       const [result] = await jmap.call(
         ["mail"],
@@ -323,13 +340,20 @@ export const updateDraft = tool({
     try {
       await deleteOld(newState(answer)).catch(async (error: unknown) => {
         if (safeError(error).code !== "STATE_CHANGED") throw error;
-        // New mail changes the state too, so only a changed draft stops this.
-        const now = await prepare(jmap, signal, [old.id]);
-        if (!isDeepStrictEqual(now.email(old.id), old)) throw error;
-        await deleteOld(now.state());
+        attempt.dispatched = false;
+        // New mail changes the state too, so only a change to one of the drafts stops this.
+        const now = await prepare(jmap, signal, [old.id, email_id]);
+        const { mailboxIds, keywords } = now.email(email_id);
+        if (
+          !isDeepStrictEqual(now.email(old.id), old) ||
+          !isDeepStrictEqual(mailboxIds, old.mailboxIds) ||
+          !isDeepStrictEqual(keywords, old.keywords)
+        )
+          throw error;
+        await deleteOld(now.state);
       });
     } catch (error) {
-      throw stoppedWrite(error, left);
+      throw stoppedWrite(error, left, attempt.dispatched);
     }
     return { email_id, replaced: old.id };
   },
@@ -342,17 +366,24 @@ export const deleteDraft = tool({
     "Permanently delete a draft. Only drafts in the Drafts mailbox are accepted.",
   input: { email_id: id },
   idempotent: true,
-  async run(input, { jmap, signal, attempt }) {
-    requireDraft(await prepare(jmap, signal, [input.email_id]), input.email_id);
-    const [result] = await jmap.call(
-      ["mail"],
-      [["Email/set", { destroy: [input.email_id] }]],
-      signal,
-      { attempt },
-    );
-    single(result, "destroyed", input.email_id);
-    return { deleted: input.email_id };
-  },
+  run: (input, { jmap, signal, attempt }) =>
+    inReadState(attempt, async () => {
+      const prepared = await prepare(jmap, signal, [input.email_id]);
+      requireDraft(prepared, input.email_id);
+      const [result] = await jmap.call(
+        ["mail"],
+        [
+          [
+            "Email/set",
+            { ifInState: prepared.state, destroy: [input.email_id] },
+          ],
+        ],
+        signal,
+        { attempt },
+      );
+      single(result, "destroyed", input.email_id);
+      return { deleted: input.email_id };
+    }),
 });
 
 interface Submission {
@@ -501,12 +532,19 @@ const sendNote =
 export const sendDraft = tool({
   name: "pim_send_draft",
   effect: "send",
-  description: `Send an existing draft from the Drafts mailbox and move it to Sent. The identity defaults to the one matching the draft's From. ${sendNote}`,
+  description: `Send an existing draft from the Drafts mailbox and move it to Sent. A draft with several To, Cc or Bcc headers is refused (DRAFT_CONTENT_REFUSED), because the server reads only the last of each and can show a hidden recipient to the others. The identity defaults to the one matching the draft's From. ${sendNote}`,
   input: { email_id: id, identity_id: id.optional() },
   async run(input, context) {
     const { jmap, signal } = context;
-    const prepared = await prepare(jmap, signal, [input.email_id]);
+    const prepared = await prepare(jmap, signal, [input.email_id], ["headers"]);
     const draft = requireDraft(prepared, input.email_id);
+    // Stalwart removes only the last Bcc header before it sends, and shows only the last of each.
+    const people = prepared
+      .headers(input.email_id)
+      .map(({ name }) => name.toLowerCase())
+      .filter((name) => ["to", "cc", "bcc"].includes(name));
+    if (new Set(people).size < people.length)
+      throw new SafeError("DRAFT_CONTENT_REFUSED");
     const identity = identityFor(
       prepared,
       input.identity_id,

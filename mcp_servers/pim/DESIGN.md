@@ -31,7 +31,7 @@ that the server refuses gets an error that names the broken rule.
 The server keeps no mail, no queue and no file. Its only state is the cached
 JMAP session and whether Stalwart refused the password. A restart loses nothing.
 Cancelling one call leaves the others running, even when they wait for the same
-session. **Not built yet** for the shared session.
+session. The request for a session therefore has a deadline of its own.
 
 Every tool works on the account's own data.
 
@@ -79,11 +79,15 @@ personal one.
 
 One case escapes both refusals. Another client can activate a script between the
 check and the write, and `ifInState` does not help, because activating a script
-leaves the state as it was.
+leaves the state as it was. For the same reason, changing only the subject of a
+reply that is on turns it on again when another client activated a filter in that
+moment. The result names the filter that stopped, unless the active script
+changed during the write itself.
 
 Checking a Sieve script has the effect `read`. Stalwart checks only source that
 was uploaded, so the tool uploads it as a temporary blob. No script refers to
-the blob, no client lists it, and it expires after an hour.
+the blob, no client lists it, and it expires after
+`jmap.protocol.upload.ttl`, an hour by default.
 
 ## Scope
 
@@ -115,13 +119,15 @@ the blob, no client lists it, and it expires after an hour.
    as labels, middle names and further organizations.
 1. **A check and the write after it see the same data.** Another client can
    change the account between the two. For emails, the vacation reply and saving
-   or deleting a Sieve script, a tool that reads before it writes passes the
+   or deleting a Sieve script, a tool that checks before it writes passes the
    state it read as `ifInState`. When that state is old, Stalwart changes
    nothing, and the tool reads and checks once more. A second refusal is an
-   error that says to call again. Stalwart 0.15 ignores `ifInState` for events,
-   contacts and submissions, so a change made between the check and the write
-   goes unnoticed there. **Not built yet** for emails, except in
-   `pim_update_draft`.
+   error that says to call again. New mail changes the state of emails too, so a
+   busy account can cause that error. Stalwart 0.15 ignores `ifInState` for
+   events, contacts and submissions, so a change made between the check and the
+   write goes unnoticed there. Two clients that send the same draft at the same
+   moment can therefore send it twice. Stalwart compares the state once, when it
+   starts the write, so a change during the write itself can go unnoticed too.
 
 ## Rules by area
 
@@ -175,7 +181,7 @@ deletes the old one, and three rules follow.
 - The new draft keeps what the caller does not change: the sender, the cc and
   bcc, the thread headers, the mailboxes, the tags and every other keyword.
 - A draft that holds something the tool cannot carry over is refused and stays
-  as it is. That is an attachment, an HTML part, or a header that is not known to
+  as it is. That is anything besides a single part of plain text, or a header that is not known to
   be safe to lose. Safe are the headers that the tool or every client writes,
   `User-Agent`, and `X-Bulwark-Signature`. The last one says whether the old text
   ends with the signature, which the new text makes obsolete. Without it, Bulwark
@@ -183,15 +189,17 @@ deletes the old one, and three rules follow.
 - The old draft is deleted only after the new one is stored, in a request of its
   own. New mail between the two requests does not stop the deletion. A change to
   the old draft does, because the new one lacks that change. The error then
-  names both.
+  names both. It also names both when Stalwart refuses the deletion and the tool
+  cannot read the old draft again, because the refusal proves that nothing was
+  deleted.
 
 ### Events
 
 - **Any ID from a search works.** Stalwart gives every search result an ID of
   its own, even for an event that does not recur. The server finds the stored
   event behind an ID. A write to one occurrence of a recurring event is refused,
-  and the error points at `base_event_id`, which names the series in every
-  result.
+  and the error points at `base_event_id`, which names the series in search
+  results.
 - **A read shows the rule and the people.** Recurrence rules come from the
   stored event, because Stalwart leaves them out of an occurrence. Participants
   carry their address, and the organizer is named.

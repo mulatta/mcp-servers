@@ -116,7 +116,7 @@ async function jmap(method: string, args: Result): Promise<Result> {
     method: "POST",
     headers,
     body: JSON.stringify({
-      using: ["core", "blob", "mail", "calendars"].map(
+      using: ["core", "blob", "mail", "calendars", "contacts"].map(
         (name) => `urn:ietf:params:jmap:${name}`,
       ),
       methodCalls: [[method, { accountId, ...args }, "c0"]],
@@ -1151,6 +1151,39 @@ await step("contacts", async () => {
   );
   await call("pim_delete_contact", { contact_id });
   await refused("NOT_FOUND", "pim_get_contact", { contact_id });
+});
+
+await step("states that Stalwart ignores", async () => {
+  const [calendar] = (await call("pim_list_calendars")).items;
+  const [book] = (await call("pim_list_address_books")).items;
+  const old = {
+    CalendarEvent: await jmap("CalendarEvent/get", { ids: [] }),
+    ContactCard: await jmap("ContactCard/get", { ids: [] }),
+  };
+  const { event_id } = await call("pim_create_event", {
+    calendar_id: calendar.calendar_id,
+    title: `${marker} state`,
+    start: "2030-05-01T09:00:00",
+    time_zone: "Asia/Seoul",
+    duration: "PT1H",
+  });
+  const { contact_id } = await call("pim_create_contact", {
+    address_book_id: book.address_book_id,
+    given_name: word,
+  });
+  for (const [type, id] of [
+    ["CalendarEvent", event_id],
+    ["ContactCard", contact_id],
+  ] as const) {
+    const answer = await jmap(`${type}/set`, {
+      ifInState: old[type].state,
+      destroy: [id],
+    });
+    check(
+      old[type].state !== answer.newState && answer.destroyed?.[0] === id,
+      `Stalwart 0.15 ignores ifInState: ${JSON.stringify(answer)}`,
+    );
+  }
 });
 
 await step("clean up", async () => {

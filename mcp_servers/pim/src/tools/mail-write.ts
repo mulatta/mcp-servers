@@ -3,8 +3,8 @@ import { SafeError } from "../errors.ts";
 import type { Jmap } from "../jmap/client.ts";
 import { tool } from "./define.ts";
 import { tagId, tagPrefix } from "./mail.ts";
-import { entry, expect, getList, id, trueKeys } from "./schema.ts";
-import { created, outcome, single } from "./set.ts";
+import { entry, expect, id, stateList, trueKeys } from "./schema.ts";
+import { created, inReadState, outcome, single } from "./set.ts";
 
 const emailIds = z
   .array(id)
@@ -128,8 +128,14 @@ export const addEmailsToMailbox = tool({
   input: { email_ids: emailIds, mailbox_id: id },
   idempotent: true,
   async run(input, context) {
-    const byRole = await roles(context.jmap, context.signal);
-    if ([byRole.get("trash"), byRole.get("junk")].includes(input.mailbox_id))
+    const [result] = await context.jmap.call(
+      ["mail"],
+      [["Mailbox/get", { ids: [input.mailbox_id], properties: ["role"] }]],
+      context.signal,
+    );
+    const box = entry(expect(mailboxRoles, result).list, input.mailbox_id);
+    if (!box) throw new SafeError("NOT_FOUND");
+    if (box.role === "trash" || box.role === "junk")
       throw new SafeError("TRASH_REFUSED");
     return patchEmails(
       "updated",
@@ -275,31 +281,35 @@ export const destroyEmails = tool({
     "Permanently delete up to 100 emails. Only emails that are solely in Trash or Junk are accepted; any other email refuses the whole request with NOT_IN_TRASH before anything is deleted. Cannot be undone.",
   input: { email_ids: emailIds },
   idempotent: true,
-  async run(input, { jmap, signal, attempt }) {
-    const byRole = await roles(jmap, signal);
-    const disposable = new Set(
-      [byRole.get("trash"), byRole.get("junk")].filter(Boolean),
-    );
-    const [current] = await jmap.call(
-      ["mail"],
-      [["Email/get", { ids: input.email_ids, properties: ["mailboxIds"] }]],
-      signal,
-    );
-    const { list } = expect(getList, current);
-    for (const emailId of input.email_ids) {
-      const found = entry(list, emailId);
-      if (!found) continue; // The server reports it as not found.
-      const boxes = trueKeys(expect(placed, found).mailboxIds);
-      if (!boxes.length || boxes.some((box) => !disposable.has(box)))
-        throw new SafeError("NOT_IN_TRASH");
-    }
-    const [result] = await jmap.call(
-      ["mail"],
-      [["Email/set", { destroy: input.email_ids }]],
-      signal,
-      { attempt },
-    );
-    const { done, failed } = outcome(result, "destroyed", input.email_ids);
-    return { destroyed: done, failed };
-  },
+  run: (input, { jmap, signal, attempt }) =>
+    inReadState(attempt, async () => {
+      const byRole = await roles(jmap, signal);
+      const disposable = new Set(
+        [byRole.get("trash"), byRole.get("junk")].filter(Boolean),
+      );
+      const [current] = await jmap.call(
+        ["mail"],
+        [["Email/get", { ids: input.email_ids, properties: ["mailboxIds"] }]],
+        signal,
+      );
+      const { state, list } = expect(stateList, current);
+      // Stalwart reads several spellings of an ID as the same email but answers with one.
+      for (const found of list) {
+        const boxes = trueKeys(expect(placed, found).mailboxIds);
+        if (!boxes.length || boxes.some((box) => !disposable.has(box)))
+          throw new SafeError("NOT_IN_TRASH");
+      }
+      const checked = input.email_ids.filter((emailId) => entry(list, emailId));
+      const missing = input.email_ids.filter((id) => !checked.includes(id));
+      if (!checked.length) throw new SafeError("NOT_FOUND");
+      const [result] = await jmap.call(
+        ["mail"],
+        [["Email/set", { ifInState: state, destroy: checked }]],
+        signal,
+        { attempt },
+      );
+      const { done, failed } = outcome(result, "destroyed", checked);
+      const absent = missing.map((id) => ({ id, code: "NOT_FOUND" as const }));
+      return { destroyed: done, failed: [...failed, ...absent] };
+    }),
 });

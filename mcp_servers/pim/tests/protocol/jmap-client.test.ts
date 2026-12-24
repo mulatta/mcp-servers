@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { SafeError } from "../../src/errors.ts";
-import { using, type Attempt } from "../../src/jmap/client.ts";
+import { Jmap, using, type Attempt } from "../../src/jmap/client.ts";
 import { accountId, session, username } from "../fixtures/stalwart.ts";
 import { signedIn, type SignedIn } from "../fixtures/setup.ts";
 import { captureLogs } from "../fixtures/log.ts";
@@ -36,6 +36,54 @@ test("calls carry the account, capabilities and password; the session is fetched
   expect(request.user).toBe(username);
 });
 
+describe("callers that wait for the same session", () => {
+  let answerSession: () => void;
+  beforeEach(() => {
+    env.stalwart.sessionReady = new Promise((resolve) => {
+      answerSession = resolve;
+    });
+    env.stalwart.jmap = (calls) => calls.map(([name, , id]) => [name, {}, id]);
+  });
+  const read = (signal: AbortSignal) =>
+    env.jmap.call(["mail"], [["Mailbox/get", {}]], signal);
+
+  test("go on when the first one is cancelled", async () => {
+    const first = new AbortController();
+    const cancelled = codeOf(read(first.signal));
+    const other = codeOf(read(signal()));
+    await expect.poll(() => env.stalwart.sessionRequests).toBe(1);
+    first.abort();
+    answerSession();
+    expect(await other).toBe("none");
+    expect(await cancelled).toBe("UPSTREAM_UNAVAILABLE");
+    expect(env.stalwart.sessionRequests).toBe(1);
+  });
+
+  test("a write that was cancelled there is not sent", async () => {
+    const first = new AbortController();
+    const attempt = fresh();
+    const cancelled = codeOf(
+      env.jmap.call(["mail"], [["Email/set", {}]], first.signal, { attempt }),
+    );
+    await expect.poll(() => env.stalwart.sessionRequests).toBe(1);
+    first.abort();
+    answerSession();
+    expect(await cancelled).toBe("UPSTREAM_UNAVAILABLE");
+    expect(attempt.dispatched).toBe(false);
+    expect(env.stalwart.jmapRequests).toHaveLength(0);
+  });
+
+  test("stop waiting at the session's own deadline, and the next one asks again", async () => {
+    env.jmap = new Jmap(env.config, env.credentials, { sessionTimeoutMs: 50 });
+    expect(
+      await Promise.all([codeOf(read(signal())), codeOf(read(signal()))]),
+    ).toEqual(["TIMEOUT", "TIMEOUT"]);
+    answerSession();
+    expect(await codeOf(read(signal()))).toBe("none");
+    expect(env.stalwart.sessionRequests).toBe(2);
+  });
+});
+
 test("results are matched to calls by ID, not position", async () => {
   env.stalwart.jmap = (calls) =>
     calls
@@ -62,16 +110,12 @@ test("an API URL on another origin is refused before the password is sent there"
     ...session(original),
     apiUrl: "https://elsewhere.example.test/jmap/",
   };
-  const jmap = new (await import("../../src/jmap/client.ts")).Jmap(
-    env.config,
-    env.credentials,
-    {
-      fetch: (async (input: RequestInfo | URL, init?: RequestInit) =>
-        String(input).endsWith("/jmap/session")
-          ? Response.json(spoofed)
-          : fetch(input, init)) as typeof fetch,
-    },
-  );
+  const jmap = new Jmap(env.config, env.credentials, {
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith("/jmap/session")
+        ? Response.json(spoofed)
+        : fetch(input, init)) as typeof fetch,
+  });
   expect(
     await codeOf(jmap.call(["mail"], [["Mailbox/get", {}]], signal())),
   ).toBe("UPSTREAM_CHANGED");
