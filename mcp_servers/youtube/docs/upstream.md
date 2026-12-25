@@ -153,6 +153,7 @@ channel.
 - Playlists, courses and a shelf of Shorts (`reelShelfRenderer`) appear between the videos
   and are skipped. The shelf was on 4 of 12 public videos, read without an account.
 - An unknown video gives HTTP 200 and an answer without `secondaryResults`.
+- An advertisement was not seen here either and fails with `UPSTREAM_CHANGED`.
 - No playback request is sent. The first 50 entries of the watch history were the same right
   after six reads.
 

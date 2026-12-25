@@ -35,6 +35,18 @@ test("a suggested video names its channel by the avatar and its full date label"
   });
 });
 
+test.each([
+  ["Streamed 3d ago", "Streamed 3 days ago", "Streamed 3 days ago"],
+  ["12\u00a0min ago", "12 minutes ago", "12 minutes ago"],
+  ["2 days ago", "Fixture 2 days ago", "2 days ago"],
+  ["3mo ago", "Fixture", "3mo ago"],
+])("the date label %j beside %j reads as %j", (content, label, expected) => {
+  const published = { text: { content }, accessibilityLabel: label };
+  expect(
+    upNext(watchPage([upNextItem("v0000000051", { published })])).items,
+  ).toMatchObject([{ published_text: expected }]);
+});
+
 test("a collaboration has several avatars and no channel ID", () => {
   const image = { avatarStackViewModel: { avatars: [{}, {}] } };
   expect(

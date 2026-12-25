@@ -270,6 +270,7 @@ function notification(
   ).iconType;
   return typeof icon === "string" ? (bells[icon] ?? null) : null;
 }
+const fullAge = /\s(?:second|minute|hour|day|week|month|year)s? ago$/;
 // Upload dates are relative labels; lockups mix them with view counts in metadata rows.
 function published(
   video: Record<string, unknown>,
@@ -281,11 +282,14 @@ function published(
     const parts = object(row).metadataParts;
     for (const part of Array.isArray(parts) ? parts : []) {
       const value = text(object(part).text);
-      // Up next shortens the label to "3mo ago" and spells it out beside it.
+      if (!value || !/ ago$/.test(value)) continue;
+      // Up next shortens the label, as in "3mo ago", and spells it out beside it.
       const spelled = object(part).accessibilityLabel;
-      if (value && /^\d+[a-z]+ ago$/.test(value) && typeof spelled === "string")
-        return spelled;
-      if (value && / ago$/.test(value)) return value;
+      return !fullAge.test(value) &&
+        typeof spelled === "string" &&
+        fullAge.test(spelled)
+        ? spelled
+        : value;
     }
   }
   return null;
