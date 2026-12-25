@@ -256,6 +256,27 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   after a training on the same day is therefore not unlearned. The VM test starts
   the training to show this. Later releases were not checked.
 
+## Attachments
+
+Shown by the VM test, except where the source of 0.15.5 is named.
+
+- The `size` of a text attachment in `Email/get` counts the text after Stalwart
+  converted it to UTF-8, not the bytes of the file. `Blob/get` gives the size of
+  the file, and `pim_get_attachment` compares that one with its limit.
+- `Email/get` gives the charset `us-ascii` for a text that names none. The text is
+  often UTF-8, which includes ASCII, so this server reads both as UTF-8.
+- `Blob/get` with `length` returns at most that many bytes, and `size` stays the
+  size of the whole blob. `isTruncated` is true when the blob is shorter than
+  `length`, and it is missing when bytes were left out.
+- `Blob/get` removes the base64 or quoted-printable encoding of a part and leaves
+  its charset as it is.
+- `Blob/get` reads any part of a stored email whose blob ID is well-formed, also
+  one that no email lists. The blob ID contains the positions of the part
+  (`crates/types/src/blob.rs`). `pim_get_attachment` therefore first looks for the
+  ID among the attachments of the email.
+- Not handled. When the base64 of an attachment is damaged, Stalwart returns its
+  characters as they are in the email, and nothing in the answer says so.
+
 ## Sending
 
 Shown by the VM test, except where the source of 0.15.5 is named.

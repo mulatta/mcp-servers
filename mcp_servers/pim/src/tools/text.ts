@@ -130,3 +130,28 @@ export function unwrapped(text: string, contentType: string) {
     .replace(/(?<=^(>*)(?!>| ?-- $).*) \r?\n\1(?!>) ?/gm, between)
     .replace(/^ /gm, "");
 }
+
+function encodingOf(bytes: Uint8Array, charset: string | null) {
+  switch (charset?.toLowerCase()) {
+    // Stalwart reports us-ascii for a text that names no charset.
+    case undefined:
+    case "us-ascii":
+      return "utf-8";
+    case "utf-16":
+      if (bytes[0] === 0xfe && bytes[1] === 0xff) return "utf-16be";
+      if (bytes[0] === 0xff && bytes[1] === 0xfe) return "utf-16le";
+      return undefined;
+    default:
+      return charset!;
+  }
+}
+
+export function decodeText(bytes: Uint8Array, charset: string | null) {
+  const encoding = encodingOf(bytes, charset);
+  if (encoding === undefined) return undefined;
+  try {
+    return new TextDecoder(encoding, { fatal: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+}

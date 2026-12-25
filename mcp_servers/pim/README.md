@@ -111,6 +111,7 @@ in front.
 | `pim_list_mailboxes` | Mailboxes with role, parent and counts | None |
 | `pim_search_emails` | Email summaries, newest received first unless `sort` and `order` say otherwise | None |
 | `pim_get_email` | One email: headers, readable body, attachment metadata, and its HTML on request | `email_id` |
+| `pim_get_attachment` | The contents of one attachment, as text or base64 | `email_id`, `blob_id` |
 | `pim_get_thread` | A conversation's summaries, oldest first | `thread_id` |
 | `pim_list_identities` | Addresses the account may send as | None |
 | `pim_list_calendars` | Calendars and the default one | None |
@@ -159,8 +160,8 @@ is the next position bound to the inputs, not a snapshot.
   plain text. A tab separates the columns of a table, also for a cell over several
   columns. A cell over several rows is only in its first one, so the later rows miss a
   column. A table inside a cell shifts the columns after it, and `include_html` shows the
-  structure. A picture becomes its `alt` text in brackets. Attachment contents are not
-  returned. A paragraph that the sender split over several lines with
+  structure. A picture becomes its `alt` text in brackets. Attachments are listed with
+  their `blob_id`. A paragraph that the sender split over several lines with
   `format=flowed` is one line. `include_html` adds the HTML as it is stored in
   `body.html`, or null when there is none. It is off by default, because HTML is often
   many times longer than its text. `undecoded` says that Stalwart could not read the
@@ -174,6 +175,12 @@ is the next position bound to the inputs, not a snapshot.
   refused with `RESULT_TOO_LARGE`, because Claude Code takes no larger HTTP response.
   A result is in the response twice, as an object and as text, so a body can have about
   8 million characters.
+- `pim_get_attachment` returns a `text/*` attachment in `text`, decoded with its
+  charset. Every other attachment is in `base64`, and so is a text whose bytes do not
+  fit its charset. A text without a charset, or with `us-ascii`, is read as UTF-8. An
+  attachment of more than 6,000,000 bytes, or of more than `max_bytes` when the call
+  gives it, is refused with `ATTACHMENT_TOO_LARGE` and never cut. `size` counts the
+  bytes of the file, while `pim_get_email` counts a text in UTF-8.
 - `pim_search_events` needs both ends of a range at most 365 days apart and
   lists each occurrence of a recurring event with its own `event_id`; the
   series is `base_event_id`. `utc_start` and `utc_end` are computed by Stalwart.
@@ -376,8 +383,9 @@ reply for a refused recipient. Requests running past 30 seconds return `TIMEOUT`
 tool is refused before anything is sent, with a plain text that names the rule
 instead of the JSON.
 
-`WRITE_REJECTED` has the `size` of the request in `details` when Stalwart refused it as
-too large.
+`ATTACHMENT_TOO_LARGE` has the `size` of the attachment and the highest `limit` for
+`max_bytes` in `details`. `WRITE_REJECTED` has the `size` of the request in `details`
+when Stalwart refused it as too large.
 
 The sending tools and `pim_update_draft` add `details` when they know how far
 the call came: `applied` lists the steps that applied, `stopped_at` names the
@@ -396,6 +404,8 @@ draft may still have the keyword. After a failed `delete_old_draft`,
 | ----------------------- | --------------------------------------------------------------------------- |
 | `AUTH_REQUIRED` | Stalwart refused the password, which may be revoked. Issue a new one and restart. |
 | `NOT_FOUND` | The item does not exist, this account cannot see it, or the ID belongs to another kind of item. An email gets a new ID when Stalwart joins two conversations, so search again. |
+| `NOT_AN_ATTACHMENT` | The email has no attachment with this `blob_id`. Take it from `pim_get_email` for the same email. |
+| `ATTACHMENT_TOO_LARGE` | The attachment is larger than `max_bytes`, or than this server returns, and nothing of it is returned. Call again with at least `details.size`, unless that is above `details.limit`. |
 | `INVALID_REQUEST` | Stalwart rejected the input. |
 | `RESULT_TOO_LARGE` | The result of a read would make a response above 16 MiB, and nothing of it is returned. `details` has the `size` and the `limit` in bytes. For `pim_get_email`, leave `include_html` out or give `max_body_bytes`. |
 | `CURSOR_INVALID` | The cursor does not belong to these inputs. Start without a cursor. |

@@ -1,3 +1,4 @@
+import { getAttachment } from "./attachments.ts";
 import { getEvent, listCalendars, searchEvents } from "./calendar.ts";
 import { createEvent, deleteEvent, updateEvent } from "./calendar-write.ts";
 import {
@@ -54,6 +55,7 @@ export const tools: Tool[] = [
   listMailboxes,
   searchEmails,
   getEmail,
+  getAttachment,
   getThread,
   listIdentities,
   listCalendars,

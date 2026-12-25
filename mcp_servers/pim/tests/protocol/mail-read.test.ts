@@ -334,6 +334,7 @@ describe("pim_get_email", () => {
                 name: "a.pdf",
                 type: "application/pdf",
                 size: 900,
+                charset: null,
                 disposition: "attachment",
               },
             ],
@@ -779,6 +780,200 @@ describe("pim_get_email", () => {
     expect(
       (await env.call("pim_get_email", { email_id: "t1" })).error?.code,
     ).toBe("NOT_FOUND");
+  });
+});
+
+describe("pim_get_attachment", () => {
+  const holding =
+    (
+      part: { type: string; charset: string | null; size?: number },
+      bytes: Buffer,
+    ) =>
+    (calls: MethodCall[]) =>
+      calls.map(([name, args, id]): MethodCall => {
+        if (name === "Email/query") return [name, { ids: ["e1"] }, id];
+        if (name === "Email/get")
+          return [
+            name,
+            {
+              notFound: [],
+              list: [
+                {
+                  // Stalwart answers with the ID that it was given.
+                  id: (args.ids as string[])[0],
+                  attachments: [
+                    {
+                      partId: "2",
+                      blobId: "b2",
+                      name: "a file",
+                      size: bytes.length,
+                      disposition: "attachment",
+                      cid: null,
+                      language: null,
+                      location: null,
+                      ...part,
+                    },
+                  ],
+                },
+              ],
+            },
+            id,
+          ];
+        const length = args.length as number;
+        const blob = {
+          id: "b2",
+          "data:asBase64": bytes.subarray(0, length).toString("base64"),
+          size: bytes.length,
+          // Stalwart sets this when the blob is shorter than the length asked for.
+          ...(length > bytes.length ? { isTruncated: true } : {}),
+        };
+        return [name, { list: [blob], notFound: [] }, id];
+      });
+  const read = (args: Record<string, unknown> = {}) =>
+    env.call("pim_get_attachment", { email_id: "e1", blob_id: "b2", ...args });
+
+  test.each([
+    ["euc-kr", [0xb0, 0xa1, 0xb0, 0xdd], "가격"],
+    ["ks_c_5601-1987", [0xb0, 0xa1], "가"],
+    ["ISO-8859-1", [0x63, 0x61, 0x66, 0xe9], "café"],
+    ["windows-1252", [0x80], "€"],
+    ["utf-8", [0x68, 0x69, 0x0d, 0x0a], "hi\r\n"],
+    ["us-ascii", [...Buffer.from("가격")], "가격"],
+    [null, [...Buffer.from("가격")], "가격"],
+    ["utf-16", [0xfe, 0xff, 0xac, 0x00], "가"],
+    ["utf-16", [0xff, 0xfe, 0x00, 0xac], "가"],
+  ])("decodes a text in %s", async (charset, bytes, text) => {
+    env.stalwart.jmap = holding(
+      { type: "text/csv", charset },
+      Buffer.from(bytes),
+    );
+    expect((await read()).structured).toEqual({
+      email_id: "e1",
+      blob_id: "b2",
+      name: "a file",
+      type: "text/csv",
+      charset,
+      size: bytes.length,
+      text,
+    });
+  });
+
+  test.each([
+    ["is no text", "application/pdf", null, [0x25, 0x50]],
+    ["does not fit its charset", "text/plain", "utf-8", [0xff, 0x41]],
+    ["has no charset and is not UTF-8", "text/plain", "us-ascii", [0xb0, 0xa1]],
+    ["names an unknown charset", "text/plain", "x-unknown", [0x41]],
+    ["is UTF-16 of unknown order", "text/plain", "utf-16", [0x00, 0x41]],
+  ])("returns base64 when it %s", async (_why, type, charset, bytes) => {
+    env.stalwart.jmap = holding({ type, charset }, Buffer.from(bytes));
+    expect((await read()).structured).toEqual({
+      email_id: "e1",
+      blob_id: "b2",
+      name: "a file",
+      type,
+      charset,
+      size: bytes.length,
+      base64: Buffer.from(bytes).toString("base64"),
+    });
+  });
+
+  test("returns an attachment of 6,000,000 bytes and refuses a larger one", async () => {
+    const pdf = { type: "application/pdf", charset: null };
+    env.stalwart.jmap = holding(pdf, Buffer.alloc(6_000_000));
+    expect((await read()).structured?.base64).toHaveLength(8_000_000);
+    env.stalwart.jmap = holding(pdf, Buffer.alloc(6_000_001));
+    const { error } = await read();
+    expect(error).toMatchObject({
+      code: "ATTACHMENT_TOO_LARGE",
+      details: { size: 6_000_001, limit: 6_000_000 },
+    });
+  });
+
+  test("refuses an attachment over max_bytes and names its size", async () => {
+    // Stalwart counts a text in UTF-8 in the email and in its own charset in the blob.
+    env.stalwart.jmap = holding(
+      { type: "text/plain", charset: "utf-16", size: 11_000 },
+      Buffer.alloc(20_001),
+    );
+    const { error } = await read({ max_bytes: 20_000 });
+    expect(error?.code).toBe("ATTACHMENT_TOO_LARGE");
+    expect(error?.details).toEqual({ size: 20_001, limit: 6_000_000 });
+  });
+
+  test("refuses a text that is too long for an answer", async () => {
+    env.stalwart.jmap = holding(
+      { type: "text/plain", charset: "utf-8" },
+      Buffer.alloc(6_000_000, "\n"),
+    );
+    expect((await read()).error?.code).toBe("RESULT_TOO_LARGE");
+  });
+
+  test("measures the file and not the size that the email lists", async () => {
+    env.stalwart.jmap = holding(
+      { type: "text/plain", charset: "euc-kr", size: 6 },
+      Buffer.from([0xb0, 0xa1, 0xb0, 0xdd]),
+    );
+    expect((await read({ max_bytes: 4 })).structured).toMatchObject({
+      size: 4,
+      text: "가격",
+    });
+  });
+
+  test("asks Stalwart for no more than the limit", async () => {
+    env.stalwart.jmap = holding(
+      { type: "application/pdf", charset: null },
+      Buffer.from("x"),
+    );
+    await read({ max_bytes: 500 });
+    const [, args] = env.stalwart.jmapRequests
+      .flatMap(({ calls }) => calls)
+      .find(([name]) => name === "Blob/get")!;
+    expect(args).toMatchObject({ ids: ["b2"], length: 500 });
+  });
+
+  test("refuses a max_bytes above the hard limit", async () => {
+    const result = await env.client.callTool({
+      name: "pim_get_attachment",
+      arguments: { email_id: "e1", blob_id: "b2", max_bytes: 6_000_001 },
+    });
+    expect(result.isError).toBe(true);
+    expect(env.stalwart.jmapRequests).toHaveLength(0);
+  });
+
+  test("does not read a blob that is no attachment of the email", async () => {
+    env.stalwart.jmap = holding(
+      { type: "text/plain", charset: null },
+      Buffer.from("x"),
+    );
+    const { error } = await read({ blob_id: "b9" });
+    expect(error?.code).toBe("NOT_AN_ATTACHMENT");
+    expect(
+      env.stalwart.jmapRequests.flatMap(({ calls }) =>
+        calls.map(([name]) => name),
+      ),
+    ).toEqual(["Email/query", "Email/get"]);
+  });
+
+  test("does not take the email that the ID of a thread names", async () => {
+    env.stalwart.jmap = holding(
+      { type: "text/plain", charset: null },
+      Buffer.from("x"),
+    );
+    expect((await read({ email_id: "t1" })).error?.code).toBe("NOT_FOUND");
+  });
+
+  test("an attachment deleted during the call is NOT_FOUND", async () => {
+    const present = holding(
+      { type: "text/plain", charset: null },
+      Buffer.from("x"),
+    );
+    env.stalwart.jmap = (calls) =>
+      present(calls).map(([name, args, id]): MethodCall => [
+        name,
+        name === "Blob/get" ? { list: [], notFound: ["b2"] } : args,
+        id,
+      ]);
+    expect((await read()).error?.code).toBe("NOT_FOUND");
   });
 });
 

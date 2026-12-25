@@ -193,7 +193,7 @@ const roles: Record<string, string> = {};
 
 await step("tools listed", async () => {
   const { tools } = await rpc("tools/list", {});
-  check(tools.length === 49, "every tool allowed");
+  check(tools.length === 50, "every tool allowed");
 });
 
 await step("mailboxes and identities", async () => {
@@ -626,6 +626,157 @@ await step("drafts of other clients", async () => {
     (await jmap("Email/set", fresh)).destroyed?.[0] === email_id,
     "the state after a store fits the delete",
   );
+});
+
+await step("attachments", async () => {
+  const inner = `From: ${friend}\r\nSubject: inner\r\n\r\ninner text`;
+  const files: {
+    type: string;
+    bytes: Buffer;
+    text?: string;
+    quotedPrintable?: string;
+  }[] = [
+    {
+      type: "text/csv; charset=euc-kr",
+      bytes: Buffer.from([0xb0, 0xa1, 0xb0, 0xdd, 0x0d, 0x0a]),
+      text: "가격\r\n",
+    },
+    { type: "text/plain", bytes: Buffer.from("가격"), text: "가격" },
+    {
+      type: "text/plain; charset=utf-16",
+      bytes: Buffer.from([0xfe, 0xff, 0xac, 0x00]),
+      text: "가",
+    },
+    {
+      type: "text/html; charset=iso-8859-1",
+      bytes: Buffer.from("<p>caf\xe9</p>", "latin1"),
+      text: "<p>café</p>",
+    },
+    {
+      type: "text/plain; charset=iso-8859-1",
+      bytes: Buffer.from("caf\xe9 next", "latin1"),
+      text: "café next",
+      quotedPrintable: "caf=E9 =\r\nnext",
+    },
+    { type: "text/plain; charset=utf-8", bytes: Buffer.from([0xff, 0x41]) },
+    { type: "text/plain; charset=x-unknown", bytes: Buffer.from("AB") },
+    { type: "image/png", bytes: Buffer.from([0x89, 0x50, 0x00, 0xff]) },
+    { type: "application/octet-stream", bytes: Buffer.alloc(0) },
+    { type: "message/rfc822", bytes: Buffer.from(inner) },
+    {
+      type: "application/pdf",
+      bytes: Buffer.alloc(30_000, "%PDF-1.4 synthetic "),
+    },
+  ];
+  const message = [
+    `From: Tester <${self}>`,
+    `To: ${friend}`,
+    `Subject: ${marker} attachments`,
+    "MIME-Version: 1.0",
+    "Content-Type: multipart/mixed; boundary=cut",
+    "",
+    "--cut",
+    "Content-Type: text/plain",
+    "",
+    "See the files.",
+    ...files.flatMap(({ type, bytes, quotedPrintable }, index) => [
+      "--cut",
+      `Content-Type: ${type}`,
+      `Content-Disposition: attachment; filename="${marker} ${index}"`,
+      `Content-Transfer-Encoding: ${quotedPrintable ? "quoted-printable" : "base64"}`,
+      "",
+      quotedPrintable ?? bytes.toString("base64").replace(/.{76}/g, "$&\r\n"),
+    ]),
+    "--cut--",
+    "",
+  ].join("\r\n");
+  const { created } = await jmap("Blob/upload", {
+    create: { mail: { data: [{ "data:asText": message }] } },
+  });
+  const imported = await jmap("Email/import", {
+    emails: {
+      mail: {
+        blobId: created.mail.id,
+        mailboxIds: { [roles.inbox!]: true },
+      },
+    },
+  });
+  const email_id = imported.created.mail.id as string;
+  const { attachments } = await call("pim_get_email", { email_id });
+  check(attachments.length === files.length, "every file is listed");
+  const { list } = await jmap("Email/get", {
+    ids: [email_id],
+    properties: ["blobId"],
+  });
+  for (const [index, { type, bytes, text }] of files.entries()) {
+    const file = attachments.find(
+      ({ name }: Result) => name === `${marker} ${index}`,
+    );
+    const input = { email_id, blob_id: file.blob_id };
+    const tooLarge = async (limit: { max_bytes?: number }) => {
+      const { size, limit: most } = await refused(
+        "ATTACHMENT_TOO_LARGE",
+        "pim_get_attachment",
+        { ...input, ...limit },
+      );
+      check(size === bytes.length && most === 6_000_000, `the size of ${type}`);
+    };
+    if (bytes.length > 1) await tooLarge({ max_bytes: bytes.length - 1 });
+    const read = await call("pim_get_attachment", {
+      ...input,
+      ...(bytes.length ? { max_bytes: bytes.length } : {}),
+    });
+    check(
+      read.name === file.name &&
+        read.size === bytes.length &&
+        read.text === text &&
+        read.base64 ===
+          (text === undefined ? bytes.toString("base64") : undefined),
+      `${type} is whole: ${JSON.stringify(read).slice(0, 500)}`,
+    );
+  }
+  await refused("NOT_AN_ATTACHMENT", "pim_get_attachment", {
+    email_id: mailId,
+    blob_id: attachments[0].blob_id,
+  });
+  await refused("NOT_AN_ATTACHMENT", "pim_get_attachment", {
+    email_id,
+    blob_id: list[0].blobId,
+  });
+
+  const holding = async (bytes: Buffer) => {
+    const type = "application/zip";
+    const { created: uploaded } = await jmap("Blob/upload", {
+      create: {
+        file: { data: [{ "data:asBase64": bytes.toString("base64") }], type },
+      },
+    });
+    const stored = await jmap("Email/set", {
+      create: {
+        mail: {
+          mailboxIds: { [roles.inbox!]: true },
+          subject: `${marker} large file`,
+          attachments: [{ blobId: uploaded.file.id, type }],
+        },
+      },
+    });
+    const email_id = stored.created.mail.id as string;
+    const [file] = (await call("pim_get_email", { email_id })).attachments;
+    return { email_id, blob_id: file.blob_id };
+  };
+  const largest = Buffer.alloc(6_000_000, "a large file ");
+  const whole = await call("pim_get_attachment", await holding(largest));
+  check(
+    whole.size === largest.length &&
+      whole.base64 === largest.toString("base64"),
+    `the largest file is whole: ${whole.size}`,
+  );
+  const { size, limit } = await refused(
+    "ATTACHMENT_TOO_LARGE",
+    "pim_get_attachment",
+    await holding(Buffer.alloc(6_000_001, "a large file ")),
+  );
+  check(size === 6_000_001 && limit === 6_000_000, `one byte more: ${size}`);
 });
 
 await step("refused recipients", async () => {
@@ -1180,6 +1331,7 @@ await step("IDs of something else", async () => {
   await tryEach([
     ["pim_get_email", { email_id: thread_id }],
     ["pim_get_thread", { thread_id: email_id }],
+    ["pim_get_attachment", { email_id: thread_id, blob_id: "x" }],
     ["pim_search_emails", { mailbox_id: like(here) }],
     ["pim_search_emails", { not_in_mailbox_id: like(here) }],
     ["pim_set_email_flags", { email_ids: [thread_id], flagged: true }],
