@@ -8,13 +8,15 @@ import {
   entry,
   expect,
   getList,
+  type Header,
+  header,
   id,
   queryPage,
   sortOrder,
   trueKeys,
   utcDate,
 } from "./schema.ts";
-import { htmlToText } from "./text.ts";
+import { htmlToText, unwrapped } from "./text.ts";
 
 /** Bulwark stores its tags as the keyword `$label:<id>`. */
 export const tagPrefix = "$label:";
@@ -251,7 +253,15 @@ const bodyPart = z.object({
   partId: z.string().nullable(),
   type: z.string(),
   charset: z.string().nullish(),
+  headers: z.array(header),
 });
+/** The text of a part, as every tool shows and keeps it. */
+export const textOf = ({ headers }: { headers: Header[] }, value: string) =>
+  unwrapped(
+    value,
+    headers.find(({ name }) => name.toLowerCase() === "content-type")?.value ??
+      "",
+  );
 const attachment = z.object({
   blobId: z.string().nullable(),
   name: z.string().nullable(),
@@ -329,6 +339,19 @@ export const getEmail = tool({
               "attachments",
               "bodyValues",
             ],
+            bodyProperties: [
+              "partId",
+              "blobId",
+              "size",
+              "name",
+              "type",
+              "charset",
+              "disposition",
+              "cid",
+              "language",
+              "location",
+              "headers",
+            ],
             fetchTextBodyValues: true,
             ...(input.include_html ? { fetchHTMLBodyValues: true } : {}),
             maxBodyValueBytes: input.max_body_bytes,
@@ -353,7 +376,8 @@ export const getEmail = tool({
     const text = parts
       .map((part) => {
         const body = email.bodyValues[part.partId!]!.value;
-        return part.type === "text/html" ? htmlToText(body) : body;
+        if (part.type === "text/html") return htmlToText(body);
+        return textOf(part, body);
       })
       .join("\n\n");
     return {

@@ -120,3 +120,13 @@ export function htmlToText(html: string) {
     .replace(/^\n+/, "")
     .trimEnd();
 }
+
+/** A text without the line breaks that its sender added to a paragraph. */
+export function unwrapped(text: string, contentType: string) {
+  if (!/;\s*format\s*=\s*"?flowed\b/i.test(contentType)) return text;
+  // RFC 3676: a space ends a line that goes on in the next one, and with delsp=yes it is not part of the text.
+  const between = /;\s*delsp\s*=\s*"?yes\b/i.test(contentType) ? "" : " ";
+  return text
+    .replace(/(?<=^(>*)(?!>| ?-- $).*) \r?\n\1(?!>) ?/gm, between)
+    .replace(/^ /gm, "");
+}

@@ -158,13 +158,13 @@ is the next position bound to the inputs, not a snapshot.
   columns. A cell over several rows is only in its first one, so the later rows miss a
   column. A table inside a cell shifts the columns after it, and `include_html` shows the
   structure. A picture becomes its `alt` text in brackets. Attachment contents are not
-  returned. `include_html` adds the HTML as it is stored in `body.html`, or null when
-  there is none. It is off by default, because HTML is often many times longer than its
-  text.
-  `undecoded` says that Stalwart could not read the charset or the encoding of a part.
-  The signs U+FFFD in it stand for letters that are missing and are no content.
-  HTML that names a charset other than UTF-8 while its header names none counts too,
-  because Stalwart can show wrong letters for it.
+  returned. A paragraph that the sender split over several lines with
+  `format=flowed` is one line. `include_html` adds the HTML as it is stored in
+  `body.html`, or null when there is none. It is off by default, because HTML is often
+  many times longer than its text. `undecoded` says that Stalwart could not read the
+  charset or the encoding of a part. The signs U+FFFD in it stand for letters that are
+  missing and are no content. HTML that names a charset other than UTF-8 while its header
+  names none counts too, because Stalwart can show wrong letters for it.
 - Nothing that a tool reads is cut. Claude Code, Hermes and Pi move a long result into
   a file, and the model reads on from there. For a client that does not,
   `max_body_bytes` cuts each part of the body, so an email with several can return

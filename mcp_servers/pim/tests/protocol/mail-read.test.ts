@@ -313,7 +313,7 @@ describe("pim_get_email", () => {
             messageId: ["m1@example.test"],
             inReplyTo: null,
             references: null,
-            textBody: [{ partId: "1", type: "text/plain" }],
+            textBody: [{ partId: "1", type: "text/plain", headers: [] }],
             bodyValues: {
               "1": {
                 value: "Hello\nWorld",
@@ -370,7 +370,7 @@ describe("pim_get_email", () => {
       messageId: null,
       inReplyTo: null,
       references: null,
-      textBody: [{ partId: "1", type: "text/plain" }],
+      textBody: [{ partId: "1", type: "text/plain", headers: [] }],
       bodyValues: Object.fromEntries(
         Object.entries(values).map(([partId, value]) => [
           partId,
@@ -390,8 +390,8 @@ describe("pim_get_email", () => {
 
   test("include_html adds the HTML as it is stored", async () => {
     const html = '<p style="color: red">Hi &amp; bye</p>\n';
-    const page = { partId: "2", type: "text/html" };
-    const text = { partId: "1", type: "text/plain" };
+    const page = { partId: "2", type: "text/html", headers: [] };
+    const text = { partId: "1", type: "text/plain", headers: [] };
     const values = { "1": "Hi & bye", "2": html, "3": "<p>more</p>" };
     const one = await read(written(values, { htmlBody: [page] }), {
       include_html: true,
@@ -421,7 +421,7 @@ describe("pim_get_email", () => {
     const found = written(
       {},
       {
-        htmlBody: [{ partId: "2", type: "text/html" }],
+        htmlBody: [{ partId: "2", type: "text/html", headers: [] }],
         bodyValues: {
           "1": { value: "Hi", isTruncated: false },
           "2": { value: "<p>H...", isTruncated: true },
@@ -448,7 +448,7 @@ describe("pim_get_email", () => {
       const found = written(
         {},
         {
-          htmlBody: [{ partId: "2", type: "text/html" }],
+          htmlBody: [{ partId: "2", type: "text/html", headers: [] }],
           bodyValues: { "1": text, "2": html },
         },
       );
@@ -510,7 +510,7 @@ describe("pim_get_email", () => {
             messageId: null,
             inReplyTo: null,
             references: null,
-            textBody: [{ partId: "1", type: "text/html" }],
+            textBody: [{ partId: "1", type: "text/html", headers: [] }],
             bodyValues: {
               "1": {
                 value:
@@ -664,6 +664,50 @@ describe("pim_get_email", () => {
     },
   );
 
+  test("the lines that format=flowed splits come back whole", async () => {
+    const lines = [
+      "https://example.test/book/ABC ",
+      "123 ",
+      " and",
+      "> quoted li ",
+      "> nk",
+      ">> deeper ",
+      "> back",
+      "-- ",
+      "Boss",
+    ];
+    const flowed = "text/plain; charset=utf-8; format=flowed";
+    expect(await textOf(lines.join("\n"), `${flowed};\r\n DelSp="yes"`)).toBe(
+      [
+        "https://example.test/book/ABC123and",
+        "> quoted link",
+        ">> deeper ",
+        "> back",
+        "-- ",
+        "Boss",
+      ].join("\n"),
+    );
+    expect(await textOf(lines.join("\n"), flowed)).toBe(
+      [
+        "https://example.test/book/ABC 123 and",
+        "> quoted li nk",
+        ">> deeper ",
+        "> back",
+        "-- ",
+        "Boss",
+      ].join("\n"),
+    );
+    expect(await textOf(" > no quote\n", flowed)).toBe("> no quote\n");
+    expect(await textOf(lines.join("\n"), "text/plain")).toBe(lines.join("\n"));
+    expect(env.stalwart.jmapRequests[0]!.calls).toContainEqual([
+      "Email/get",
+      expect.objectContaining({
+        bodyProperties: expect.arrayContaining(["partId", "headers", "size"]),
+      }),
+      expect.any(String),
+    ]);
+  });
+
   test.each([
     "<",
     "<head",
@@ -691,7 +735,7 @@ describe("pim_get_email", () => {
             messageId: null,
             inReplyTo: null,
             references: null,
-            textBody: [{ partId: "1", type: "text/html" }],
+            textBody: [{ partId: "1", type: "text/html", headers: [] }],
             bodyValues: {
               "1": {
                 value: `${piece.repeat(60_000)}end`,
