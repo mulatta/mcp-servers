@@ -84,6 +84,7 @@ export class Jmap {
   private fetch: typeof fetch;
   private logger: Logger | undefined;
   private sessionTimeoutMs: number;
+  private lastChange: Promise<unknown> = Promise.resolve();
 
   private config: { origin: string };
   private credentials: Password;
@@ -107,6 +108,13 @@ export class Jmap {
   /** The signed-in account's login name, for checks that pin an account. */
   async username(signal: AbortSignal) {
     return (await this.currentSession(signal)).username;
+  }
+
+  /** Makes a change after all those that were asked for before it have ended. */
+  inTurn<T>(change: () => Promise<T>): Promise<T> {
+    const turn = this.lastChange.then(change);
+    this.lastChange = turn.catch(() => {});
+    return turn;
   }
 
   /**

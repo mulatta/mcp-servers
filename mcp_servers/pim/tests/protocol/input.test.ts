@@ -66,8 +66,38 @@ test.each<[string, Record<string, unknown>, string]>([
     { event_id: "ev1", all_day: true, time_zone: "Asia/Seoul" },
     "Leave time_zone out",
   ],
-  ["pim_create_contact", { address_book_id: "b1" }, "Give name, given_name or"],
+  ["pim_create_contact", { address_book_id: "b1" }, "Give name, given_name, "],
   ["pim_update_contact", { contact_id: "k1" }, "Give at least one field"],
+  [
+    "pim_update_contact",
+    { contact_id: "k1", emails: [{ types: ["work"] }] },
+    "Give value to add",
+  ],
+  [
+    "pim_update_contact",
+    { contact_id: "k1", titles: [{ replaces: "x" }] },
+    "Give what changes",
+  ],
+  [
+    "pim_update_contact",
+    { contact_id: "k1", emails: [{ replaces: "x", value: null, label: "x" }] },
+    "Leave types and label out",
+  ],
+  [
+    "pim_update_contact",
+    { contact_id: "k1", addresses: [{ value: {} }] },
+    "at least one part of the address",
+  ],
+  [
+    "pim_update_contact",
+    { contact_id: "k1", birthday: "2026-02-30" },
+    "birthday",
+  ],
+  [
+    "pim_move_contact",
+    { contact_id: "k1", from_address_book_id: "b1", to_address_book_id: "b1" },
+    "must differ",
+  ],
   ["pim_search_emails", { has_attachment: true }, "has_attachment"],
 ])("%s with %j says what is wrong", async (name, args, rule) => {
   const result = await env.client.callTool({ name, arguments: args });

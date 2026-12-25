@@ -17,6 +17,8 @@ export interface Tool<Shape extends z.ZodRawShape = z.ZodRawShape> {
   input: Shape;
   check?: (input: z.infer<z.ZodObject<Shape>>) => string | undefined;
   idempotent?: boolean;
+  /** For a change that writes back what it read: two at once would undo each other. */
+  inTurn?: boolean;
   run: (
     input: z.infer<z.ZodObject<Shape>>,
     context: ToolContext,

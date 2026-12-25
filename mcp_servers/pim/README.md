@@ -118,7 +118,7 @@ in front.
 | `pim_get_event` | One event with description, recurrence rule, organizer and participants | `event_id` |
 | `pim_list_address_books` | Address books and the default one | None |
 | `pim_search_contacts` | Contact summaries, newest created first unless `sort` and `order` say otherwise | None |
-| `pim_get_contact` | One contact with notes and the whole JSContact card | `contact_id` |
+| `pim_get_contact` | One contact with titles, notes, addresses, birthday, the members of a group, and the whole JSContact card | `contact_id` |
 | `pim_get_vacation` | Vacation reply state, dates, subject, text and HTML body | None |
 | `pim_list_sieve_scripts` | Sieve scripts, which one is active and which one belongs to the vacation reply | None |
 | `pim_get_sieve_script` | One script with its source | `script_id` |
@@ -177,9 +177,22 @@ is the next position bound to the inputs, not a snapshot.
 - Tasks are stored beside events, and the event tools leave them out. A page of
   `pim_search_events` can therefore hold fewer events than `limit`, or none, and
   `total` can count tasks. Follow `next_cursor` to the end.
-- Contact search matches whole words; name search covers given names and
-  surnames, not display names. `sort` takes `created` or `updated`, and `order`
-  takes `desc`, the default, or `asc`.
+- Contact search matches whole words; name search covers given names, middle
+  names and surnames, not display names. `kind` `group` lists the group cards.
+  `sort` takes `created` or `updated`, and `order` takes `desc`, the default, or
+  `asc`.
+- The members of a group carry `uid`, `contact_ids` and `names`. `contact_ids`
+  holds every contact with that UID, because copies in different address books
+  can differ. It misses a contact that Stalwart has not indexed yet, and it is
+  empty when no contact has that UID. `names` holds the different names on those
+  contacts. Groups that Apple clients store in their own form show no `kind` and
+  no members.
+- `birthday` is a date. When a card holds a moment of birth, `birthday` is null
+  and `born_at` is that moment in UTC. The local day can be the one before or
+  after. Any change of such a contact, also a move, makes Stalwart store the
+  moment in UTC, so a phone that wrote an offset can then show the other day.
+- A birthday in another calendar, such as the lunar one, is in
+  `birthday_other_calendar` with `calendar` and `date`, and `birthday` is null.
 
 ## Allowed tools
 
@@ -229,8 +242,12 @@ tools under [Read tools](#read-tools) have the effect `read`. The others are:
 | `pim_update_event` | `change` | |
 | `pim_delete_event` | `destroy` | |
 | `pim_create_contact` | `change` | |
-| `pim_update_contact` | `change` | |
+| `pim_update_contact` | `change` | Changes single entries of a field and keeps the others |
+| `pim_move_contact` | `change` | From one address book to another |
 | `pim_delete_contact` | `destroy` | |
+| `pim_create_contact_group` | `change` | |
+| `pim_add_contacts_to_group` | `change` | |
+| `pim_remove_contacts_from_group` | `change` | The contacts themselves stay |
 
 An active Sieve script can include other scripts by name. Saving or deleting one
 of those changes at once how mail is filtered. While the active script contains
@@ -315,7 +332,16 @@ pass only descriptions and error messages to the model.
   `pim_update_draft`, `pim_set_vacation`, `pim_save_sieve_script` and
   `pim_delete_sieve_script` change nothing and check once more. A second change
   returns `STATE_CHANGED`. New mail counts as a change of the mail. Stalwart 0.15
-  offers no such check for events and contacts.
+  offers no such check for events and contacts. The server therefore makes its own
+  changes of contacts one after the other, and all of them stay. A phone that changes
+  the same contact between the check and the write can still lose its change.
+- **A contact keeps what the call does not name.** `pim_update_contact` takes
+  changes, not new lists. `{ "value": "new@example.org" }` adds an email,
+  `{ "replaces": "old@example.org", "value": "new@example.org" }` changes one and
+  keeps its types and label, and `{ "replaces": "old@example.org", "value": null }`
+  removes it. Phones, organizations, titles, notes and addresses work the same
+  way. The tool is not idempotent: repeating a call that swaps two values swaps
+  them back.
 - **Read-back.** Sieve activation and the vacation reply are confirmed by
   reading them in the same request. Text searches read Stalwart's search index,
   which a new email, event or contact reaches a moment after it is written.
@@ -351,6 +377,14 @@ steps are `store_draft`, `submit`, `file_in_sent`, `check_recipients`,
 | `ALL_DAY_REFUSED` | The event is all-day, or would become so, but its start is not midnight, its duration is missing or not whole days, or the call gives a `time_zone`. Nothing was changed. |
 | `LOCATION_REFUSED` | The event has several locations, or one with more than a name, which a new one would drop. Nothing was changed. |
 | `EXCEPTIONS_REFUSED` | Single dates of the series were cancelled, changed or added, and would not move with it. Leave `start`, `time_zone` and `all_day` out. Nothing was changed. |
+| `CONTACT_ENTRY_REFUSED` | `replaces` equals no value of the field, or several, or the new value is already there. Read the contact again. Nothing was changed. |
+| `CONTACT_NAME_REFUSED` | The display name is not just the parts of the name, or nothing would be left of it. Pass `name` too. Nothing was changed. |
+| `CONTACT_VALUE_REPEATED` | The card also holds the value as a translation or as a second display name, or a postal label on a line of its own (`LABEL`) can belong to the address. The old value would stay there. Change it in another client. Nothing was changed. |
+| `BIRTHDAY_REFUSED` | The card has several birthdays, one in words, one stored as a moment, one in another calendar, or one with a birthplace that would be lost. Nothing was changed. |
+| `NOT_IN_ADDRESS_BOOK` | The contact is not in the address book it is to leave. Nothing was changed. |
+| `CONTACT_UID_TAKEN` | The target address book holds a copy of the contact with the same UID. Nothing was changed. |
+| `CONTACT_UID_MISSING` | A contact without a UID cannot be a member of a group. Nothing was changed. |
+| `NOT_A_GROUP` | The contact is not a group card. Nothing was changed. |
 | `NOT_A_DRAFT` | The email is not a draft in Drafts. Nothing was changed. |
 | `IDENTITY_REQUIRED` | No identity has the From address of the draft. Pass `identity_id`, whose address the mail servers then see and to which bounces go. Nothing was changed. |
 | `DRAFT_CONTENT_REFUSED` | The draft has an attachment, an HTML part, a named group of recipients, several To, Cc or Bcc headers, or a header that the tool would lose. Nothing was changed. |

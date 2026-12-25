@@ -74,7 +74,7 @@ them.
 | Recurrence expansion does not enforce the advertised `maxExpandedQueryDuration`. The limit is the number of occurrences in one query, `calendar.max-recurrence-expansions`, 3000 by default; above it the query fails with `invalidArguments` (source only) | `pim_search_events` checks the 365 days itself. A range with more than 3000 occurrences fails with `INVALID_REQUEST` | 1.0.0, which enforces the duration too |
 | `SieveScript/set` resolves blob creation IDs (`#script`) but `SieveScript/validate` does not (`blobNotFound`) | Validation uploads first, then validates the returned blob ID | Not in 1.3.2 |
 | The set answer does not report activation of a script that the same request neither created nor updated | Activation reads the scripts back in the same request | 1.2.0 |
-| Contact name and text search use name components only, not `name.full`, and match whole words | Contacts are written with given-name and surname components | 1.0.0 also searches the display name. Whole words: not checked |
+| Contact name and text search use name components only, not `name.full`, and match whole words | Contacts are written with components for the given name, middle name and surname | 1.0.0 also searches the display name. Whole words: not checked |
 | Identities are created on first `Identity/get` only for addresses that pass `sanitize_email`, which checks the public suffix list | Test accounts use a reserved domain with a real suffix (`example.org`) | 0.16.6 also accepts reserved domains such as `.test`. Other unknown suffixes are still refused in 1.3.2 |
 | A delivered message whose Message-ID the account already holds is skipped as a duplicate, unless the copy is in the first mailbox of this delivery or in Junk (the exception: source only) | Mail sent to the account itself never reaches its Inbox; tests send to a second account | 0.16.0, which skips only when the copy is in one of these two |
 | On PostgreSQL, `ContactCard/query` with a sort and without a filter returns no contact | `pim_search_contacts` then sends a filter that every contact matches, `NOT` with `createdBefore` 1970 | Not checked |
@@ -330,6 +330,92 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   at the new time (`crates/services/src/task_manager/alarm.rs`).
 - Tasks are calendar entries with `@type` `Task`. `CalendarEvent/query` returns
   them among the events and cannot filter by type.
+
+## Contacts
+
+Shown by the VM test, except where the source is named. The conversion is in
+calcard 0.3.2, `src/jscontact/import` and `src/jscontact/export`.
+
+- Stalwart stores a vCard. `ContactCard/set` converts the whole card to
+  JSContact, applies the patch and writes a new vCard, also when only
+  `addressBookIds` changes. `ContactCard/get` shows the property `vCard`, which
+  holds what JSContact has no place for, only when the request names it.
+- An entry without `PROP-ID` gets its key from its position. Stalwart sorts the
+  lines of a card first, and with more than 20 of them the keys do not follow the
+  order of the card. The first change over JMAP writes the keys into the card.
+- Apple clients store a custom label as a line `item1.X-ABLabel` beside
+  `item1.EMAIL`. When Stalwart writes a card anew, it hands the labels of a field
+  out in the order of the keys as text, where `k10` comes before `k2`, so labels
+  move to other entries. The label of a removed entry moves to the next one too (calcard run alone, not in the VM test).
+  The label of an address becomes a `JSPROP` line, which phones do not read. This
+  server therefore sends each label back as a raw line in `vCard/properties` and
+  takes it out of the entry. A label of a new entry becomes the vCard parameter
+  `LABEL`. Whether phones show that one was not checked.
+- Null for one entry, such as `emails/k1`, leaves an empty `EMAIL` line in the
+  vCard. This server sends the whole field without the entry.
+- A patch cannot add an entry to a field that the card does not have. This server
+  then sends the whole field.
+- `@type` in an entry becomes a `JSPROP` line of its own (calcard run alone), so this
+  server leaves it out.
+- A date without a year loses its day when Stalwart writes a vCard 3.0, which is
+  what phones store (calcard run alone, not in the VM test). An iPhone writes a
+  birthday without a year as the year 1604.
+- A `LABEL` line of vCard 3.0 has no place in JSContact. It stays in
+  `vCard/properties` when the address changes, with its `TYPE` as the card had it.
+  This server compares that with the `contexts` of the address. An `X-ABADR` line
+  in the same group as an address, such as `item1`, stays too when the address changes. Some cards
+  repeat the address there, and the old one is then still in the card (calcard
+  run alone); this server does not check for it. A line in another language, such as
+  `ADR;ALTID=1;LANGUAGE=ko`, becomes a patch in `localizations`, and Stalwart
+  writes the line again from that patch after the entry itself is gone. This
+  server refuses to change such an entry.
+- Stalwart keeps the `VALUE` parameter of a line in
+  `vCard/convertedProperties` and writes it beside the new value. A plain number
+  in a line that was `TEL;VALUE=uri` would then be an invalid URI, so this server
+  removes the parameter unless the new value is a URI.
+- A `BDAY` with a time becomes a UTC moment. Its offset is lost in JSContact, and
+  a time without an offset counts as UTC. Any change of the card over JMAP, also
+  of another field, writes the UTC moment into the vCard.
+  `BDAY:1990-05-06T00:30:00+09:00` becomes `BDAY:1990-05-05T15:30:00Z`, the day
+  before. `ContactCard/get` does not show the offset, so this server cannot tell
+  when a change loses one. It allows the change, and the descriptions of
+  `pim_update_contact` and `pim_move_contact` say so.
+- A `BDAY` with `CALSCALE=CHINESE` gets the property `calendarScale` beside
+  `date`, and so does an `ANNIVERSARY` (calcard run alone). When Stalwart writes
+  the vCard, it reads that property only inside `date`, so any change of the
+  card makes the lunar date a Gregorian one for a phone. This server therefore
+  sends the four calendars that Stalwart knows, `chinese`, `islamic-civil`,
+  `hebrew` and `ethiopic`, inside `date`. Not handled (calcard run alone):
+  another calendar name is lost for the phone with any change, while
+  `pim_get_contact` still shows it.
+- Stalwart decides by a hash whether a changed card goes to the search index
+  again. The hash covers the values without the names of their fields
+  (`crates/groupware/src/contact/index.rs`). A value that moves from one field to
+  another in one change leaves the hash as it was, so `email` does not find an
+  address that moved from a note to the emails. Two changes, first the removal and
+  then the addition, avoid this, and the description of `pim_update_contact` says
+  so.
+- Stalwart indexes the kind of a card in upper case and compares the `kind`
+  filter with it as it is, so only `GROUP` finds groups.
+- `ContactCard/set` checks that a UID is unique in an address book when it
+  creates a card, but not when it moves one (source only,
+  `crates/jmap/src/contact/set.rs`).
+- `ContactCard/query` answers `inAddressBook` from the store and `uid` from the
+  search index, which gets a new card a moment later. The check before a move
+  therefore reads the UIDs of the whole address book. Without a sort, PostgreSQL
+  promises no order, so this server reads pages sorted by `created` and starts
+  again when `queryState` changes between them.
+- `ContactCard/query` lowers `limit` to `jmap.protocol.query.max-results`, 5000 by
+  default (source only, `crates/jmap/src/api/query.rs`). This server follows
+  `total`.
+- Not handled (calcard run alone):
+  - An entry whose `PROP-ID` is a number with a leading zero cannot be named in a
+    patch. The change fails with `INVALID_REQUEST`.
+  - On a card with two `FN` lines, every write makes the other one the display
+    name.
+  - A birthday with a basic date and an offset in a vCard 3.0, such as
+    `19900506T003000+0900`, is stored as the year 65535. A birthday with hyphens
+    in a vCard 4.0 loses its day.
 
 ## Sieve scripts
 

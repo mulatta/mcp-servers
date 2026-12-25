@@ -71,7 +71,11 @@ export function createServer(jmap: Jmap, options: ServerOptions) {
           const result = await withDeadline(
             extra.signal,
             options.timeoutMs ?? 30_000,
-            (signal) => definition.run(input, { jmap, signal, attempt }),
+            (signal) => {
+              const run = () =>
+                definition.run(input, { jmap, signal, attempt });
+              return definition.inTurn ? jmap.inTurn(run) : run();
+            },
           ).catch((error: unknown) => {
             // A write that left the process and then timed out or was
             // cancelled may still have been applied.

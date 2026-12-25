@@ -398,6 +398,18 @@ describe("contacts", () => {
     });
   });
 
+  test("groups are asked for in the case that Stalwart stores", async () => {
+    env.stalwart.jmap = answer({
+      "ContactCard/query": { ids: [], position: 0, total: 0 },
+      "ContactCard/get": { list: [], notFound: [] },
+    });
+    await env.call("pim_search_contacts", { kind: "group" });
+    expect(sent().calls[0]![1].filter).toEqual({
+      operator: "AND",
+      conditions: [{ kind: "GROUP" }],
+    });
+  });
+
   test("names fall back to their components", async () => {
     env.stalwart.jmap = answer({
       "ContactCard/get": {
