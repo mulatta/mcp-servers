@@ -380,6 +380,13 @@ deletes the old one, and three rules follow.
   participants of a single occurrence. JMAP does not show those of an all-day
   series, so before any write to it the server reads its calendar file, and
   refuses when it cannot.
+- **A new event reaches every client.** Stalwart 0.15 stores an event that is
+  made over JMAP without `VERSION` and `PRODID`, and a CalDAV `calendar-query` then
+  returns it empty. JMAP cannot set the two. After it creates an event, the server
+  therefore writes them into the calendar file over CalDAV, provided that nobody
+  changed the file in between. When that fails, the event exists and the result
+  says `incomplete_file`. This step can go when the server runs Stalwart 0.16.14
+  or later.
 - **A change fits the stored event.** Making an event all-day is refused when it
   would not start at midnight and last whole days. Setting the location is
   refused when the event has several, or one with more than a name. Moving a

@@ -3,6 +3,7 @@ import { SafeError } from "../errors.ts";
 import type { Jmap } from "../jmap/client.ts";
 import { loadEvent } from "./calendar.ts";
 import { findFiles } from "./calendar-entry.ts";
+import { createEntry, incompleteFile } from "./calendar-entry.ts";
 import { tool } from "./define.ts";
 import {
   type EventFields,
@@ -31,7 +32,7 @@ import {
   sendsEmail,
 } from "./reminders.ts";
 import { changesSomething, id } from "./schema.ts";
-import { afterWrite, created, single } from "./set.ts";
+import { afterWrite, single } from "./set.ts";
 
 const duration = z
   .string()
@@ -69,7 +70,7 @@ export const createEvent = tool({
   name: "pim_create_event",
   effect: "change",
   description: (settings) =>
-    `Create a calendar event without participants. start is local time (YYYY-MM-DDTHH:MM:SS) in time_zone; duration is ISO 8601 (PT1H, P1D). ${zoneNote(settings, " unless all_day")} all_day events start at T00:00:00, last whole days and take no time_zone. ${repeating} ${reminding} Not idempotent: on WRITE_OUTCOME_UNKNOWN, search the time range before retrying. Nobody is invited or told.`,
+    `Create a calendar event without participants. start is local time (YYYY-MM-DDTHH:MM:SS) in time_zone; duration is ISO 8601 (PT1H, P1D). ${zoneNote(settings, " unless all_day")} all_day events start at T00:00:00, last whole days and take no time_zone. ${repeating} ${reminding} Not idempotent: on WRITE_OUTCOME_UNKNOWN, search the time range before retrying. ${incompleteFile} Nobody is invited or told.`,
   input: {
     calendar_id: id,
     title: z.string().min(1).max(1000),
@@ -91,51 +92,31 @@ export const createEvent = tool({
   },
   async run(input, context) {
     requireShortId(input.calendar_id);
-    const { jmap, settings, signal, attempt } = context;
+    const { settings } = context;
     const zone = input.all_day ? null : (input.time_zone ?? settings.timeZone);
-    const uid = crypto.randomUUID();
     const starts =
       input.recurrence && plannedStarts(input.recurrence, { ...input, zone });
-    const event: EventFields = {
-      "@type": "Event",
-      uid,
-      calendarIds: { [input.calendar_id]: true },
-      title: input.title,
-      start: input.start,
-      timeZone: zone,
-      duration: input.duration,
-      showWithoutTime: input.all_day,
-      ...(input.all_day ? writeAsDates({}, "vevent", ["start"]) : {}),
-      ...(input.description !== undefined
-        ? { description: input.description }
-        : {}),
-      ...(input.location ? { locations: locations(input.location) } : {}),
-      ...(input.recurrence && starts
-        ? { recurrenceRule: toRule(input.recurrence, starts) }
-        : {}),
-      ...createReminders(input.reminders ?? []),
-    };
-    const [result] = await jmap.call(
-      ["calendars"],
-      [
-        [
-          "CalendarEvent/set",
-          { create: { new: event }, sendSchedulingMessages: false },
-        ],
-      ],
-      signal,
-      { attempt },
-    );
-    const event_id = created(result, "new");
-    return afterWrite(
+    return createEntry(
       context,
-      { event_id, uid, ...(starts && seriesFacts(starts)) },
-      starts
-        ? {
-            unconfirmed_dates: (bounded) =>
-              findsLastDate(jmap, bounded, event_id, starts),
-          }
-        : {},
+      {
+        "@type": "Event",
+        calendarIds: { [input.calendar_id]: true },
+        title: input.title,
+        start: input.start,
+        timeZone: zone,
+        duration: input.duration,
+        showWithoutTime: input.all_day,
+        ...(input.all_day ? writeAsDates({}, "vevent", ["start"]) : {}),
+        ...(input.description !== undefined
+          ? { description: input.description }
+          : {}),
+        ...(input.location ? { locations: locations(input.location) } : {}),
+        ...(input.recurrence && starts
+          ? { recurrenceRule: toRule(input.recurrence, starts) }
+          : {}),
+        ...createReminders(input.reminders ?? []),
+      },
+      starts,
     );
   },
 });

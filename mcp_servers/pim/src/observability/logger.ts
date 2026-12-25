@@ -12,7 +12,7 @@ const duration = z.number().finite().nonnegative();
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const code = z.custom<ErrorCode>(isErrorCode);
 const toolName = z.string().regex(/^pim_[a-z_]{1,48}$/);
-// JMAP method names such as Email/set; anything else is never logged.
+// JMAP method names such as Email/set, or CalDAV/put; anything else is never logged.
 const methodName = z
   .string()
   .regex(/^[A-Z][A-Za-z]{0,31}\/[a-z][A-Za-z]{0,31}$/);

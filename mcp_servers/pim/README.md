@@ -413,6 +413,13 @@ pass only descriptions and error messages to the model.
   hear of leaves them with an old copy. No tool accepts participants, and a
   write to an event that has them is refused with `PARTICIPANTS_REFUSED` before
   anything is sent.
+- **A new event needs a second step.** Stalwart 0.15 stores an event from JMAP in
+  a file that some CalDAV queries return empty. `pim_create_event` completes the
+  file over CalDAV with the same password, so the reverse proxy has to pass
+  `/dav/` too. When this step fails, the event is stored and the result has
+  `incomplete_file: true`. Do not create it again. Events that another JMAP
+  client made, such as a webmail client, stay empty in those queries. See
+  [docs/upstream.md](docs/upstream.md#calendars-and-scheduling).
 - **Whole events only.** A single occurrence of a recurring event is not changed
   (`OCCURRENCE_REFUSED`). Its `base_event_id` changes or deletes the series. A
   series in which single dates were cancelled, changed or added keeps its start,
@@ -597,7 +604,7 @@ addresses, IDs, subjects and bodies have no field and are never logged.
 | `http.rejected` | warn | HTTP status |
 | `auth.rejected` | error | none; Stalwart refused the password |
 | `request.end` | info, warn | tool, outcome, safe code, returned count, duration |
-| `upstream.write` | debug | JMAP methods of a sent write, whether it was answered, HTTP status |
+| `upstream.write` | debug | JMAP methods of a sent write or `CalDAV/put`, whether it was answered, HTTP status |
 | `logs.dropped` | warn | records lost to backpressure |
 
 ## Verification status

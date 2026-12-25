@@ -1,5 +1,12 @@
 import { SafeError } from "../errors.ts";
 import type { Jmap } from "../jmap/client.ts";
+import type { ToolContext } from "./define.ts";
+import type { EventFields } from "./event-properties.ts";
+import { findsLastDate, seriesFacts } from "./recurrence.ts";
+import { afterWrite, created } from "./set.ts";
+
+export const incompleteFile =
+  "incomplete_file: true in the result means that it is stored, but some calendar apps get it empty; do not create it again.";
 
 const xml = { "content-type": "application/xml", depth: "1" };
 const calendarsQuery =
@@ -49,4 +56,58 @@ export async function* findFiles(
       if (uidOf(text) === uid) yield { path, etag, text };
     }
   }
+}
+
+// Stalwart 0.15.5 writes no VERSION and PRODID over JMAP, and a CalDAV calendar-query then returns the file empty. 0.16.14 returns it.
+async function completeFile(
+  jmap: Jmap,
+  signal: AbortSignal,
+  uid: string,
+): Promise<boolean> {
+  const { value: file } = await findFiles(jmap, signal, "VEVENT", uid).next();
+  if (!file) return false;
+  if (/^VERSION:/m.test(file.text)) return true;
+  const stored = await jmap.dav("PUT", file.path, signal, {
+    headers: {
+      "content-type": "text/calendar; charset=utf-8",
+      "if-match": file.etag,
+    },
+    body: file.text.replace(
+      "BEGIN:VCALENDAR\r\n",
+      "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//pim-mcp//EN\r\n",
+    ),
+  });
+  return stored.ok;
+}
+
+export async function createEntry(
+  context: ToolContext,
+  fields: EventFields,
+  starts?: string[],
+) {
+  const { jmap, signal, attempt } = context;
+  const uid = crypto.randomUUID();
+  const [result] = await jmap.call(
+    ["calendars"],
+    [
+      [
+        "CalendarEvent/set",
+        { create: { new: { ...fields, uid } }, sendSchedulingMessages: false },
+      ],
+    ],
+    signal,
+    { attempt },
+  );
+  const entryId = created(result, "new");
+  return afterWrite(
+    context,
+    { event_id: entryId, uid, ...(starts && seriesFacts(starts)) },
+    {
+      incomplete_file: (bounded) => completeFile(jmap, bounded, uid),
+      ...(starts && {
+        unconfirmed_dates: (bounded) =>
+          findsLastDate(jmap, bounded, entryId, starts),
+      }),
+    },
+  );
 }
