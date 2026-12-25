@@ -73,8 +73,8 @@ test("playlists and courses are left out", () => {
     upNextItem("v0000000051"),
     upNextItem("PLfixture2", { type: "PLAYLIST" }),
   ];
-  for (const raw of [watchPage(items), appended(items)])
-    expect(upNext(raw).items).toMatchObject([{ video_id: "v0000000051" }]);
+  for (const page of [upNext(watchPage(items)), upNext(appended(items), true)])
+    expect(page.items).toMatchObject([{ video_id: "v0000000051" }]);
 });
 
 test("the Shorts shelf is left out", () => {
@@ -99,10 +99,78 @@ test.each([
   ["an empty answer", {}],
   ["an unknown item", watchPage([{ fixtureRenderer: {} }])],
   ["an unknown lockup", watchPage([upNextItem("x", { type: "FIXTURE" })])],
-  ["two continuations", watchPage([watchNext, watchNext])],
-  ["an unknown action", { onResponseReceivedEndpoints: [{ fixture: {} }] }],
 ])("%s fails instead of reading as a short list", (_, raw) => {
   expect(() => upNext(raw)).toThrow(
+    expect.objectContaining({ code: "UPSTREAM_CHANGED" }),
+  );
+});
+
+const column = (secondaryResults: object) => ({
+  contents: {
+    twoColumnWatchNextResults: { secondaryResults: { secondaryResults } },
+  },
+});
+const oldNext = (token: string) => ({
+  continuations: [{ nextContinuationData: { continuation: token } }],
+});
+
+test("an advertisement is left out and the videos stay", () => {
+  const items = [{ adSlotRenderer: {} }, upNextItem("v0000000051")];
+  expect(upNext(watchPage(items)).items).toMatchObject([
+    { video_id: "v0000000051" },
+  ]);
+});
+
+test("the older form of a continuation is followed from the column or its section", () => {
+  const items = [upNextItem("v0000000051")];
+  const section = { contents: items, ...oldNext("fixture-old") };
+  for (const raw of [
+    column({ results: items, ...oldNext("fixture-old") }),
+    column({ results: [{ itemSectionRenderer: section }] }),
+  ])
+    expect(upNext(raw)).toMatchObject({
+      items: [{ video_id: "v0000000051" }],
+      continuation: "fixture-old",
+    });
+});
+
+test("an answer to an older continuation is read, with its own continuation", () => {
+  const items = [upNextItem("v0000000052")];
+  for (const continuationContents of [
+    {
+      watchNextSecondaryResultsContinuation: {
+        results: items,
+        ...oldNext("fixture-old"),
+      },
+    },
+    { itemSectionContinuation: { contents: items, ...oldNext("fixture-old") } },
+  ])
+    expect(upNext({ continuationContents }, true)).toMatchObject({
+      items: [{ video_id: "v0000000052" }],
+      continuation: "fixture-old",
+    });
+});
+
+test("a later page that repeats the watch page gives only the added videos", () => {
+  const raw = {
+    ...watchPage([upNextItem("v0000000051")]),
+    ...appended([upNextItem("v0000000052")]),
+  };
+  expect(upNext(raw, true).items).toMatchObject([{ video_id: "v0000000052" }]);
+});
+
+test("two different continuations fail", () => {
+  expect(() =>
+    upNext(column({ results: [watchNext], ...oldNext("fixture-other") })),
+  ).toThrow(expect.objectContaining({ code: "UPSTREAM_CHANGED" }));
+});
+
+test.each([
+  ["an empty answer", {}],
+  ["an unknown action", { onResponseReceivedEndpoints: [{ fixture: {} }] }],
+  ["an unknown older answer", { continuationContents: { fixture: {} } }],
+])("a later page with %s fails instead of ending the list", (_, raw) => {
+  expect(() => upNext(raw, true)).toThrow(
     expect.objectContaining({ code: "UPSTREAM_CHANGED" }),
   );
 });

@@ -123,8 +123,8 @@ labels, such as `1.2K`.
 The subscription feed leaves out YouTube's "Most relevant" and Shorts shelves.
 Reading it may clear the "new videos" dot in YouTube.
 
-The home feed and up next leave out playlists, mixes, courses and shelves of Shorts. The home
-feed also leaves out shelves about one topic, such as "Top news".
+The home feed and up next leave out advertisements, playlists, mixes, courses and shelves of
+Shorts. The home feed also leaves out shelves about one topic, such as "Top news".
 
 The notification inbox starts with the few entries that YouTube marks as important. The
 rest follow, newest first. Reading it clears the unread count on the bell in YouTube,

@@ -380,6 +380,25 @@ function continuationToken(
   return tokenSchema.parse([...tokens][0]);
 }
 
+function setContinuation(page: Page, value: unknown) {
+  const token = tokenSchema.safeParse(value);
+  if (
+    !token.success ||
+    (page.continuation !== null && page.continuation !== token.data)
+  )
+    throw new SafeError("UPSTREAM_CHANGED");
+  page.continuation = token.data;
+}
+
+function setOldContinuations(page: Page, container: Node) {
+  const { continuations } = container;
+  for (const entry of Array.isArray(continuations) ? continuations : [])
+    setContinuation(
+      page,
+      object(object(entry).nextContinuationData).continuation,
+    );
+}
+
 type Node = Record<string, unknown>;
 export type ListKind = Exclude<BrowseSource["kind"], "notifications">;
 
@@ -507,7 +526,17 @@ const collections = ["PLAYLIST", "ALBUM", "PODCAST", "SHOW", "COURSE"].map(
   (type) => `LOCKUP_CONTENT_TYPE_${type}`,
 );
 
+// adSlotRenderer is where uBlock Origin finds the home page's ads; the others
+// are the feed ads that YouTube.js 18.3.0 ignores.
+const ads = [
+  "adSlotRenderer",
+  "displayAdRenderer",
+  "promotedSparklesWebRenderer",
+  "compactPromotedVideoRenderer",
+];
+
 function recommendedItem(n: Node): Item<"home_feed"> | null {
+  if (ads.some((ad) => n[ad])) return null;
   const type = object(n.lockupViewModel).contentType;
   return collections.some((collection) => collection === type)
     ? null
@@ -628,13 +657,7 @@ export function normalize<K extends ListKind>(
         if (lists.length) children = lists;
       }
       for (const child of children) walk(child, label);
-      if (Array.isArray(container.continuations))
-        for (const continuation of container.continuations) {
-          const token = object(
-            object(continuation).nextContinuationData,
-          ).continuation;
-          setContinuation(token);
-        }
+      setOldContinuations(page, container);
       return;
     }
     if (n.richItemRenderer)
@@ -658,6 +681,7 @@ export function normalize<K extends ListKind>(
     if (n.continuationItemRenderer || n.continuationItemViewModel) {
       recognized = true;
       setContinuation(
+        page,
         continuationToken(
           n.continuationItemRenderer
             ? object(n.continuationItemRenderer).continuationEndpoint
@@ -701,15 +725,6 @@ export function normalize<K extends ListKind>(
     if (item === null) return;
     page.items.push(item);
     recognized = true;
-  }
-  function setContinuation(value: unknown) {
-    const token = tokenSchema.safeParse(value);
-    if (
-      !token.success ||
-      (page.continuation !== null && page.continuation !== token.data)
-    )
-      throw new SafeError("UPSTREAM_CHANGED");
-    page.continuation = token.data;
   }
   const response = object(raw);
   // Continuation answers may repeat an empty tab shell in `contents`; their
@@ -804,31 +819,41 @@ export function notifications(raw: unknown): Page<"notifications"> {
   return page;
 }
 
-export function upNext(raw: unknown): Page<"up_next"> {
+export function upNext(raw: unknown, continued = false): Page<"up_next"> {
   const page: Page<"up_next"> = { items: [], continuation: null };
+  function readAll(holder: unknown) {
+    const container = object(holder);
+    list(container.results ?? container.contents).forEach(read);
+    setOldContinuations(page, container);
+  }
   function read(entry: unknown): void {
     const n = object(entry);
     if (n.relatedChipCloudRenderer || n.reelShelfRenderer) return;
-    if (n.itemSectionRenderer)
-      return list(object(n.itemSectionRenderer).contents).forEach(read);
-    if (n.continuationItemRenderer && page.continuation === null) {
-      page.continuation = continuationToken(
-        object(n.continuationItemRenderer).continuationEndpoint,
-        "CONTINUATION_REQUEST_TYPE_WATCH_NEXT",
+    if (n.itemSectionRenderer) return readAll(n.itemSectionRenderer);
+    if (n.continuationItemRenderer)
+      return setContinuation(
+        page,
+        continuationToken(
+          object(n.continuationItemRenderer).continuationEndpoint,
+          "CONTINUATION_REQUEST_TYPE_WATCH_NEXT",
+        ),
       );
-      return;
-    }
     const item = recommendedItem(n);
     if (item) page.items.push(item);
   }
-  const { contents, onResponseReceivedEndpoints } = object(raw);
-  const watch = object(contents).twoColumnWatchNextResults;
-  if (watch) {
+  const { contents, continuationContents, onResponseReceivedEndpoints } =
+    object(raw);
+  if (!continued) {
+    const watch = object(contents).twoColumnWatchNextResults;
+    if (!watch) throw new SafeError("UPSTREAM_CHANGED");
     const { secondaryResults } = object(watch);
     // An unknown video answers normally, but without this column.
     if (!secondaryResults) throw new SafeError("VIDEO_UNAVAILABLE");
-    list(object(object(secondaryResults).secondaryResults).results).forEach(
-      read,
+    readAll(object(secondaryResults).secondaryResults);
+  } else if (continuationContents) {
+    const old = object(continuationContents);
+    readAll(
+      old.watchNextSecondaryResultsContinuation ?? old.itemSectionContinuation,
     );
   } else
     for (const action of list(onResponseReceivedEndpoints))

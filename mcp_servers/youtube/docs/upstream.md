@@ -136,9 +136,11 @@ channel.
 - `FEwhat_to_watch` is the home page, a grid of video lockups laid out like the
   subscription feed. Shelves about one topic, such as "Top news", are sections and are
   skipped.
-- Advertisements, Shorts, live streams and playlists did not appear in the five pages
-  that were seen. Playlist types are skipped by the list that YouTube.js keeps of them. An
-  advertisement fails with `UPSTREAM_CHANGED` until its layout is known.
+- Advertisements, Shorts, live streams and playlists did not appear in the five pages that
+  were seen. Playlist types are skipped by the list that YouTube.js keeps of them.
+- Advertisements are skipped by name. uBlock Origin finds them as `adSlotRenderer` inside
+  a `richItemRenderer`, and YouTube.js ignores three more. An advertisement under another
+  name fails with `UPSTREAM_CHANGED`.
 
 ### Up next
 
@@ -153,7 +155,10 @@ channel.
 - Playlists, courses and a shelf of Shorts (`reelShelfRenderer`) appear between the videos
   and are skipped. The shelf was on 4 of 12 public videos, read without an account.
 - An unknown video gives HTTP 200 and an answer without `secondaryResults`.
-- An advertisement was not seen here either and fails with `UPSTREAM_CHANGED`.
+- Advertisements were not seen here either and are skipped by the same names.
+- The older `nextContinuationData` form was not seen. The server follows it and reads the
+  answer from `watchNextSecondaryResultsContinuation` or `itemSectionContinuation`. Any other
+  answer fails with `UPSTREAM_CHANGED`, so the list never ends early without notice.
 - No playback request is sent. The first 50 entries of the watch history were the same right
   after six reads.
 

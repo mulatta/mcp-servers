@@ -46,6 +46,18 @@ test.each(["PLAYLIST", "ALBUM", "PODCAST", "SHOW", "COURSE"])(
   },
 );
 
+test.each([
+  "adSlotRenderer",
+  "displayAdRenderer",
+  "promotedSparklesWebRenderer",
+  "compactPromotedVideoRenderer",
+])("an advertisement is left out and the videos stay: %s", (ad) => {
+  const item = { richItemRenderer: { content: { [ad]: { fixture: true } } } };
+  expect(ids([homeItem("v0000000041"), item, homeItem("v0000000042")])).toEqual(
+    ["v0000000041", "v0000000042"],
+  );
+});
+
 test("later pages append videos and may hold shelves", () => {
   const page = normalize(
     {
