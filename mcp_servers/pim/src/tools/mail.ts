@@ -8,13 +8,15 @@ import {
   entry,
   expect,
   getList,
+  type Header,
+  header,
   id,
   queryPage,
   sortOrder,
   trueKeys,
   utcDate,
 } from "./schema.ts";
-import { htmlToText } from "./text.ts";
+import { htmlToText, unwrapped } from "./text.ts";
 
 /** Bulwark stores its tags as the keyword `$label:<id>`. */
 export const tagPrefix = "$label:";
@@ -251,7 +253,15 @@ const bodyPart = z.object({
   partId: z.string().nullable(),
   type: z.string(),
   charset: z.string().nullish(),
+  headers: z.array(header),
 });
+/** The text of a part, as every tool shows and keeps it. */
+export const textOf = ({ headers }: { headers: Header[] }, value: string) =>
+  unwrapped(
+    value,
+    headers.find(({ name }) => name.toLowerCase() === "content-type")?.value ??
+      "",
+  );
 const attachment = z.object({
   blobId: z.string().nullable(),
   name: z.string().nullable(),
@@ -301,7 +311,7 @@ export const getEmail = tool({
   name: "pim_get_email",
   effect: "read",
   description:
-    "Read one email by ID: summary fields plus cc, bcc, reply-to, message headers, the readable body and attachment metadata (attachment contents are not returned). An HTML-only body is converted to plain text. The body comes whole. include_html adds body.html, the HTML as it is stored, or null when the email has none; it is often many times longer than the text, so ask for it only when you need the formatting or the links. max_body_bytes is for a client that cannot take a long result: it cuts each part of the body there, so a body of several can be longer, and truncated says that one was cut. undecoded says that the mail server could not read the charset or the encoding of a part, so signs such as U+FFFD, or wrong letters, stand in place of the right ones. Do not take them for content. An email whose result would be larger than 16 MiB is refused with RESULT_TOO_LARGE.",
+    "Read one email by ID: summary fields plus cc, bcc, reply-to, message headers, the readable body and attachment metadata (attachment contents are not returned). An HTML-only body is converted to plain text, with the description of a picture in brackets; in a table a tab separates the columns, so two tabs in a row are an empty cell or a cell over two columns. A cell over several rows is only in its first one, and the later rows then miss a column. The body comes whole. include_html adds body.html, the HTML as it is stored, or null when the email has none; it is often many times longer than the text, so ask for it only when you need the formatting or the links. max_body_bytes is for a client that cannot take a long result: it cuts each part of the body there, so a body of several can be longer, and truncated says that one was cut. undecoded says that the mail server could not read the charset or the encoding of a part, so signs such as U+FFFD, or wrong letters, stand in place of the right ones. Do not take them for content. An email whose result would be larger than 16 MiB is refused with RESULT_TOO_LARGE.",
   input: {
     email_id: id,
     include_html: z.boolean().default(false),
@@ -329,6 +339,19 @@ export const getEmail = tool({
               "attachments",
               "bodyValues",
             ],
+            bodyProperties: [
+              "partId",
+              "blobId",
+              "size",
+              "name",
+              "type",
+              "charset",
+              "disposition",
+              "cid",
+              "language",
+              "location",
+              "headers",
+            ],
             fetchTextBodyValues: true,
             ...(input.include_html ? { fetchHTMLBodyValues: true } : {}),
             maxBodyValueBytes: input.max_body_bytes,
@@ -353,7 +376,8 @@ export const getEmail = tool({
     const text = parts
       .map((part) => {
         const body = email.bodyValues[part.partId!]!.value;
-        return part.type === "text/html" ? htmlToText(body) : body;
+        if (part.type === "text/html") return htmlToText(body);
+        return textOf(part, body);
       })
       .join("\n\n");
     return {

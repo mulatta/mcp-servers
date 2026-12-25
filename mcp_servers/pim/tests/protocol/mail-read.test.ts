@@ -313,7 +313,7 @@ describe("pim_get_email", () => {
             messageId: ["m1@example.test"],
             inReplyTo: null,
             references: null,
-            textBody: [{ partId: "1", type: "text/plain" }],
+            textBody: [{ partId: "1", type: "text/plain", headers: [] }],
             bodyValues: {
               "1": {
                 value: "Hello\nWorld",
@@ -370,7 +370,7 @@ describe("pim_get_email", () => {
       messageId: null,
       inReplyTo: null,
       references: null,
-      textBody: [{ partId: "1", type: "text/plain" }],
+      textBody: [{ partId: "1", type: "text/plain", headers: [] }],
       bodyValues: Object.fromEntries(
         Object.entries(values).map(([partId, value]) => [
           partId,
@@ -390,8 +390,8 @@ describe("pim_get_email", () => {
 
   test("include_html adds the HTML as it is stored", async () => {
     const html = '<p style="color: red">Hi &amp; bye</p>\n';
-    const page = { partId: "2", type: "text/html" };
-    const text = { partId: "1", type: "text/plain" };
+    const page = { partId: "2", type: "text/html", headers: [] };
+    const text = { partId: "1", type: "text/plain", headers: [] };
     const values = { "1": "Hi & bye", "2": html, "3": "<p>more</p>" };
     const one = await read(written(values, { htmlBody: [page] }), {
       include_html: true,
@@ -421,7 +421,7 @@ describe("pim_get_email", () => {
     const found = written(
       {},
       {
-        htmlBody: [{ partId: "2", type: "text/html" }],
+        htmlBody: [{ partId: "2", type: "text/html", headers: [] }],
         bodyValues: {
           "1": { value: "Hi", isTruncated: false },
           "2": { value: "<p>H...", isTruncated: true },
@@ -448,7 +448,7 @@ describe("pim_get_email", () => {
       const found = written(
         {},
         {
-          htmlBody: [{ partId: "2", type: "text/html" }],
+          htmlBody: [{ partId: "2", type: "text/html", headers: [] }],
           bodyValues: { "1": text, "2": html },
         },
       );
@@ -510,7 +510,7 @@ describe("pim_get_email", () => {
             messageId: null,
             inReplyTo: null,
             references: null,
-            textBody: [{ partId: "1", type: "text/html" }],
+            textBody: [{ partId: "1", type: "text/html", headers: [] }],
             bodyValues: {
               "1": {
                 value:
@@ -534,6 +534,225 @@ describe("pim_get_email", () => {
       truncated: true,
       undecoded: false,
     });
+  });
+
+  const textOf = async (
+    value: string,
+    contentType = "text/html; charset=utf-8",
+  ) => {
+    env.stalwart.jmap = answer({
+      "Email/query": { ids: ["e1"] },
+      "Email/get": {
+        notFound: [],
+        list: [
+          email("e1", {
+            sentAt: null,
+            messageId: null,
+            inReplyTo: null,
+            references: null,
+            textBody: [
+              {
+                partId: "1",
+                type: contentType.split(";")[0],
+                headers: [{ name: "Content-type", value: ` ${contentType}` }],
+              },
+            ],
+            bodyValues: { "1": { value, isTruncated: false } },
+            attachments: [],
+          }),
+        ],
+      },
+    });
+    const { structured } = await env.call("pim_get_email", { email_id: "e1" });
+    return structured!.body.text as string;
+  };
+
+  test.each([
+    [
+      "a body after a head without an end",
+      "<head><meta charset=utf-8><title>Trip</title><body><p>Gate 7</p>",
+      "Gate 7",
+    ],
+    [
+      "the cells of a table apart",
+      "<table><tr><th>Number</th><th>Price</th></tr>\n<tr><td>12</td><td>34</td></tr></table>",
+      "Number\tPrice\n12\t34",
+    ],
+    [
+      "the lines of a cell apart",
+      `<p>Order</p>3012<br style="mso-data-placement:same-cell">4018<BR/>5`,
+      "Order\n3012\n4018\n5",
+    ],
+    [
+      "the cells and rows without end tags apart",
+      "<table><tr><td>12<td align=right>34<tr><td>5<td><p class=x>6</p></table>7",
+      "12\t34\n5\t6\n7",
+    ],
+    [
+      "the columns around an empty cell",
+      "<table><tr><th></th><th>Mon</th><th>Tue</th></tr><tr><td>9:00</td><td>&nbsp;</td><td>Gym</td></tr></table>",
+      "\tMon\tTue\n9:00\t\tGym",
+    ],
+    [
+      "the columns of cells with blocks in them",
+      "<table><tr><td><p>A</p></td> <td><p>&nbsp;</p></td> <td><p>B</p><p>C</p></td></tr></table>",
+      "A\t\tB\nC",
+    ],
+    [
+      "an empty line for a row without text",
+      "<table><tr><td>1</td><td>2</td></tr><tr><td></td><td></td></tr><tr><td>3</td></tr></table>",
+      "1\t2\n\n3",
+    ],
+    [
+      "the columns around a table in a cell",
+      "<table><tr><td>1</td><td><table><tr><td>2</td></tr></table></td><td>3</td></tr></table>",
+      "1\t2\t3",
+    ],
+    [
+      "the column after a cell over several",
+      `<table><tr><th>Item</th><th>Booked</th><th>Waiting</th></tr><tr><td colspan="2">Open</td><td>8</td></tr><tr><td COLSPAN=0>A</td><td colspan='x'>B</td><td>C</td></tr></table>`,
+      "Item\tBooked\tWaiting\nOpen\t\t8\nA\tB\tC",
+    ],
+    [
+      "at most 100 columns for a cell",
+      "<table><tr><td colspan=100000>A</td><td>B</td></tr></table>",
+      `A${"\t".repeat(100)}B`,
+    ],
+    [
+      "the columns of a cell around the table in it",
+      "<table><tr><td colspan=2><table><tr><td>1</td><td>2</td></tr></table></td><td>3</td></tr></table>",
+      "1\t2\t3",
+    ],
+    [
+      "the columns of an order with a table in its first cell",
+      "<table><tr><th>Item</th><th>Kind</th><th>Count</th><th>Price</th></tr><tr><td colspan=2><table><tr><td>Tea</td><td>Black</td></tr></table></td><td>2</td><td>12</td></tr></table>",
+      "Item\tKind\tCount\tPrice\nTea\tBlack\t2\t12",
+    ],
+    [
+      "the wider one of a cell and the table in it",
+      "<table><tr><td colspan=3><table><tr><td>1</td><td>2</td></tr></table></td><td>3</td></tr><tr><td><table><tr><td>4</td><td>5</td></tr><tr><td>6</td></tr></table></td><td>7</td></tr></table>",
+      "1\t2\t\t3\n4\t5\n6\t\t7",
+    ],
+    [
+      "a body after a head without an end and without a tag of its own",
+      "<head><meta charset=utf-8><title>Trip</title><p>Gate 7</p>",
+      "Gate 7",
+    ],
+    [
+      "only what a comment does not hide",
+      "<p>a</p><!-- <p>b > c</p> --><!--[if mso]><p>d</p><![endif]--><!--[if !mso]><!--><p>e</p><!--<![endif]--><style><!-- p {} --></style><p>f</p>",
+      "a\ne\nf",
+    ],
+    [
+      "one empty line of several",
+      "<div>a<br><br><br>b</div>\n<div> <p>&nbsp;</p></div><div>c</div>",
+      "a\n\nb\nc",
+    ],
+    [
+      "the description of a picture",
+      `<p>Show <img src="data:image/png;base64,iVBO" alt="Gate &amp; QR"><img alt='7' src=a.png><IMG src=b.png ALT=B><img alt="" src=c.png data-alt="no"></p>`,
+      "Show [Gate & QR][7][B]",
+    ],
+  ])("the text of HTML keeps %s", async (_what, html, text) => {
+    expect(await textOf(html)).toBe(text);
+  });
+
+  test.each(["p", "div", "li", "h2", "tr", "td", "th", "dt", "section", "pre"])(
+    "the text around and in <%s> stays apart",
+    async (tag) => {
+      expect(await textOf(`1<${tag} class="x">2</${tag}\n>3`)).toBe("1\n2\n3");
+    },
+  );
+
+  test("the lines that format=flowed splits come back whole", async () => {
+    const lines = [
+      "https://example.test/book/ABC ",
+      "123 ",
+      " and",
+      "> quoted li ",
+      "> nk",
+      ">> deeper ",
+      "> back",
+      "-- ",
+      "Boss",
+    ];
+    const flowed = "text/plain; charset=utf-8; format=flowed";
+    expect(await textOf(lines.join("\n"), `${flowed};\r\n DelSp="yes"`)).toBe(
+      [
+        "https://example.test/book/ABC123and",
+        "> quoted link",
+        ">> deeper ",
+        "> back",
+        "-- ",
+        "Boss",
+      ].join("\n"),
+    );
+    expect(await textOf(lines.join("\n"), flowed)).toBe(
+      [
+        "https://example.test/book/ABC 123 and",
+        "> quoted li nk",
+        ">> deeper ",
+        "> back",
+        "-- ",
+        "Boss",
+      ].join("\n"),
+    );
+    expect(await textOf(" > no quote\n", flowed)).toBe("> no quote\n");
+    expect(await textOf(lines.join("\n"), "text/plain")).toBe(lines.join("\n"));
+    expect(env.stalwart.jmapRequests[0]!.calls).toContainEqual([
+      "Email/get",
+      expect.objectContaining({
+        bodyProperties: expect.arrayContaining(["partId", "headers", "size"]),
+      }),
+      expect.any(String),
+    ]);
+  });
+
+  test.each([
+    "<",
+    "<head",
+    "<head><body>",
+    "<img alt=",
+    " ",
+    "\t",
+    "\n",
+    "<p ",
+    "<td",
+    "<br>",
+    "<td>",
+    "</p>",
+    "<tr><td>",
+    "<!--->",
+    "<title",
+  ])("HTML of many %j does not hold up the server", async (piece) => {
+    env.stalwart.jmap = answer({
+      "Email/query": { ids: ["e1"] },
+      "Email/get": {
+        notFound: [],
+        list: [
+          email("e1", {
+            sentAt: null,
+            messageId: null,
+            inReplyTo: null,
+            references: null,
+            textBody: [{ partId: "1", type: "text/html", headers: [] }],
+            bodyValues: {
+              "1": {
+                value: `${piece.repeat(60_000)}end`,
+                isTruncated: false,
+              },
+            },
+            attachments: [],
+          }),
+        ],
+      },
+    });
+    const started = performance.now();
+    const { structured } = await env.call("pim_get_email", {
+      email_id: "e1",
+    });
+    expect(structured!.body.text).toMatch(/end$/);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   test("an unknown email is NOT_FOUND", async () => {

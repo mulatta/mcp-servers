@@ -52,6 +52,9 @@ export const entry = <T extends { id: string }>(list: T[], wanted: string) =>
 export const trueKeys = (map: Record<string, boolean> | null | undefined) =>
   Object.keys(map ?? {}).filter((key) => map![key]);
 
+export const header = z.object({ name: z.string(), value: z.string() });
+export type Header = z.infer<typeof header>;
+
 export const queryPage = z.object({
   ids: z.array(z.string()),
   position: z.number().int().nonnegative(),
