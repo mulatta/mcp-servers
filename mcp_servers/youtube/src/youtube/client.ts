@@ -63,12 +63,11 @@ type Read<K extends Kind> = {
   };
 };
 
-function library<K extends ListKind>(kind: K) {
+function library<K extends ListKind>(kind: K): Read<K> {
   return {
-    route: "browse" as const,
+    route: "browse",
     body: browseBody,
-    read: (raw: unknown, continued: boolean) =>
-      normalize(raw, kind, { continuation: continued }),
+    read: (raw, continued) => normalize(raw, kind, { continuation: continued }),
   };
 }
 
