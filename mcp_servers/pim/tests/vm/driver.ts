@@ -187,6 +187,31 @@ async function importEmail(
   return imported.created.mail.id;
 }
 
+async function filesOf(email_id: string): Promise<Result[]> {
+  const { list } = await jmap("Email/get", {
+    ids: [email_id],
+    properties: ["attachments"],
+  });
+  const files: Result[] = list[0].attachments;
+  const blobs = await jmap("Blob/get", {
+    ids: files.map(({ blobId }) => blobId),
+    properties: ["data:asBase64"],
+  });
+  return files.map(({ blobId, partId, size, ...file }) => ({
+    ...file,
+    base64: blobs.list.find(({ id }: Result) => id === blobId)["data:asBase64"],
+  }));
+}
+async function structureOf(email_id: string) {
+  const { list } = await jmap("Email/get", {
+    ids: [email_id],
+    properties: ["bodyStructure"],
+  });
+  const show = ({ type, subParts }: Result): string =>
+    subParts ? `${type}(${subParts.map(show).join()})` : type;
+  return show(list[0].bodyStructure);
+}
+
 const marker = `pim-vm-${crypto.randomUUID().slice(0, 8)}`;
 const word = marker.replaceAll("-", "");
 const roles: Record<string, string> = {};
@@ -539,45 +564,118 @@ await step("drafts of other clients", async () => {
   check(sent.recipients[0].status === "queued", "sent without identity_id");
 
   const file = await upload("application/pdf", "%PDF-1.4 synthetic");
-  const raw = await upload(
-    "message/rfc822",
-    [
-      "Message-ID: <synthetic@client.example.org>",
-      "Date: Tue, 01 Jan 2030 09:00:00 +0900",
-      "MIME-Version: 1.0",
-      `From: Tester <${self}>`,
-      `Reply-To: Desk <desk-${self}>`,
-      `To: ${friend}`,
-      `Subject: ${subject}`,
-      "Content-Type: text/plain; charset=UTF-8; format=flowed",
-      "Content-Transfer-Encoding: 7bit",
-      "",
-      "as written",
-      "",
-    ].join("\r\n"),
+  const fileOf = (...headers: string[]) => [
+    "--cut",
+    ...headers,
+    "Content-Transfer-Encoding: base64",
+    "",
+    "JVBERg==",
+  ];
+  const pdf = fileOf(
+    "Content-Type: application/pdf",
+    'Content-Disposition: attachment; filename="a.pdf"',
   );
-  const imported = await jmap("Email/import", {
-    emails: {
-      draft: {
-        blobId: raw,
-        mailboxIds: { [roles.drafts!]: true },
-        keywords: { $draft: true, $seen: true },
-      },
-    },
+  const textPart = ["--cut", "Content-Type: text/plain", "", "as written"];
+  const importDraft = async (headers: string[], ...parts: string[][]) => ({
+    email_id: await importEmail(
+      [
+        ...[
+          "Message-ID: <synthetic@client.example.org>",
+          "Date: Tue, 01 Jan 2030 09:00:00 +0900",
+          "MIME-Version: 1.0",
+          `From: Tester <${self}>`,
+          `To: ${friend}`,
+          `Subject: ${subject}`,
+        ].filter((line) => !headers[0]?.startsWith(line.split(" ")[0]!)),
+        ...headers,
+        ...(parts.length
+          ? [
+              "Content-Type: multipart/mixed; boundary=cut",
+              "",
+              ...parts.flat(),
+              "--cut--",
+            ]
+          : [
+              "Content-Type: text/plain; charset=UTF-8; format=flowed",
+              "Content-Transfer-Encoding: 7bit",
+              "",
+              "as written",
+            ]),
+        "",
+      ].join("\r\n"),
+      roles.drafts!,
+      { $draft: true, $seen: true },
+    ),
   });
   const kept = {
-    "an attachment": await store({
-      attachments: [{ blobId: file, type: "application/pdf", name: "a.pdf" }],
-    }),
-    "an HTML part": await store({
-      htmlBody: [{ partId: "html", type: "text/html" }],
-    }),
     "only an HTML part": await store({
       textBody: undefined,
       htmlBody: [{ partId: "html", type: "text/html" }],
     }),
     "a priority": await store({ "header:X-Priority:asText": "1 (Highest)" }),
-    "a reply address": { email_id: imported.created.draft.id as string },
+    "a reply address": await importDraft([`Reply-To: Desk <desk-${self}>`]),
+    "two Cc headers": await importDraft([`Cc: a-${self}`, `Cc: b-${self}`]),
+    "a named group in Cc": await importDraft([`Cc: Team: a-${self};`]),
+    "a named group in From": await importDraft([`From: Team: ${self};`]),
+    "an attached text without a name": await importDraft(
+      [],
+      textPart,
+      textPart,
+    ),
+    "a disposition with a size": await importDraft(
+      [],
+      textPart,
+      fileOf(
+        "Content-Type: application/pdf",
+        'Content-Disposition: attachment; filename="a.pdf"; size=4',
+      ),
+    ),
+    "a file name in an unknown charset": await importDraft(
+      [],
+      textPart,
+      fileOf(
+        "Content-Type: application/pdf",
+        "Content-Disposition: attachment; filename*=x-none''%B0%DF.pdf",
+      ),
+    ),
+    "a note on an attachment": await importDraft(
+      [],
+      textPart,
+      fileOf(...pdf.slice(1, 3), "Content-Description: a note"),
+    ),
+    "a method in the type of an attachment": await importDraft(
+      [],
+      textPart,
+      fileOf(
+        "Content-Type: text/calendar; method=REQUEST",
+        "Content-Disposition: attachment",
+      ),
+    ),
+    "a parameter of the HTML": await importDraft(
+      [],
+      [
+        "--cut",
+        "Content-Type: multipart/alternative; boundary=in",
+        "",
+        "--in",
+        ...textPart.slice(1),
+        "--in",
+        "Content-Type: text/html; charset=utf-8; version=5",
+        "",
+        "<p>as written</p>",
+        "--in--",
+      ],
+    ),
+    "a picture inside the HTML": await importDraft([], textPart, [
+      "--cut",
+      "Content-Type: multipart/related; boundary=in",
+      "",
+      "--in",
+      "Content-Type: text/html",
+      "",
+      "<p>as written</p>",
+      "--in--",
+    ]),
   };
   for (const [what, { email_id }] of Object.entries(kept)) {
     const properties = ["headers", "bodyStructure"];
@@ -589,11 +687,128 @@ await step("drafts of other clients", async () => {
     await refused("DRAFT_CONTENT_REFUSED", "pim_update_draft", {
       email_id,
       ...change,
+      html_body: null,
+      attachments: [],
     });
     check((await read()) === stored, `the draft with ${what} is unchanged`);
   }
 
-  const attached = kept["an attachment"]!.email_id;
+  const split = await importDraft(
+    [],
+    [
+      "--cut",
+      "Content-Type: text/plain; format=flowed; delsp=yes",
+      "",
+      "as writ ",
+      "ten",
+    ],
+  );
+  const { text } = (await call("pim_get_email", split)).body;
+  check(text === "as written", `a split word is joined: ${text}`);
+  await call("pim_update_draft", { ...split, ...change });
+
+  const flowed = await importDraft(
+    [],
+    [
+      "--cut",
+      "Content-Type: text/plain; charset=UTF-8; format=flowed",
+      "",
+      "a paragraph ",
+      "in two lines",
+      "another paragraph",
+      "> a quote ",
+      "> in two",
+      "-- ",
+      "Tester",
+    ],
+  );
+  const joined = await call("pim_update_draft", {
+    ...flowed,
+    edits: [
+      { old: "a paragraph in", new: "a text in" },
+      { old: "lines", new: "" },
+    ],
+  });
+  const { body } = await call("pim_get_email", {
+    email_id: joined.email_id,
+  });
+  check(
+    body.text ===
+      "a text in two \nanother paragraph\n> a quote in two\n-- \nTester",
+    `the paragraphs of a flowed text stay: ${JSON.stringify(body.text)}`,
+  );
+
+  const inCharset = async (charset: string) =>
+    importDraft(
+      [],
+      [
+        "--cut",
+        `Content-Type: text/plain; charset=${charset}`,
+        "Content-Transfer-Encoding: base64",
+        "",
+        Buffer.from([0xb0, 0xa1, 0xb0, 0xdd]).toString("base64"),
+      ],
+    );
+  const korean = await call("pim_update_draft", {
+    ...(await inCharset("euc-kr")),
+    subject,
+  });
+  const { email_id: inUtf8 } = korean;
+  const sameText = (await call("pim_get_email", { email_id: inUtf8 })).body
+    .text;
+  check(sameText === "가격", `a text in EUC-KR stays: ${sameText}`);
+  const unknown = await inCharset("x-unknown");
+  await refused("DRAFT_CONTENT_REFUSED", "pim_update_draft", {
+    ...unknown,
+    subject,
+  });
+  await call("pim_update_draft", { ...unknown, ...change });
+
+  const usual = await importDraft(
+    [],
+    textPart,
+    fileOf(
+      ...pdf.slice(1, 3),
+      "Content-ID: <report@client.example.org>",
+      "Content-Language: ko, en",
+      "Content-Location: https://example.org/a.pdf",
+    ),
+  );
+  const [report] = await filesOf(usual.email_id);
+  const carried = await call("pim_update_draft", { ...usual, ...change });
+  check(
+    report?.cid === "report@client.example.org" &&
+      JSON.stringify(await filesOf(carried.email_id)) ===
+        JSON.stringify([report]),
+    `an attachment with the usual headers stays: ${JSON.stringify(report)}`,
+  );
+
+  const pdfNamed = (...lines: string[]) =>
+    fileOf("Content-Type: application/pdf", ...lines);
+  const named = await importDraft(
+    [],
+    textPart,
+    pdfNamed(
+      "Content-Disposition: attachment;",
+      " filename*=UTF-8''%EA%B2%AC%EC%A0%81.pdf",
+    ),
+    pdfNamed(
+      "Content-Disposition: attachment;",
+      " filename*0*=UTF-8''%EA%B2%AC%EC%A0%81;",
+      " filename*1=2.pdf",
+    ),
+    fileOf("Content-Type: application/pdf; name*=UTF-8''%EA%B2%AC.pdf"),
+  );
+  const renamed = await call("pim_update_draft", { ...named, ...change });
+  const names = (await filesOf(renamed.email_id)).map(({ name }) => name);
+  check(
+    names.join() === "견적.pdf,견적2.pdf,견.pdf",
+    `encoded file names stay: ${names.join()}`,
+  );
+
+  const { email_id: attached } = await store({
+    attachments: [{ blobId: file, type: "application/pdf", name: "a.pdf" }],
+  });
   await until("the attachment in the search index", async () => {
     const { items } = await call("pim_search_emails", {
       mailbox_id: roles.drafts,
@@ -607,6 +822,18 @@ await step("drafts of other clients", async () => {
   check(
     !(await jmap("Email/query", { filter })).ids.includes(attached),
     "Stalwart 0.15 does not find a PDF by hasAttachment",
+  );
+
+  const bare = await filesOf(attached);
+  const again = await call("pim_update_draft", {
+    email_id: attached,
+    ...change,
+  });
+  check(
+    bare[0]?.disposition === null &&
+      bare[0].name === "a.pdf" &&
+      JSON.stringify(await filesOf(again.email_id)) === JSON.stringify(bare),
+    `a file without a disposition stays: ${JSON.stringify(bare)}`,
   );
 
   const marked = await store({
@@ -777,6 +1004,423 @@ await step("attachments", async () => {
     await holding(Buffer.alloc(6_000_001, "a large file ")),
   );
   check(size === 6_000_001 && limit === 6_000_000, `one byte more: ${size}`);
+});
+
+await step("HTML and attachments", async () => {
+  const picture = Buffer.from([0x89, 0x50, 0x00, 0xff]);
+  const table = Buffer.from([0xb0, 0xa1, 0xb0, 0xdd, 0x0a]);
+  const inner = `From: ${friend}\r\nSubject: inner\r\n\r\ninner text`;
+  const parts = [
+    [
+      "Content-Type: image/png",
+      `Content-Disposition: inline; filename="${marker}.png"`,
+      "Content-ID: <logo@example.org>",
+      "Content-Language: ko, en",
+      "Content-Location: https://example.org/logo.png",
+      "Content-Transfer-Encoding: base64",
+      "",
+      picture.toString("base64"),
+    ],
+    [
+      "Content-Type: text/csv; charset=euc-kr",
+      'Content-Disposition: attachment; size=5; filename="=?utf-8?B?6rCA6rKpLmNzdg==?="',
+      "Content-Transfer-Encoding: base64",
+      "",
+      table.toString("base64"),
+    ],
+    [
+      "Content-Type: message/rfc822",
+      "Content-Disposition: attachment",
+      "",
+      inner,
+    ],
+    [
+      "Content-Type: text/csv",
+      'Content-Disposition: inline; filename="lines.csv"',
+      "Content-Transfer-Encoding: base64",
+      "",
+      Buffer.from("1\n2\n").toString("base64"),
+    ],
+    [
+      "Content-Type: image/png",
+      "Content-ID: <bare@example.org>",
+      "Content-Transfer-Encoding: base64",
+      "",
+      picture.toString("base64"),
+    ],
+    [
+      "Content-Type: application/xml; charset=us-ascii",
+      'Content-Disposition: attachment; filename="a.xml"',
+      "",
+      "<a/>",
+    ],
+    [
+      "Content-Type: text/csv; charset=us-ascii",
+      'Content-Disposition: attachment; filename="ascii.csv"',
+      "",
+      "1,2",
+    ],
+  ];
+  const source = await importEmail(
+    [
+      `From: ${friend}`,
+      `To: ${self}`,
+      `Subject: ${marker} source`,
+      "MIME-Version: 1.0",
+      "Content-Type: multipart/mixed; boundary=cut",
+      "",
+      "--cut",
+      "Content-Type: text/plain",
+      "",
+      "Seven files.",
+      ...parts.flatMap((part) => ["--cut", ...part]),
+      "--cut--",
+      "",
+    ].join("\r\n"),
+    roles.inbox!,
+  );
+  const reusable = await filesOf(source);
+  check(
+    reusable.length === 7 &&
+      reusable[4]!.disposition === null &&
+      reusable[5]!.charset === "us-ascii" &&
+      reusable[0]!.cid === "logo@example.org" &&
+      reusable[0]!.language.join() === "ko,en" &&
+      reusable[0]!.location === "https://example.org/logo.png" &&
+      reusable[1]!.name === "가격.csv" &&
+      reusable[1]!.charset === "euc-kr" &&
+      Buffer.from(reusable[2]!.base64, "base64").toString() === inner,
+    `the parts of another client: ${JSON.stringify(reusable)}`,
+  );
+  const { attachments } = await call("pim_get_email", { email_id: source });
+  const mail = {
+    to: [{ email: friend }],
+    subject: `${marker} html and files`,
+    text_body: "See the files. 가",
+    html_body: "<p>See the <b>files</b>. 가</p>\n<p>&amp;</p>",
+    attachments: [
+      ...attachments.map(({ blob_id }: Result) => ({
+        email_id: source,
+        blob_id,
+      })),
+      { name: 'new "가".csv', type: "text/csv", text: "가,1\n나,2\n" },
+      {
+        name: "new.bin",
+        type: "application/octet-stream",
+        base64: picture.toString("base64"),
+      },
+    ],
+  };
+  const none = { charset: null, cid: null, language: null, location: null };
+  const expected = [
+    ...reusable.map((part) => {
+      if (part.name === "lines.csv")
+        return { ...part, disposition: "attachment" };
+      return part.type === "message/rfc822"
+        ? { ...part, type: "application/octet-stream", name: "message.eml" }
+        : part;
+    }),
+    {
+      ...none,
+      name: 'new "가".csv',
+      type: "text/csv",
+      charset: "utf-8",
+      disposition: "attachment",
+      base64: Buffer.from("가,1\n나,2\n").toString("base64"),
+    },
+    {
+      ...none,
+      name: "new.bin",
+      type: "application/octet-stream",
+      disposition: "attachment",
+      base64: picture.toString("base64"),
+    },
+  ];
+  const sorted = (files: Result[]) =>
+    JSON.stringify(
+      files.map((file) =>
+        Object.entries(file).sort(([a], [b]) => (a < b ? -1 : 1)),
+      ),
+    );
+  const charsetsOf = async (email_id: string) => {
+    const { list } = await jmap("Email/get", {
+      ids: [email_id],
+      properties: ["attachments"],
+      bodyProperties: ["name", "headers"],
+    });
+    return list[0].attachments
+      .filter(({ headers }: Result) =>
+        headers.some(({ value }: Result) => /charset=/i.test(value)),
+      )
+      .map(({ name }: Result) => name)
+      .join();
+  };
+  const draft = await call("pim_create_draft", mail);
+  const files = await filesOf(draft.email_id);
+  check(
+    (await charsetsOf(source)) === "가격.csv,a.xml,ascii.csv" &&
+      (await charsetsOf(draft.email_id)) ===
+        '가격.csv,a.xml,ascii.csv,new "가".csv',
+    `the parts that name a charset: ${await charsetsOf(draft.email_id)}`,
+  );
+  check(
+    sorted(files) === sorted(expected),
+    `every file as it was: ${sorted(files)} instead of ${sorted(expected)}`,
+  );
+  const structure = await structureOf(draft.email_id);
+  check(
+    structure ===
+      "multipart/mixed(multipart/alternative(text/plain,text/html),image/png,text/csv,application/octet-stream,text/csv,image/png,application/xml,text/csv,text/csv,application/octet-stream)",
+    `the structure: ${structure}`,
+  );
+  await call("pim_delete_draft", { email_id: draft.email_id });
+  await refused("NOT_AN_ATTACHMENT", "pim_send_email", {
+    ...mail,
+    attachments: [{ email_id: mailId, blob_id: attachments[0].blob_id }],
+  });
+  await call("pim_send_email", mail);
+});
+
+await step("drafts of Bulwark", async () => {
+  const original = await call("pim_get_email", { email_id: mailId });
+  const contents = {
+    pdf: Buffer.from("%PDF-1.4 synthetic"),
+    csv: Buffer.from([0xb0, 0xa1, 0x2c, 0x31, 0x0a]),
+    png: Buffer.from([0x89, 0x50, 0x00, 0xff]),
+    eml: Buffer.from(`From: ${friend}\r\nSubject: inner\r\n\r\ninner`),
+  };
+  const { created } = await jmap("Blob/upload", {
+    create: Object.fromEntries(
+      Object.entries(contents).map(([name, bytes]) => [
+        name,
+        { data: [{ "data:asBase64": bytes.toString("base64") }] },
+      ]),
+    ),
+  });
+  const file = (blob: keyof typeof contents, type: string, name: string) => ({
+    blobId: created[blob].id,
+    type,
+    name,
+    disposition: "attachment",
+  });
+  // What createDraft of Bulwark 1.14.2 sends (lib/jmap/client.ts).
+  const common = {
+    from: [{ name: "Tester", email: self }],
+    to: [{ name: "Friend", email: friend }],
+    cc: [{ email: `copied-${self}` }],
+    subject: `Re: ${marker} hello`,
+    keywords: { $seen: true, $draft: true },
+    mailboxIds: { [roles.drafts!]: true },
+    inReplyTo: [original.message_id],
+    references: [original.message_id],
+  };
+  const withHtml = {
+    ...common,
+    bodyValues: {
+      text: { value: "as written" },
+      html: { value: "<p>as <b>written</b></p>" },
+    },
+    textBody: [{ partId: "text", type: "text/plain" }],
+    htmlBody: [{ partId: "html", type: "text/html" }],
+    attachments: [
+      file("pdf", "application/pdf", `${marker} report (1); "final".pdf`),
+      file("csv", "text/csv", "가격표 2030년 상반기 최종본 검토용.csv"),
+      {
+        ...file("png", "image/png", "logo.png"),
+        disposition: "inline",
+        cid: "0b5c9a52-synthetic@webmail",
+      },
+      file("eml", "message/rfc822", "inner.eml"),
+    ],
+  };
+  const store = async (draft: Result): Promise<string> => {
+    const answer = await jmap("Email/set", { create: { draft } });
+    check(answer.created?.draft, `stored: ${JSON.stringify(answer)}`);
+    return answer.created.draft.id;
+  };
+  const bodiesOf = async (email_id: string) => {
+    const { list } = await jmap("Email/get", {
+      ids: [email_id],
+      properties: ["bodyValues"],
+      fetchAllBodyValues: true,
+    });
+    return Object.values(list[0].bodyValues as Result)
+      .map(({ value }) => value)
+      .slice(0, 2);
+  };
+  const same = (a: unknown, b: unknown) =>
+    JSON.stringify(a) === JSON.stringify(b);
+  const change = {
+    to: [{ email: friend }],
+    subject: `Re: ${marker} hello`,
+    text_body: "changed",
+  };
+  const bodies = "multipart/alternative(text/plain,text/html)";
+  const others = "application/pdf,text/csv,image/png";
+  const files = `${others},application/octet-stream`;
+
+  let email_id = await store(withHtml);
+  const before = await filesOf(email_id);
+  check(
+    (await structureOf(email_id)) ===
+      `multipart/mixed(${bodies},${others},message/rfc822)` &&
+      same(
+        before.map(({ base64 }) => base64),
+        Object.values(contents).map((bytes) => bytes.toString("base64")),
+      ),
+    `what Stalwart stores: ${await structureOf(email_id)}`,
+  );
+  await refused("HTML_BODY_REQUIRED", "pim_update_draft", {
+    email_id,
+    ...change,
+  });
+  const update = async (more: Result) => {
+    const updated = await call("pim_update_draft", {
+      email_id,
+      ...change,
+      ...more,
+    });
+    check(updated.replaced === email_id, "the old draft is named");
+    await refused("NOT_FOUND", "pim_get_email", { email_id });
+    email_id = updated.email_id;
+  };
+  const html_body = "<p>chang<b>ed</b></p>";
+  await refused("ATTACHMENTS_REQUIRED", "pim_update_draft", {
+    email_id,
+    ...change,
+    html_body,
+  });
+  const { attachments } = await call("pim_get_email", { email_id });
+  await update({
+    html_body,
+    attachments: attachments.map(({ blob_id }: Result) => ({
+      email_id,
+      blob_id,
+    })),
+  });
+  const kept = before.map((part) =>
+    part.type === "message/rfc822"
+      ? { ...part, type: "application/octet-stream" }
+      : part,
+  );
+  check(
+    (await structureOf(email_id)) === `multipart/mixed(${bodies},${files})` &&
+      same(await bodiesOf(email_id), ["changed", html_body]),
+    `the new HTML: ${JSON.stringify(await bodiesOf(email_id))}`,
+  );
+  check(
+    same(await filesOf(email_id), kept),
+    `the attachments stay: ${JSON.stringify([kept, await filesOf(email_id)])}`,
+  );
+  const after = await call("pim_get_email", { email_id });
+  check(
+    after.thread_id === original.thread_id &&
+      after.cc[0]?.email === `copied-${self}`,
+    "the thread and the copy stay",
+  );
+  await update({ html_body: null });
+  check(
+    (await structureOf(email_id)) === `multipart/mixed(text/plain,${files})` &&
+      same(await filesOf(email_id), kept),
+    `null removes only the HTML: ${await structureOf(email_id)}`,
+  );
+  const [, table] = (await call("pim_get_email", { email_id })).attachments;
+  await update({
+    attachments: [
+      { email_id, blob_id: table.blob_id },
+      { name: "new.txt", type: "text/plain", text: "new" },
+    ],
+  });
+  const [first, second, third] = await filesOf(email_id);
+  check(
+    same(first, before[1]) && second?.name === "new.txt" && !third,
+    "the attachments that the call names",
+  );
+  await update({ attachments: [] });
+  check(
+    (await structureOf(email_id)) === "text/plain",
+    "no attachment is left",
+  );
+  await call("pim_delete_draft", { email_id });
+
+  email_id = await store({
+    ...common,
+    bodyValues: { "1": { value: "as written" } },
+    textBody: [{ partId: "1" }],
+    attachments: withHtml.attachments.slice(0, 3),
+  });
+  await update({});
+  check(
+    same(await filesOf(email_id), before.slice(0, 3)),
+    "the attachments of a plain text draft stay",
+  );
+  await call("pim_delete_draft", { email_id });
+
+  const page = [
+    '<p style="color: #123456">Dear Anna &amp; Bo,</p>',
+    `<p>the <b>plan</b> is 가 ready.  ${"and long ".repeat(200)}</p>`,
+    '<img src="cid:0b5c9a52-synthetic@webmail" alt="logo">',
+    `<img src="data:image/png;base64,${contents.png.toString("base64")}">`,
+    "<p>-- <br>Tester</p>",
+    "",
+  ].join("\r\n");
+  const words = "Dear Anna & Bo,\n\nthe plan is 가 ready. \n\n-- \nTester\n";
+  const attached = withHtml.attachments.slice(0, 3);
+  const bodyValues = { text: { value: words }, html: { value: page } };
+  email_id = await store({ ...withHtml, bodyValues, attachments: attached });
+  const only = async (more: Result) => {
+    ({ email_id } = await call("pim_update_draft", { email_id, ...more }));
+  };
+  const holds = async (text: string, html: string, what: string) => {
+    const { body } = await call("pim_get_email", {
+      email_id,
+      include_html: true,
+    });
+    check(
+      body.text === text && body.html === html,
+      `${what}: ${JSON.stringify(body)}`,
+    );
+    check(
+      same(await filesOf(email_id), before.slice(0, 3)),
+      `${what}, and the pictures and files stay`,
+    );
+  };
+  const html = page.replaceAll("\r\n", "\n");
+  await holds(words, html, "a draft with a signature and pictures");
+  await only({ subject: `Re: ${marker} hello again` });
+  await holds(words, html, "only the subject changes");
+  const { to } = await call("pim_get_email", { email_id });
+  check(to[0]?.name === "Friend", "the recipients stay");
+  await only({ edits: [{ old: "Anna & Bo", new: "Cleo <3" }] });
+  const named = [
+    words.replace("Anna & Bo", "Cleo <3"),
+    html.replace("Anna &amp; Bo", "Cleo &lt;3"),
+  ] as const;
+  await holds(...named, "one edit for both bodies");
+  const wrong = await refused("EDIT_REFUSED", "pim_update_draft", {
+    email_id,
+    edits: [
+      { old: "Cleo", new: "Dan" },
+      { old: "the plan", new: "a plan" },
+    ],
+  });
+  check(
+    same(wrong, { edit: 1, body: "html", found: 0 }),
+    `the edit that does not fit: ${JSON.stringify(wrong)}`,
+  );
+  await holds(...named, "a refused edit changes nothing");
+  await only({
+    edits: [
+      { old: "the plan", new: "a plan", in: "text" },
+      { old: "the <b>plan</b>", new: "a <i>plan</i>", in: "html" },
+    ],
+  });
+  await holds(
+    named[0].replace("the plan", "a plan"),
+    named[1].replace("the <b>plan</b>", "a <i>plan</i>"),
+    "one edit for each body",
+  );
+  await call("pim_delete_draft", { email_id });
 });
 
 await step("refused recipients", async () => {
@@ -1347,6 +1991,14 @@ await step("IDs of something else", async () => {
     ["pim_trash_emails", { email_ids: [thread_id] }],
     ["pim_create_draft", { ...letter, reply_to_email_id: thread_id }],
     ["pim_send_email", { ...letter, reply_to_email_id: thread_id }],
+    [
+      "pim_create_draft",
+      {
+        ...letter,
+        subject: "x",
+        attachments: [{ email_id: thread_id, blob_id: "x" }],
+      },
+    ],
     ["pim_update_draft", { ...letter, email_id: thread_id, subject: "x" }],
     ["pim_delete_draft", { email_id: thread_id }],
     ["pim_send_draft", { email_id: thread_id }],

@@ -131,6 +131,14 @@ export function unwrapped(text: string, contentType: string) {
     .replace(/^ /gm, "");
 }
 
+export const escaped = (text: string) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+export const asHtml = (text: string) => escaped(text).replace(/\r?\n/g, "<br>");
+
+/** Everything in HTML that is not shown as text: comments, hidden elements and tags. */
+export const markup =
+  /<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<(script|style|title)\b[^<>]*>[\s\S]*?(?:<\/\1\b[^<>]*>|$)|<[a-z/!?](?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^"'>]+)*(?:>|$)/gi;
+
 function encodingOf(bytes: Uint8Array, charset: string | null) {
   switch (charset?.toLowerCase()) {
     // Stalwart reports us-ascii for a text that names no charset.

@@ -267,7 +267,7 @@ export const textOf = ({ headers }: { headers: Header[] }, value: string) =>
     headers.find(({ name }) => name.toLowerCase() === "content-type")?.value ??
       "",
   );
-const bodyValue = z.object({
+export const bodyValue = z.object({
   value: z.string(),
   isTruncated: z.boolean(),
   isEncodingProblem: z.boolean().optional(),

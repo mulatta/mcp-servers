@@ -93,8 +93,8 @@ the blob, no client lists it, and it expires after
 
 | Area | Read | Write |
 | --- | --- | --- |
-| Mail | Search, one email, the contents of an attachment, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, reporting spam and taking a report back, trash, permanent deletion, drafts, sending |
-| Mail, **not built yet** | | HTML bodies, attachments, reply to all, forwarding |
+| Mail | Search, one email, the contents of an attachment, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, reporting spam and taking a report back, trash, permanent deletion, drafts and sending with HTML and attachments |
+| Mail, **not built yet** | | Reply to all, forwarding |
 | Calendar | Calendars, events in a time range, one event | Create, change and delete events without participants, create, rename and colour a calendar |
 | Calendar, **not built yet** | Reminders | Recurring events, reminders |
 | Contacts | Address books, search, one card, the members of a group | Create, change, move and delete a card, create a group, add and remove members, create and rename an address book |
@@ -202,6 +202,29 @@ as text. A new text removes the HTML body, and the result says so.
   charset. Otherwise it comes as base64, because wrong characters would look like
   the contents of the file.
 
+### Writing HTML and attachments
+
+- An HTML body stands beside a text body, never alone. Some clients show only
+  text, and `pim_get_email` returns the text.
+- An attachment is a part of an email of the account or a new file in the call. The
+  server copies a part inside Stalwart, so its contents never pass through the
+  agent. A blob ID is accepted only when the named email lists it as an
+  attachment, the same as for reading.
+- New files are at most 200,000 bytes together, because the agent writes them out
+  in the call. Parts of emails have no limit of this server. Stalwart limits one
+  email to 50 MB by default. One call takes at most 20 attachments.
+- A copied part keeps what Stalwart lists of it: name, type, charset, disposition,
+  content ID, language and location. It gains nothing either: a picture without a
+  disposition stays without one. A text becomes an attachment when it was
+  inline, because Stalwart changes the line ends of an inline text.
+- An attached email becomes a file with the type `application/octet-stream` and a name
+  that ends in `.eml`. Stalwart writes a `message/rfc822` part in base64, which that
+  type does not allow, so receivers would see an email without headers. The rule covers
+  every `message/*` part, copied or new.
+- New files are uploaded before the email is stored. When a later step fails, the
+  uploads belong to no email, no client lists them, and Stalwart deletes them
+  after an hour by default.
+
 ### Sending
 
 Stalwart accepts a submission even when it refuses every recipient, so an
@@ -242,15 +265,49 @@ accepted submission is not a sent mail.
 An email cannot be edited in JMAP. Changing a draft stores a new email and
 deletes the old one, and three rules follow.
 
-- The new draft keeps what the caller does not change: the sender, the cc and
-  bcc, the thread headers, the mailboxes, the tags and every other keyword except
-  the mark of an unfinished send.
+- A call changes only what it names. The new draft keeps the rest: the sender, the
+  recipients, the subject, both bodies, the attachments, the thread headers, the
+  mailboxes, the tags and every other keyword except the mark of an unfinished send.
+- `edits` changes a few words of a body without the agent writing the body out. An agent
+  that wrote the HTML of a webmail client again would lose its formatting, its signature
+  or its pictures, and would spend a long answer on it. An edit names the old words, as
+  in the tools that edit files, and they have to be there exactly once. Everything
+  fits or nothing is changed.
+- Without `in`, an edit is about the message and not about its HTML. It holds for the
+  text and for the HTML, so the two versions stay the same. It is refused when the words
+  stand only in a tag, such as in the address of a link, or inside an entity such as
+  `&#39;`, because the reader would see no change or another sign.
 - A draft that holds something the tool cannot carry over is refused and stays
-  as it is. That is anything besides a single part of plain text, or a header that is not known to
-  be safe to lose. Safe are the headers that the tool or every client writes,
-  `User-Agent`, and `X-Bulwark-Signature`. The last one says whether the old text
-  ends with the signature, which the new text makes obsolete. Without it, Bulwark
-  looks at the text itself.
+  as it is. The tool knows one shape, which Bulwark writes too: one text, at most
+  one HTML version of it, and attachments after them. Any other part is refused,
+  such as a text that no client marked as attached, because it could be a body.
+- A header is refused unless it is known to be safe to lose. Safe are the headers
+  that the tool or every client writes, `User-Agent`, and `X-Bulwark-Signature`. The
+  last one says whether the old text ends with the signature, which a change of the
+  text can make wrong. Without it, Bulwark looks at the text itself. Several headers of
+  one name and named groups of addresses are refused, because Stalwart shows only
+  the last header and leaves the name of the group out.
+- The text may have the parameter `format=flowed`, which Thunderbird writes. The new
+  text lacks it, so a text that stays gets each paragraph as one line, and each line
+  break of a text in the call stays one. The lines are joined before the edits. An edit
+  can leave a space at the end of a line, which would then look like a break that the
+  client added. `pim_get_email` joins them in the same way, so that an agent can name
+  the words that it has seen. HTML may have no parameter but its charset.
+- A body that stays is refused when Stalwart cut it or could not read its encoding or
+  its charset, because the new draft would hold the damaged text.
+- An attachment keeps its name, type, charset, disposition, content ID, language
+  and location. When it has another header or parameter, such as a description or a
+  size, the draft is refused, because the tool copies only what is named here.
+  Stalwart could write more headers of a part, and each one would need its own copy.
+  A name in the encoded form `filename*` (RFC 2231) counts as the name. A draft is
+  refused when Stalwart cannot decode a name, or when a part has the name in both
+  forms, because Stalwart shows only one of them.
+- A draft with HTML needs an answer about the HTML. Clients show the HTML, so a new
+  text alone would leave the old message on the screen. A call with
+  `text_body` gives `html_body` too, or `null` to remove the HTML. Without either it is
+  refused.
+- An attached email would become a file with another type and name. A draft that has one
+  is therefore refused until the call names the attachments.
 - The old draft is deleted only after the new one is stored, in a request of its
   own. New mail between the two requests does not stop the deletion. A change to
   the old draft does, because the new one lacks that change. The error then

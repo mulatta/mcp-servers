@@ -243,11 +243,11 @@ tools under [Read tools](#read-tools) have the effect `read`. The others are:
 | `pim_report_not_spam` | `change` | Moves from Junk or Trash to the Inbox, marks as not spam and teaches the spam filter |
 | `pim_trash_emails` | `change` | Teaches the spam filter nothing |
 | `pim_destroy_emails` | `destroy` | Only mail solely in Trash or Junk. Stalwart keeps a copy of mail that taught the spam filter |
-| `pim_create_draft` | `change` | |
-| `pim_update_draft` | `change` | Replaces the draft. Refuses one with attachments, HTML or headers that it would lose |
+| `pim_create_draft` | `change` | Text, HTML and attachments |
+| `pim_update_draft` | `change` | Changes only what the call names, also single words. Refuses a draft with parts or headers that it would lose |
 | `pim_delete_draft` | `destroy` | |
 | `pim_send_draft` | `send` | Refuses a draft whose earlier send has no confirmed end |
-| `pim_send_email` | `send` | |
+| `pim_send_email` | `send` | Text, HTML and attachments |
 | `pim_save_sieve_script` | `change` | Activates nothing and refuses to overwrite the active script |
 | `pim_activate_sieve_script` | `send` | A script can forward mail |
 | `pim_delete_sieve_script` | `destroy` | Never the active script |
@@ -297,13 +297,46 @@ pass only descriptions and error messages to the model.
   messages with `$draft` in the Drafts mailbox (`NOT_A_DRAFT` otherwise) and
   never reach `EmailSubmission`. A reply (`reply_to_email_id`) threads under the
   original.
+- **HTML and attachments.** `pim_create_draft`, `pim_update_draft` and
+  `pim_send_email` take
+  `html_body` beside the required `text_body`, and up to 20 `attachments`. An
+  attachment is a part of an email of the account (`email_id` and `blob_id` from
+  `pim_get_email`) or a new file (`name`, `type`, and `text` or `base64`). New files
+  are at most 200,000 bytes together. An attached email, with a type such as
+  `message/rfc822`, becomes an `application/octet-stream` whose name ends in `.eml`,
+  because Stalwart would write it in an encoding that receivers cannot read. A part
+  of an email is copied inside Stalwart with its name, type, charset, disposition and
+  content ID. An inline text becomes an attachment. Stalwart limits one email to 50 MB
+  by default and refuses a larger one with `INVALID_REQUEST`.
 - **A changed draft is a new email.** Emails are immutable in JMAP, so
   `pim_update_draft` stores a new draft and then deletes the old one; use the
-  returned ID. The sender, cc, bcc, thread headers, mailboxes and keywords stay
-  unless the call changes them. A draft with an attachment, an HTML part or a
-  header that the tool would lose, such as `Reply-To` or `X-Priority`, is refused
-  with `DRAFT_CONTENT_REFUSED`. Bulwark stores a draft as HTML unless its
-  composer is set to plain text, so most drafts written there are refused.
+  returned ID. Everything that the call does not name stays: sender, recipients,
+  subject, text, HTML, attachments, thread headers, mailboxes and keywords.
+  `attachments` replaces the whole list,
+  so it repeats the parts to keep with the `email_id` of the draft itself. A draft
+  with an attached email is refused with `ATTACHMENTS_REQUIRED` unless the call gives
+  `attachments`, because the email gets another type and name.
+- **Changing a draft with HTML.** Bulwark stores a draft as HTML unless its composer
+  is set to plain text. A call that gives `text_body` then has to give `html_body` too,
+  or `null` to remove the HTML, and is refused with `HTML_BODY_REQUIRED` otherwise. A new
+  `html_body` alone leaves the text as it is.
+- **Changing a few words of a draft.** `edits` is a list of up to 50 `{ old, new }`, in
+  place of `text_body` and `html_body`. Each replaces `old`, which must be there exactly
+  once, in the text and in the HTML, where both are escaped. A line break in `new`
+  becomes `<br>` there. Formatting, signature and pictures stay. When formatting
+  splits the words, `in` names one body, `text` or `html`, and the strings for `html`
+  are raw HTML, as `include_html` of `pim_get_email` shows it. When one edit does not
+  fit, the call is refused with `EDIT_REFUSED` and changes nothing.
+- **Drafts that are not changed.** A draft is refused with `DRAFT_CONTENT_REFUSED`
+  when it has parts other than one text, one HTML version and attachments, a named
+  group of addresses, several headers of one name, or a header that the tool would
+  lose, such as `Reply-To`, `X-Priority` or the description of an attachment.
+  So is one whose HTML has another parameter than its charset, and one with a body to
+  keep whose encoding or charset Stalwart cannot read.
+- **Line breaks of Thunderbird drafts.** Thunderbird marks its text as `format=flowed`,
+  where a line that ends in a space goes on in the next one. The new text has no such
+  mark. A text that stays gets each paragraph as one line, as `pim_get_email` shows it,
+  and `edits` finds its words there. Each line break in `text_body` stays one.
 - **Sending** submits the message and, once Stalwart accepts it, files it in
   Sent without `$draft`. It cannot be recalled. The result lists `recipients`
   with `email` and `status`: `queued`, or `refused` with the server's
@@ -404,7 +437,7 @@ draft may still have the keyword. After a failed `delete_old_draft`,
 | ----------------------- | --------------------------------------------------------------------------- |
 | `AUTH_REQUIRED` | Stalwart refused the password, which may be revoked. Issue a new one and restart. |
 | `NOT_FOUND` | The item does not exist, this account cannot see it, or the ID belongs to another kind of item. An email gets a new ID when Stalwart joins two conversations, so search again. |
-| `NOT_AN_ATTACHMENT` | The email has no attachment with this `blob_id`. Take it from `pim_get_email` for the same email. |
+| `NOT_AN_ATTACHMENT` | The email has no attachment with this `blob_id`. Take it from `pim_get_email` for the same email. Nothing was changed. |
 | `ATTACHMENT_TOO_LARGE` | The attachment is larger than `max_bytes`, or than this server returns, and nothing of it is returned. Call again with at least `details.size`, unless that is above `details.limit`. |
 | `INVALID_REQUEST` | Stalwart rejected the input. |
 | `RESULT_TOO_LARGE` | The result of a read would make a response above 16 MiB, and nothing of it is returned. `details` has the `size` and the `limit` in bytes. For `pim_get_email`, leave `include_html` out or give `max_body_bytes`. |
@@ -424,7 +457,10 @@ draft may still have the keyword. After a failed `delete_old_draft`,
 | `NOT_A_GROUP` | The contact is not a group card. Nothing was changed. |
 | `NOT_A_DRAFT` | The email is not a draft in Drafts. Nothing was changed. |
 | `IDENTITY_REQUIRED` | No identity has the From address of the draft. Pass `identity_id`, whose address the mail servers then see and to which bounces go. Nothing was changed. |
-| `DRAFT_CONTENT_REFUSED` | The draft has an attachment, an HTML part, a named group of recipients, several To, Cc or Bcc headers, or a header that the tool would lose. Nothing was changed. |
+| `DRAFT_CONTENT_REFUSED` | The draft has several headers of one name, a named group of addresses, a header that the tool would lose, parts other than one text, one HTML version of it and attachments, or a body to keep that Stalwart cannot read. Nothing was changed. |
+| `EDIT_REFUSED` | The `old` of an edit is not exactly once in a body. `details` has the place of the `edit` in the list, counted from 0, the `body`, and how often it was `found`. Nothing was changed. |
+| `HTML_BODY_REQUIRED` | The draft has an HTML body, which would still show the old text. Beside `text_body`, pass `html_body`, or `null` to remove the HTML, or pass `edits` instead. Nothing was changed. |
+| `ATTACHMENTS_REQUIRED` | The draft has an attached email, which the new draft can only hold as a file with a name in `.eml`. Pass `attachments` as the whole list. Nothing was changed. |
 | `SEND_UNFINISHED` | Another call is sending the draft, or an earlier send of it has no confirmed end. Look in Sent and ask the owner. `pim_update_draft` makes a new draft that can be sent. Nothing was changed. |
 | `NOT_IN_TRASH` | An email to destroy is not solely in Trash or Junk. Nothing was changed. |
 | `TRASH_REFUSED` | Mail is not filed in Trash or Junk while it stays elsewhere, because Stalwart later deletes it everywhere. Nothing was changed. |

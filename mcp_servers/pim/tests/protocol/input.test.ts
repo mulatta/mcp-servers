@@ -16,8 +16,42 @@ test.each<[string, Record<string, unknown>, string]>([
   ["pim_set_email_flags", { email_ids: ["e1"] }, "Give seen, flagged, "],
   ["pim_update_mailbox", { mailbox_id: "m1" }, "Give name or parent_id"],
   ["pim_create_draft", { to, text_body: "x" }, "Give subject or reply_to_"],
-  ["pim_update_draft", { email_id: "d1", to, text_body: "x" }, "Give subject"],
+  ["pim_update_draft", { email_id: "d1" }, "Give at least one field"],
+  ["pim_update_draft", { email_id: "d1", edits: [] }, "Too small"],
+  ...[{ text_body: "x" }, { html_body: "x" }, { html_body: null }].map(
+    (body): [string, Record<string, unknown>, string] => [
+      "pim_update_draft",
+      { email_id: "d1", edits: [{ old: "a", new: "b" }], ...body },
+      "Give edits, or text_body and html_body",
+    ],
+  ),
+  [
+    "pim_update_draft",
+    { email_id: "d1", edits: [{ old: "a", new: "a" }] },
+    "new that differs from old",
+  ],
   ["pim_send_email", { to, text_body: "x" }, "Give subject or reply_to_"],
+  ...(
+    [
+      [{ name: "a.txt", type: "text/plain" }, "one of text and base64"],
+      [
+        { name: "a.txt", type: "text/plain", text: "a", base64: "YQ==" },
+        "one of text and base64",
+      ],
+      [{ email_id: "e1", blob_id: "b1", name: "a.txt" }, 'key: "name"'],
+      [{ name: "a\r\nBcc: x", type: "text/plain", text: "a" }, "no line break"],
+      [
+        { name: "a.txt", type: "text/plain\r\nX: y", text: "a" },
+        "type is one like text/csv",
+      ],
+      [{ name: "a.eml", type: "multipart/mixed", text: "a" }, "not multipart"],
+      [{ name: "a.txt", type: "text/plain", text: "" }, "Too small"],
+    ] as const
+  ).map(([attachment, message]): [string, Record<string, unknown>, string] => [
+    "pim_send_email",
+    { to, subject: "x", text_body: "x", attachments: [attachment] },
+    message,
+  ]),
   ["pim_set_vacation", {}, "Give at least one field"],
   [
     "pim_search_events",
