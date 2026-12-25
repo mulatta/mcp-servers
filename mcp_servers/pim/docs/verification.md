@@ -1,5 +1,22 @@
 # Verification record
 
+## 2026-12-25: HTML and attachments in new mail
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. A draft
+took seven parts of an email that another client wrote: an inline picture with a
+content ID, languages and a location, a text in EUC-KR, an attached email, an
+inline text whose lines end with a line feed, a picture without a disposition, and
+an XML file and a text with the charset `us-ascii`. It also took two new files. Each
+part read back with the same name, type, charset, disposition, content ID, language,
+location and bytes, except that the inline text became an attachment and the attached
+email became the file `message.eml`. The same mail was sent, and the second account
+received its HTML and all nine files. The email parser of Python found the subject of
+the attached email in what that account received. It found none in a
+`message/rfc822` part that Stalwart had written, because that part was in base64.
+
+Not shown: an email above the size limit of Stalwart, how mail clients display an
+attached email of either type, and an account without the permission to upload.
+
 ## 2026-12-25: contents of attachments
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. One email

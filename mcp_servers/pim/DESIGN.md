@@ -93,8 +93,8 @@ the blob, no client lists it, and it expires after
 
 | Area | Read | Write |
 | --- | --- | --- |
-| Mail | Search, one email, the contents of an attachment, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, reporting spam and taking a report back, trash, permanent deletion, drafts, sending |
-| Mail, **not built yet** | | HTML bodies, attachments, reply to all, forwarding |
+| Mail | Search, one email, the contents of an attachment, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, reporting spam and taking a report back, trash, permanent deletion, drafts and sending with HTML and attachments |
+| Mail, **not built yet** | | Changing a draft that has HTML or attachments, reply to all, forwarding |
 | Calendar | Calendars, events in a time range, one event | Create, change and delete events without participants, create, rename and colour a calendar |
 | Calendar, **not built yet** | Reminders | Recurring events, reminders |
 | Contacts | Address books, search, one card, the members of a group | Create, change, move and delete a card, create a group, add and remove members, create and rename an address book |
@@ -201,6 +201,29 @@ as text. A new text removes the HTML body, and the result says so.
 - A `text/*` attachment comes as text only when all of its bytes are valid in its
   charset. Otherwise it comes as base64, because wrong characters would look like
   the contents of the file.
+
+### Writing HTML and attachments
+
+- An HTML body stands beside a text body, never alone. Some clients show only
+  text, and `pim_get_email` returns the text.
+- An attachment is a part of an email of the account or a new file in the call. The
+  server copies a part inside Stalwart, so its contents never pass through the
+  agent. A blob ID is accepted only when the named email lists it as an
+  attachment, the same as for reading.
+- New files are at most 200,000 bytes together, because the agent writes them out
+  in the call. Parts of emails have no limit of this server. Stalwart limits one
+  email to 50 MB by default. One call takes at most 20 attachments.
+- A copied part keeps what Stalwart lists of it: name, type, charset, disposition,
+  content ID, language and location. It gains nothing either: a picture without a
+  disposition stays without one. A text becomes an attachment when it was
+  inline, because Stalwart changes the line ends of an inline text.
+- An attached email becomes a file with the type `application/octet-stream` and a name
+  that ends in `.eml`. Stalwart writes a `message/rfc822` part in base64, which that
+  type does not allow, so receivers would see an email without headers. The rule covers
+  every `message/*` part, copied or new.
+- New files are uploaded before the email is stored. When a later step fails, the
+  uploads belong to no email, no client lists them, and Stalwart deletes them
+  after an hour by default.
 
 ### Sending
 

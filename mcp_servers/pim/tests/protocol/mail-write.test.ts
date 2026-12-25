@@ -385,9 +385,27 @@ describe("IDs of something else", () => {
   });
 
   const letter = { to: [{ email: "a@example.test" }], text_body: "Hi" };
+  const file = {
+    blobId: "b1",
+    name: "a.pdf",
+    type: "application/pdf",
+    charset: null,
+    headers: [],
+  };
   test.each<[string, Record<string, unknown>]>([
     ["pim_create_draft", { ...letter, reply_to_email_id: "t1" }],
     ["pim_send_email", { ...letter, reply_to_email_id: "t1" }],
+    [
+      "pim_create_draft",
+      {
+        ...letter,
+        subject: "x",
+        attachments: ["e1", "t1"].map((email_id) => ({
+          email_id,
+          blob_id: "b1",
+        })),
+      },
+    ],
     ["pim_update_draft", { ...letter, email_id: "t1", subject: "x" }],
     [
       "pim_update_draft",
@@ -404,6 +422,7 @@ describe("IDs of something else", () => {
       mailboxIds: { drafts: true },
       keywords: { $draft: true },
       to: letter.to,
+      attachments: [file],
     };
     const mail = new Mail(draft);
     env.stalwart.jmap = (calls) =>

@@ -204,6 +204,8 @@ in
   };
 
   testScript = ''
+    import base64
+    import email
     import json
     import re
     from datetime import date
@@ -330,7 +332,7 @@ in
         def curl(path, extra=""):
             return json.loads(machine.succeed(f"curl -sf -u '{user}:{secret}' {extra}http://127.0.0.1:8080{path}"))
         account = curl("/jmap/session")["primaryAccounts"]["urn:ietf:params:jmap:mail"]
-        using = ["core", "mail", "submission", "vacationresponse"]
+        using = ["core", "mail", "submission", "vacationresponse", "blob"]
         request = {
             "using": [f"urn:ietf:params:jmap:{name}" for name in using],
             "methodCalls": [[name, {"accountId": account, **args}, str(n)] for n, (name, args) in enumerate(calls)],
@@ -405,7 +407,7 @@ in
 
     with subtest("sent mail reached the other account"):
         once = [f"once {n}" for n in range(1, 6)] + ["replaced"]
-        expected = {"hello", "draft", "partly refused", *once}
+        expected = {"hello", "draft", "html and files", "partly refused", *once}
         for _ in range(60):
             _, (_, mail) = jmap(
                 "friend", friend_secret,
@@ -415,12 +417,65 @@ in
                     "properties": ["subject"],
                 }],
             )
-            arrived = [email["subject"].split(" ", 1)[-1] for email in mail["list"]]
+            arrived = [found["subject"].split(" ", 1)[-1] for found in mail["list"]]
             if expected <= set(arrived):
                 break
             machine.sleep(1)
         assert expected <= set(arrived), arrived
         assert all(arrived.count(subject) == 1 for subject in once), arrived
+
+        received = mail["list"][arrived.index("html and files")]["id"]
+        [_, answer] = jmap("friend", friend_secret, ["Email/get", {
+            "ids": [received],
+            "properties": ["htmlBody", "bodyValues", "attachments"],
+            "fetchHTMLBodyValues": True,
+        }])[0]
+        message = answer["list"][0]
+        html = message["bodyValues"][message["htmlBody"][0]["partId"]]["value"]
+        assert html == "<p>See the <b>files</b>. 가</p>\n<p>&amp;</p>", html
+        files = message["attachments"]
+        types = [
+            "image/png", "text/csv", "application/octet-stream", "text/csv", "image/png",
+            "application/xml", "text/csv", "text/csv", "application/octet-stream",
+        ]
+        assert [file["type"] for file in files] == types, files
+        assert files[7]["name"] == 'new "가".csv', files
+        [_, answer] = jmap("friend", friend_secret, ["Blob/get", {
+            "ids": [files[7]["blobId"]], "properties": ["data:asText"],
+        }])[0]
+        assert answer["list"][0]["data:asText"] == "가,1\n나,2\n", answer
+
+    with subtest("a receiver can read an attached email"):
+        def parsed(email_id):
+            [_, found] = jmap("friend", friend_secret, ["Email/get", {"ids": [email_id], "properties": ["blobId"]}])[0]
+            [_, blobs] = jmap("friend", friend_secret, ["Blob/get", {
+                "ids": [found["list"][0]["blobId"]], "properties": ["data:asBase64"],
+            }])[0]
+            return email.message_from_bytes(base64.b64decode(blobs["list"][0]["data:asBase64"]))
+
+        [eml] = [part for part in parsed(received).walk() if part.get_filename() == "message.eml"]
+        assert email.message_from_bytes(eml.get_payload(decode=True))["Subject"] == "inner", eml
+
+        (_, uploaded), (_, boxes) = jmap(
+            "friend", friend_secret,
+            ["Blob/upload", {"create": {"eml": {"data": [{"data:asText": "Subject: inner\r\n\r\ntext"}]}}}],
+            ["Mailbox/get", {"ids": None, "properties": ["role"]}],
+        )
+        inbox = next(box["id"] for box in boxes["list"] if box["role"] == "inbox")
+        [_, stored] = jmap("friend", friend_secret, ["Email/set", {"create": {"mail": {
+            "mailboxIds": {inbox: True},
+            "attachments": [{
+                "blobId": uploaded["created"]["eml"]["id"],
+                "type": "message/rfc822",
+                "disposition": "attachment",
+            }],
+        }}}])[0]
+        [part] = [
+            part for part in parsed(stored["created"]["mail"]["id"]).walk()
+            if part.get_content_type() == "message/rfc822"
+        ]
+        assert part["Content-Transfer-Encoding"] == "base64", part
+        assert part.get_payload(0)["Subject"] is None, part
 
     with subtest("Stalwart purges mail in Trash or Junk that is also elsewhere"):
         def friend_mail(method, arguments):

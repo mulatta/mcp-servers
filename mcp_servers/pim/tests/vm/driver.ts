@@ -187,6 +187,31 @@ async function importEmail(
   return imported.created.mail.id;
 }
 
+async function filesOf(email_id: string): Promise<Result[]> {
+  const { list } = await jmap("Email/get", {
+    ids: [email_id],
+    properties: ["attachments"],
+  });
+  const files: Result[] = list[0].attachments;
+  const blobs = await jmap("Blob/get", {
+    ids: files.map(({ blobId }) => blobId),
+    properties: ["data:asBase64"],
+  });
+  return files.map(({ blobId, partId, size, ...file }) => ({
+    ...file,
+    base64: blobs.list.find(({ id }: Result) => id === blobId)["data:asBase64"],
+  }));
+}
+async function structureOf(email_id: string) {
+  const { list } = await jmap("Email/get", {
+    ids: [email_id],
+    properties: ["bodyStructure"],
+  });
+  const show = ({ type, subParts }: Result): string =>
+    subParts ? `${type}(${subParts.map(show).join()})` : type;
+  return show(list[0].bodyStructure);
+}
+
 const marker = `pim-vm-${crypto.randomUUID().slice(0, 8)}`;
 const word = marker.replaceAll("-", "");
 const roles: Record<string, string> = {};
@@ -779,6 +804,181 @@ await step("attachments", async () => {
   check(size === 6_000_001 && limit === 6_000_000, `one byte more: ${size}`);
 });
 
+await step("HTML and attachments", async () => {
+  const picture = Buffer.from([0x89, 0x50, 0x00, 0xff]);
+  const table = Buffer.from([0xb0, 0xa1, 0xb0, 0xdd, 0x0a]);
+  const inner = `From: ${friend}\r\nSubject: inner\r\n\r\ninner text`;
+  const parts = [
+    [
+      "Content-Type: image/png",
+      `Content-Disposition: inline; filename="${marker}.png"`,
+      "Content-ID: <logo@example.org>",
+      "Content-Language: ko, en",
+      "Content-Location: https://example.org/logo.png",
+      "Content-Transfer-Encoding: base64",
+      "",
+      picture.toString("base64"),
+    ],
+    [
+      "Content-Type: text/csv; charset=euc-kr",
+      'Content-Disposition: attachment; size=5; filename="=?utf-8?B?6rCA6rKpLmNzdg==?="',
+      "Content-Transfer-Encoding: base64",
+      "",
+      table.toString("base64"),
+    ],
+    [
+      "Content-Type: message/rfc822",
+      "Content-Disposition: attachment",
+      "",
+      inner,
+    ],
+    [
+      "Content-Type: text/csv",
+      'Content-Disposition: inline; filename="lines.csv"',
+      "Content-Transfer-Encoding: base64",
+      "",
+      Buffer.from("1\n2\n").toString("base64"),
+    ],
+    [
+      "Content-Type: image/png",
+      "Content-ID: <bare@example.org>",
+      "Content-Transfer-Encoding: base64",
+      "",
+      picture.toString("base64"),
+    ],
+    [
+      "Content-Type: application/xml; charset=us-ascii",
+      'Content-Disposition: attachment; filename="a.xml"',
+      "",
+      "<a/>",
+    ],
+    [
+      "Content-Type: text/csv; charset=us-ascii",
+      'Content-Disposition: attachment; filename="ascii.csv"',
+      "",
+      "1,2",
+    ],
+  ];
+  const source = await importEmail(
+    [
+      `From: ${friend}`,
+      `To: ${self}`,
+      `Subject: ${marker} source`,
+      "MIME-Version: 1.0",
+      "Content-Type: multipart/mixed; boundary=cut",
+      "",
+      "--cut",
+      "Content-Type: text/plain",
+      "",
+      "Seven files.",
+      ...parts.flatMap((part) => ["--cut", ...part]),
+      "--cut--",
+      "",
+    ].join("\r\n"),
+    roles.inbox!,
+  );
+  const reusable = await filesOf(source);
+  check(
+    reusable.length === 7 &&
+      reusable[4]!.disposition === null &&
+      reusable[5]!.charset === "us-ascii" &&
+      reusable[0]!.cid === "logo@example.org" &&
+      reusable[0]!.language.join() === "ko,en" &&
+      reusable[0]!.location === "https://example.org/logo.png" &&
+      reusable[1]!.name === "가격.csv" &&
+      reusable[1]!.charset === "euc-kr" &&
+      Buffer.from(reusable[2]!.base64, "base64").toString() === inner,
+    `the parts of another client: ${JSON.stringify(reusable)}`,
+  );
+  const { attachments } = await call("pim_get_email", { email_id: source });
+  const mail = {
+    to: [{ email: friend }],
+    subject: `${marker} html and files`,
+    text_body: "See the files. 가",
+    html_body: "<p>See the <b>files</b>. 가</p>\n<p>&amp;</p>",
+    attachments: [
+      ...attachments.map(({ blob_id }: Result) => ({
+        email_id: source,
+        blob_id,
+      })),
+      { name: 'new "가".csv', type: "text/csv", text: "가,1\n나,2\n" },
+      {
+        name: "new.bin",
+        type: "application/octet-stream",
+        base64: picture.toString("base64"),
+      },
+    ],
+  };
+  const none = { charset: null, cid: null, language: null, location: null };
+  const expected = [
+    ...reusable.map((part) => {
+      if (part.name === "lines.csv")
+        return { ...part, disposition: "attachment" };
+      return part.type === "message/rfc822"
+        ? { ...part, type: "application/octet-stream", name: "message.eml" }
+        : part;
+    }),
+    {
+      ...none,
+      name: 'new "가".csv',
+      type: "text/csv",
+      charset: "utf-8",
+      disposition: "attachment",
+      base64: Buffer.from("가,1\n나,2\n").toString("base64"),
+    },
+    {
+      ...none,
+      name: "new.bin",
+      type: "application/octet-stream",
+      disposition: "attachment",
+      base64: picture.toString("base64"),
+    },
+  ];
+  const sorted = (files: Result[]) =>
+    JSON.stringify(
+      files.map((file) =>
+        Object.entries(file).sort(([a], [b]) => (a < b ? -1 : 1)),
+      ),
+    );
+  const charsetsOf = async (email_id: string) => {
+    const { list } = await jmap("Email/get", {
+      ids: [email_id],
+      properties: ["attachments"],
+      bodyProperties: ["name", "headers"],
+    });
+    return list[0].attachments
+      .filter(({ headers }: Result) =>
+        headers.some(({ value }: Result) => /charset=/i.test(value)),
+      )
+      .map(({ name }: Result) => name)
+      .join();
+  };
+  const draft = await call("pim_create_draft", mail);
+  const files = await filesOf(draft.email_id);
+  check(
+    (await charsetsOf(source)) === "가격.csv,a.xml,ascii.csv" &&
+      (await charsetsOf(draft.email_id)) ===
+        '가격.csv,a.xml,ascii.csv,new "가".csv',
+    `the parts that name a charset: ${await charsetsOf(draft.email_id)}`,
+  );
+  check(
+    sorted(files) === sorted(expected),
+    `every file as it was: ${sorted(files)} instead of ${sorted(expected)}`,
+  );
+  const structure = await structureOf(draft.email_id);
+  check(
+    structure ===
+      "multipart/mixed(multipart/alternative(text/plain,text/html),image/png,text/csv,application/octet-stream,text/csv,image/png,application/xml,text/csv,text/csv,application/octet-stream)",
+    `the structure: ${structure}`,
+  );
+  await call("pim_delete_draft", { email_id: draft.email_id });
+  await refused("NOT_AN_ATTACHMENT", "pim_send_email", {
+    ...mail,
+    attachments: [{ email_id: mailId, blob_id: attachments[0].blob_id }],
+  });
+  await call("pim_send_email", mail);
+});
+
 await step("refused recipients", async () => {
   if (!nobody) return;
   const inDrafts = async (email_id: string) => {
@@ -1347,6 +1547,14 @@ await step("IDs of something else", async () => {
     ["pim_trash_emails", { email_ids: [thread_id] }],
     ["pim_create_draft", { ...letter, reply_to_email_id: thread_id }],
     ["pim_send_email", { ...letter, reply_to_email_id: thread_id }],
+    [
+      "pim_create_draft",
+      {
+        ...letter,
+        subject: "x",
+        attachments: [{ email_id: thread_id, blob_id: "x" }],
+      },
+    ],
     ["pim_update_draft", { ...letter, email_id: thread_id, subject: "x" }],
     ["pim_delete_draft", { email_id: thread_id }],
     ["pim_send_draft", { email_id: thread_id }],

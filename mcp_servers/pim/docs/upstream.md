@@ -263,8 +263,10 @@ Shown by the VM test, except where the source of 0.15.5 is named.
 - The `size` of a text attachment in `Email/get` counts the text after Stalwart
   converted it to UTF-8, not the bytes of the file. `Blob/get` gives the size of
   the file, and `pim_get_attachment` compares that one with its limit.
-- `Email/get` gives the charset `us-ascii` for a text that names none. The text is
-  often UTF-8, which includes ASCII, so this server reads both as UTF-8.
+- `Email/get` gives the charset `us-ascii` for a text that names none. The `headers`
+  of the part, which it gives when `bodyProperties` asks for them, show whether the
+  part names it. The text is often UTF-8, which includes ASCII, so this server reads
+  both as UTF-8.
 - `Blob/get` with `length` returns at most that many bytes, and `size` stays the
   size of the whole blob. `isTruncated` is true when the blob is shorter than
   `length`, and it is missing when bytes were left out.
@@ -275,7 +277,31 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   (`crates/types/src/blob.rs`). `pim_get_attachment` therefore first looks for the
   ID among the attachments of the email.
 - Not handled. When the base64 of an attachment is damaged, Stalwart returns its
-  characters as they are in the email, and nothing in the answer says so.
+  characters as they are in the email, and nothing in the answer says so. A copy of
+  such an attachment holds these characters.
+- `Email/set` copies a part of another email by its blob ID and writes the
+  `name`, `charset`, `disposition`, `cid`, `language` and `location` that the call
+  gives. Everything else of the part is lost unless the call writes it as a header
+  such as `header:Content-Description:asRaw`, which this server does not do
+  (`crates/jmap/src/email/set.rs`, the header: source only).
+- A `text/*` part whose disposition is not `attachment` is written like a body, so
+  a line feed alone becomes a carriage return and a line feed (`src/mime.rs` in
+  `mail-builder` 0.4.4). This server copies every text as an `attachment`.
+- `Email/set` writes every part from a blob in base64 unless its type is `text/*`
+  (`src/mime.rs` in `mail-builder` 0.4.4). RFC 2046 forbids that for `message/rfc822`.
+  The email parser of Python then finds no subject in the attached email.
+  `Email/set` refuses a `Content-Transfer-Encoding` in the call
+  (`crates/jmap/src/email/set.rs`, source only), so this server writes a `message/*`
+  part as `application/octet-stream`.
+- `Blob/upload` refuses an empty file (`crates/jmap/src/blob/upload.rs`, source
+  only), so this server refuses it too.
+- With `textBody`, `htmlBody` and `attachments`, Stalwart writes a
+  `multipart/mixed` whose first part is a `multipart/alternative` with the two
+  bodies. An inline picture is one of the parts after it, not in a
+  `multipart/related`.
+- `Email/set` refuses an email whose bodies and attachments are together larger than
+  `jmap.email.max-attachment-size`, 50 MB by default, with `invalidProperties`
+  (`crates/jmap/src/email/set.rs`, source only).
 
 ## Sending
 
@@ -516,4 +542,5 @@ Read in the source of 0.15.5, except where the VM test is named.
 - `Blob/upload` keeps an unused blob for `jmap.protocol.upload.ttl`, one hour by
   default, and counts it toward the account's quota for temporary uploads, 1000
   files or 50 MB by default (`crates/common/src/config/jmap/settings.rs`).
-  `pim_validate_sieve_script` uploads one blob per call.
+  `pim_validate_sieve_script` uploads one blob per call, and the mail tools upload
+  one for each new file.

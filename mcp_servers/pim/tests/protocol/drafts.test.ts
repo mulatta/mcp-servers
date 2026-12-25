@@ -556,6 +556,233 @@ const noMailbox = {
 };
 const methods = (name: string) => calls().filter(([method]) => method === name);
 
+describe("writing HTML and attachments", () => {
+  const message = {
+    to: [{ email: "friend@example.test" }],
+    subject: "Report",
+    text_body: "See the report.",
+  };
+  const file = {
+    partId: "3",
+    blobId: "b1",
+    size: 9,
+    name: "report.pdf",
+    type: "application/pdf",
+    charset: null,
+    disposition: "attachment",
+    cid: null,
+    language: null,
+    location: null,
+    headers: [{ name: "Content-Type", value: " application/pdf" }],
+  };
+  const start = async (...attachments: Record<string, unknown>[]) => {
+    const mail = new Mail({ id: "e1", attachments });
+    mail.deliveryStatus = { "friend@example.test": queued };
+    env = await connected({ tools: ["pim_create_draft", "pim_send_email"] });
+    env.stalwart.jmap = mail.handle;
+    return mail;
+  };
+
+  test.each(["pim_create_draft", "pim_send_email"])(
+    "%s stores the HTML and the files beside the text",
+    async (name) => {
+      const mail = await start(file);
+      const { structured } = await env.call(name, {
+        ...message,
+        html_body: "<p>See the <b>report</b>.</p>",
+        attachments: [{ email_id: "e1", blob_id: "b1" }],
+      });
+      expect(mail.email(structured?.email_id)).toMatchObject({
+        textBody: [{ partId: "body", type: "text/plain" }],
+        htmlBody: [{ partId: "html", type: "text/html" }],
+        bodyValues: {
+          body: { value: "See the report." },
+          html: { value: "<p>See the <b>report</b>.</p>" },
+        },
+        attachments: [
+          {
+            blobId: "b1",
+            name: "report.pdf",
+            type: "application/pdf",
+            disposition: "attachment",
+          },
+        ],
+      });
+    },
+  );
+
+  const reused = async (part: Record<string, unknown>) => {
+    const mail = await start({ ...file, ...part });
+    const { structured } = await env.call("pim_create_draft", {
+      ...message,
+      attachments: [{ email_id: "e1", blob_id: "b1" }],
+    });
+    return (mail.email(structured?.email_id).attachments as unknown[])[0];
+  };
+
+  test.each([
+    [{ email_id: "e1", blob_id: "b1" }, ["Email/query", "Email/get"]],
+    [{ name: "a.txt", type: "text/plain", text: "a" }, ["Blob/upload"]],
+  ])("asks Stalwart only for what %j needs", async (attachment, methods) => {
+    await start(file);
+    await env.call("pim_create_draft", {
+      ...message,
+      attachments: [attachment],
+    });
+    const [first] = env.stalwart.jmapRequests;
+    expect(first!.calls.map(([name]) => name)).toEqual(methods);
+  });
+
+  test("takes everything that Stalwart lists of a part of an email", async () => {
+    const picture = {
+      blobId: "b1",
+      name: "logo.png",
+      type: "image/png",
+      charset: null,
+      disposition: "inline",
+      cid: "logo@example.test",
+      language: ["ko"],
+      location: "https://example.test/logo.png",
+    };
+    expect(await reused(picture)).toEqual(picture);
+  });
+
+  // Stalwart reports us-ascii for a text that names no charset.
+  test.each([
+    ["text/csv", "us-ascii", null],
+    ["text/csv; charset=us-ascii", "us-ascii", "us-ascii"],
+    ["text/csv;\r\n\tCharset=euc-kr", "euc-kr", "euc-kr"],
+    ["text/csv; charset*=us-ascii''us-ascii", "us-ascii", "us-ascii"],
+    ["application/xml; charset=us-ascii", "us-ascii", "us-ascii"],
+  ])("copies the charset of %j", async (value, charset, copied) => {
+    expect(
+      await reused({
+        type: value.split(";")[0],
+        charset,
+        headers: [{ name: "content-type", value }],
+      }),
+    ).toMatchObject({ charset: copied });
+  });
+
+  test("gives a part no disposition that it did not have", async () => {
+    expect(
+      await reused({ type: "image/png", disposition: null, cid: "logo" }),
+    ).toMatchObject({ disposition: null, cid: "logo" });
+  });
+
+  test("attaches a text whose line ends Stalwart would change inline", async () => {
+    expect(
+      await reused({ type: "text/csv", disposition: "inline" }),
+    ).toMatchObject({ disposition: "attachment" });
+  });
+
+  test.each([
+    ["Receipt", "Receipt.eml"],
+    ["receipt.EML", "receipt.EML"],
+    [null, "message.eml"],
+  ])(
+    "attaches the email %s as a file, because Stalwart would encode it",
+    async (name, stored) => {
+      expect(await reused({ type: "message/rfc822", name })).toMatchObject({
+        type: "application/octet-stream",
+        name: stored,
+      });
+    },
+  );
+
+  test("uploads the new files", async () => {
+    const mail = await start();
+    const { structured } = await env.call("pim_create_draft", {
+      ...message,
+      attachments: [
+        { name: "가격.csv", type: "text/csv", text: "가,1\n" },
+        { name: "a.png", type: "image/png", base64: "iVD/" },
+        { name: "a", type: "message/rfc822", text: "Subject: a\r\n\r\nb" },
+      ],
+    });
+    const parts = mail.email(structured?.email_id).attachments as {
+      blobId: string;
+    }[];
+    expect(parts).toMatchObject([
+      {
+        name: "가격.csv",
+        type: "text/csv",
+        charset: "utf-8",
+        disposition: "attachment",
+      },
+      { name: "a.png", type: "image/png", disposition: "attachment" },
+      { name: "a.eml", type: "application/octet-stream" },
+    ]);
+    expect(parts.map(({ blobId }) => mail.uploads[blobId]!.bytes)).toEqual([
+      Buffer.from("가,1\n"),
+      Buffer.from([0x89, 0x50, 0xff]),
+      Buffer.from("Subject: a\r\n\r\nb"),
+    ]);
+  });
+
+  test.each([
+    ["is no attachment", "e1", "b9", "NOT_AN_ATTACHMENT"],
+    ["is in no email", "e9", "b1", "NOT_FOUND"],
+  ])(
+    "stores nothing when a part %s",
+    async (_what, email_id, blob_id, code) => {
+      const mail = await start(file);
+      const { error } = await env.call("pim_send_email", {
+        ...message,
+        attachments: [
+          { name: "a.txt", type: "text/plain", text: "a" },
+          { email_id, blob_id },
+        ],
+      });
+      expect(error?.code).toBe(code);
+      expect(mail.ids).toEqual(["e1"]);
+    },
+  );
+
+  test.each([
+    [
+      "one text",
+      [{ name: "a.txt", type: "text/plain", text: "가".repeat(66_667) }],
+    ],
+    [
+      "two files",
+      ["1.bin", "2.bin"].map((name) => ({
+        name,
+        type: "application/zip",
+        base64: Buffer.alloc(100_001).toString("base64"),
+      })),
+    ],
+  ])(
+    "refuses %s of more than 200000 bytes in new files",
+    async (_what, attachments) => {
+      await start();
+      const { content } = await env.client.callTool({
+        name: "pim_create_draft",
+        arguments: { ...message, attachments },
+      });
+      expect(JSON.stringify(content)).toContain(
+        "New files are at most 200000 bytes together",
+      );
+      expect(sentMethods()).toEqual([]);
+    },
+  );
+
+  test("stores nothing when Stalwart refuses a new file", async () => {
+    const mail = await start();
+    mail.replacedAnswers = {
+      "Blob/upload": () => [
+        { created: {}, notCreated: { file0: { type: "overQuota" } } },
+      ],
+    };
+    const { error } = await env.call("pim_send_email", {
+      ...message,
+      attachments: [{ name: "a.txt", type: "text/plain", text: "a" }],
+    });
+    expect(error?.code).toBe("WRITE_REJECTED");
+    expect(mail.ids).toEqual(["e1"]);
+  });
+});
+
 describe("send", () => {
   const hello = {
     to: [{ email: "friend@example.test" }],

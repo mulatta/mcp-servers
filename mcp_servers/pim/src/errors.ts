@@ -8,7 +8,7 @@ const messages = {
   RESULT_TOO_LARGE:
     "The result would have details.size bytes, and clients take at most details.limit in one answer, so nothing of it is returned. For pim_get_email, leave include_html out or give max_body_bytes. For another tool, ask for less. What does not fit has to be opened in another client.",
   NOT_AN_ATTACHMENT:
-    "The email has no attachment with this blob_id. Take blob_id from the attachments that pim_get_email lists for the same email.",
+    "The email has no attachment with this blob_id. Take blob_id from the attachments that pim_get_email lists for the same email. Nothing was changed.",
   ATTACHMENT_TOO_LARGE:
     "The attachment is larger than max_bytes, or than this server returns, so nothing of it is returned. details.size is its size in bytes. Call again with a max_bytes of at least that size. When it is above details.limit, this server cannot return it, and the account's owner has to open it in a mail client.",
   INVALID_REQUEST: "The mail server rejected the request as invalid.",

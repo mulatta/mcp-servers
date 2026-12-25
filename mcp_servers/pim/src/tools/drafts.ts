@@ -8,6 +8,13 @@ import {
   type WriteDetails,
 } from "../errors.ts";
 import { argsOf, type Call, type Jmap } from "../jmap/client.ts";
+import {
+  attach,
+  attachmentInputs,
+  attachmentsNote,
+  attachmentsRule,
+  type Copy,
+} from "./attachments.ts";
 import { tool, type ToolContext } from "./define.ts";
 import { findEmails, foundEmails } from "./ids.ts";
 import { findRoles, foundRoles, requireRole } from "./mail-write.ts";
@@ -37,12 +44,18 @@ const compose = {
   identity_id: id.optional(),
   reply_to_email_id: id.optional(),
 };
-type Compose = z.infer<z.ZodObject<typeof compose>>;
+const htmlBody = z.string().min(1).max(1_000_000);
+const composeNew = {
+  ...compose,
+  html_body: htmlBody.optional(),
+  attachments: attachmentInputs.optional(),
+};
+type Compose = z.infer<z.ZodObject<typeof composeNew>>;
 // A reply takes its subject from the original; anything else needs one.
-const subjectRule = (input: Compose) =>
+const composeRule = (input: Compose) =>
   input.subject === undefined && input.reply_to_email_id === undefined
     ? "Give subject or reply_to_email_id"
-    : undefined;
+    : attachmentsRule(input.attachments);
 
 const roles = ["drafts", "sent"];
 const identities = z.object({
@@ -228,7 +241,12 @@ const withoutMark = ({
   ...keywords
 }: Record<string, boolean> = {}) => keywords;
 
-function draftBody(prepared: Prepared, input: Compose, old?: Stored) {
+function draftBody(
+  prepared: Prepared,
+  input: Compose,
+  attachments: Copy[],
+  old?: Stored,
+) {
   const identity = identityFor(prepared, input.identity_id);
   const original = input.reply_to_email_id
     ? prepared.email(input.reply_to_email_id)
@@ -264,27 +282,36 @@ function draftBody(prepared: Prepared, input: Compose, old?: Stored) {
           ? { inReplyTo: old.inReplyTo, references: old.references }
           : {}),
       textBody: [{ partId: "body", type: "text/plain" }],
-      bodyValues: { body: { value: input.text_body } },
+      ...(input.html_body
+        ? { htmlBody: [{ partId: "html", type: "text/html" }] }
+        : {}),
+      bodyValues: {
+        body: { value: input.text_body },
+        ...(input.html_body ? { html: { value: input.html_body } } : {}),
+      },
+      ...(attachments.length ? { attachments } : {}),
     },
   };
 }
 
+const contentNote = `text_body is plain text. html_body is the same message as HTML and goes beside it: most mail clients show the HTML, the others the text. ${attachmentsNote}`;
 const replyNote =
   "With reply_to_email_id the draft threads under that email and takes 'Re: <subject>' unless subject is given.";
 
 export const createDraft = tool({
   name: "pim_create_draft",
   effect: "change",
-  description: `Save a new plain-text draft in the Drafts mailbox; nothing is sent. From is the identity (identity_id, default the first from pim_list_identities). ${replyNote} Not idempotent: on WRITE_OUTCOME_UNKNOWN, search Drafts before retrying.`,
-  input: compose,
-  check: subjectRule,
+  description: `Save a new draft in the Drafts mailbox; nothing is sent. From is the identity (identity_id, default the first from pim_list_identities). ${contentNote} ${replyNote} Not idempotent: on WRITE_OUTCOME_UNKNOWN, search Drafts before retrying.`,
+  input: composeNew,
+  check: composeRule,
   async run(input, { jmap, signal, attempt }) {
+    const attachments = await attach(jmap, signal, input.attachments);
     const prepared = await prepare(
       jmap,
       signal,
       input.reply_to_email_id ? [input.reply_to_email_id] : [],
     );
-    const { email } = draftBody(prepared, input);
+    const { email } = draftBody(prepared, input, attachments);
     const [result] = await jmap.call(
       ["mail"],
       [["Email/set", { create: { draft: email } }]],
@@ -300,7 +327,7 @@ export const updateDraft = tool({
   effect: "change",
   description: `Replace a draft's recipients, subject and body. cc and bcc stay when they are left out; pass [] to remove them. The sender, the reply headers, the mailboxes, the flags and the tags stay, unless identity_id or reply_to_email_id changes them. The thread_id can change: always for a draft that is not a reply, and for a reply when its subject changes. A draft with an attachment, more than one part, an HTML part or a header that this tool would lose is refused with DRAFT_CONTENT_REFUSED and stays as it is. Emails cannot be edited in place, so the server stores a new draft and then deletes the old one: use the returned email_id from now on. If the old one is not deleted, the error names the new draft in details.email_id and the old one in details.old_email_id. Only drafts in the Drafts mailbox are accepted. The new draft can be sent even when the old one was refused with SEND_UNFINISHED, so first make sure that the old one was not sent. ${replyNote}`,
   input: { email_id: id, ...compose },
-  check: subjectRule,
+  check: composeRule,
   async run(input, { jmap, signal, attempt }) {
     const ids = [
       input.email_id,
@@ -314,7 +341,7 @@ export const updateDraft = tool({
         Object.keys(draftContent.shape),
       );
       const old = requirePlainDraft(prepared, input.email_id);
-      const { email } = draftBody(prepared, input, old);
+      const { email } = draftBody(prepared, input, [], old);
       const [answer] = await jmap.call(
         ["mail"],
         [
@@ -678,17 +705,18 @@ export const sendDraft = tool({
 export const sendEmail = tool({
   name: "pim_send_email",
   effect: "send",
-  description: `Compose a plain-text email and send it in one step; it is stored in Sent. ${replyNote} If the server stores the email but refuses to send it, it stays in Drafts as details.email_id: send that draft instead of repeating this call. ${sendNote}`,
-  input: compose,
-  check: subjectRule,
+  description: `Compose an email and send it in one step; it is stored in Sent. ${contentNote} ${replyNote} If the server stores the email but refuses to send it, it stays in Drafts as details.email_id: send that draft instead of repeating this call. ${sendNote}`,
+  input: composeNew,
+  check: composeRule,
   async run(input, context) {
     const { jmap, signal } = context;
+    const attachments = await attach(jmap, signal, input.attachments);
     const prepared = await prepare(
       jmap,
       signal,
       input.reply_to_email_id ? [input.reply_to_email_id] : [],
     );
-    const { identity, email } = draftBody(prepared, input);
+    const { identity, email } = draftBody(prepared, input, attachments);
     return submit(context, prepared, {
       identityId: identity.id,
       addresses: addressesOf(input),

@@ -81,6 +81,7 @@ type Patch = Record<string, unknown>;
 export class Mail {
   emails: Email[];
   submitted: string[] = [];
+  uploads: Record<string, { type: string; bytes: Buffer }> = {};
   deliveryStatus: Record<string, unknown> = {};
   interfere: (write: Write) => void = () => {};
   betweenCheckAndWrite: (write: Write) => void = () => {};
@@ -125,6 +126,7 @@ export class Mail {
           answer,
           id,
         ]);
+      if (name === "Blob/upload") return [[name, this.upload(args), id]];
       if (name === "Email/set") return [this.set(args, id, made)];
       if (name === "EmailSubmission/set") return this.submit(args, id, made);
       if (name === "EmailSubmission/get")
@@ -143,6 +145,21 @@ export class Mail {
       return read([call]);
     });
   };
+
+  private upload({ create }: Record<string, any>) {
+    const created = Object.entries(
+      create as Record<
+        string,
+        { type: string; data: [{ "data:asBase64": string }] }
+      >,
+    ).map(([key, { type, data }]) => {
+      const bytes = Buffer.from(data[0]["data:asBase64"], "base64");
+      const id = `up${Object.keys(this.uploads).length + 1}`;
+      this.uploads[id] = { type, bytes };
+      return [key, { id, type, size: bytes.length }];
+    });
+    return { created: Object.fromEntries(created) };
+  }
 
   private submit(
     args: Record<string, any>,
