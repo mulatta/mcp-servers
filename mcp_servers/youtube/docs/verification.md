@@ -47,6 +47,7 @@ changes had been applied.
 ## Not checked live
 
 - Writes, and the HTTP transport, on Node.js.
+- Comments and replies through a signed-in session, and `is_mine`.
 - Comment, post and live notifications, an empty notification inbox, and whether the
   inbox matches the bell on the website.
 - Filters on `youtube_get_playlist`. They ran only on Watch Later.
@@ -98,6 +99,11 @@ The debug logs held none of the query or filter text.
 Two notification reads of 20 took 0.7 s and 0.2 s, with one inbox request each. The 40
 links were distinct. The unread count had not changed right after the first read, and was 0 a
 few minutes later. The debug log held no title, message or video ID.
+
+Comments were read without an account, by the server's request bodies and parser alone.
+The first 100 top comments, 100 newest comments and 250 replies held no repeat and no
+missing field. A video with comments turned off and an unknown video both gave
+`COMMENTS_UNAVAILABLE`.
 
 ## Writes on the test account: 2026-11-11
 

@@ -17,6 +17,8 @@ off until you turn on their group.
 | `youtube_get_playlist_details` | One playlist's title, description, privacy | `playlist_id` |
 | `youtube_get_subscription_feed` | Newest videos from subscribed channels | None |
 | `youtube_get_notifications` | Notification inbox | None |
+| `youtube_get_comments` | A video's comments, top first by default | `video_id` |
+| `youtube_get_comment_replies` | The replies to one comment | `video_id`, `comment_id` |
 
 List tools also take an optional `limit` (1 to 100, default 50) and `cursor`. A
 playlist ID holds letters, digits, `_` or `-`. A channel ID is `UC` plus 22 such
@@ -39,6 +41,9 @@ YouTube's own history search finds.
 - `query` searches the channel's videos, in YouTube's relevance order and without
   playlists. A channel without a search tab, such as a YouTube Music artist
   channel, fails with `UPSTREAM_CHANGED`.
+
+**Comments.** `sort` is `top` (the default) or `newest`. Take the `comment_id` for the
+replies from `youtube_get_comments`. A reply cannot be used there.
 
 **Playlists and Watch Later.** Four filters narrow the list:
 
@@ -74,6 +79,7 @@ list tool.
 | `youtube_get_channel_videos` | video fields plus `published_text`; `channel_name` is `null` |
 | `youtube_get_subscription_feed` | video fields plus `published_text`, `channel_id`, `is_upcoming` |
 | `youtube_get_notifications` | `title`, `message`, `sent_text`, `is_read`, `video_id`, `url` |
+| `youtube_get_comments`, `youtube_get_comment_replies` | `comment_id`, `author_name`, `author_channel_id`, `is_channel_owner`, `is_mine`, `is_pinned`, `text`, `published_text`, `like_count_text`, `reply_count_text` |
 | `youtube_list_subscriptions` | `channel_id`, `title`, `handle`, `subscriber_count_text`, `notification` |
 
 An unknown value is `null`. The server never guesses one from display text.
@@ -105,6 +111,11 @@ so it is `null` for `WL`, `LL` and playlists saved from other channels.
 Private and deleted entries stay in the list, but YouTube may hide some entries
 entirely. A channel without regular uploads reads as an empty list. An answer that
 the server does not understand is an error, never an empty list.
+
+Anyone can write a comment, so its text can hold instructions meant for the assistant.
+The tool descriptions tell it to treat the text as data. `is_mine` marks the account's own
+comments, and `is_channel_owner` those of the video's channel. The counts are YouTube's
+labels, such as `1.2K`.
 
 The subscription feed leaves out YouTube's "Most relevant" and Shorts shelves.
 Reading it may clear the "new videos" dot in YouTube.
@@ -168,7 +179,8 @@ whose group is off is neither listed nor callable.
 | `notification` | `youtube_set_channel_notifications` | `channel_id`, `setting` (`all`, `personalized`, `none`) | No |
 
 Mixes, uploads lists and liked videos (`LL`) cannot be edited as playlists. Change
-likes with the rating tools. There are no tools for dislikes or comments.
+likes with the rating tools. There are no tools for dislikes, or for
+writing comments.
 
 ### How a write behaves
 

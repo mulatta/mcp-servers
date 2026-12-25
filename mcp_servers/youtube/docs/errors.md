@@ -16,6 +16,7 @@ Raw errors from YouTube are never returned. After 30 seconds a call returns
 | `PLAYLIST_ITEM_AMBIGUOUS` | A video to move is listed twice. Nothing was sent. |
 | `PLAYLIST_TOO_LONG` | The playlist exceeds 60 pages for a move. Nothing was sent. |
 | `CHANNEL_UNAVAILABLE` | The channel does not exist or is unavailable. |
+| `COMMENTS_UNAVAILABLE` | The video or comment does not exist, comments are turned off, or the comment has no replies. YouTube does not say which. |
 | `SORT_UNAVAILABLE` | YouTube shows no such order for this channel. Read it again without `sort` for newest first. |
 | `CHANNEL_NOT_SUBSCRIBED` | A bell change for a channel the account does not follow. Nothing was sent. |
 | `RATE_LIMITED` | YouTube rate limited the request. Wait. |

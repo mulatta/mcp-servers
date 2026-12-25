@@ -146,6 +146,22 @@ channel.
   notifications come from the code of other clients. The answer of an empty inbox is
   unknown, so it fails with `UPSTREAM_CHANGED`.
 
+### Comments
+
+- Comments come from `next` with a continuation token that names the video and the order.
+  The server encodes it with the field numbers of `GetCommentsSectionParams` in YouTube.js
+  18.3.0. That saves a read of the whole watch page, which is about 460 kB.
+- YouTube.js encodes no token for replies. The server's own token leaves out the channel ID
+  and got the same replies as YouTube's own token.
+- The items hold only keys. The text, author and counts are in the `commentEntityPayload`
+  mutations of `frameworkUpdates`, matched by `commentKey`.
+- A page has 20 comments. The replies come as 10, then about 50. Their continuation is
+  behind a button.
+- A video without comments has a body without `continuationItems`. Turned-off comments, an
+  unknown video or comment, and a comment without replies all give an answer without
+  `onResponseReceivedEndpoints`.
+- Zero likes are a space, and zero replies an empty text.
+
 ## Write routes
 
 The server builds the request bodies itself. The routes are the paths of the YouTube.js
