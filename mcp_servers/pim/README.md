@@ -416,14 +416,14 @@ pass only descriptions and error messages to the model.
 - **Whole events only.** A single occurrence of a recurring event is not changed
   (`OCCURRENCE_REFUSED`). Its `base_event_id` changes or deletes the series. A
   series in which single dates were cancelled, changed or added keeps its start,
-  its time zone and `all_day` (`EXCEPTIONS_REFUSED`), because Stalwart would
-  leave those dates at the old time. For an all-day series, only the calendar
-  file shows such a date and its participants. Every change and every deletion
-  of such a series therefore first reads the file over CalDAV with the same
-  password, and the reverse proxy has to pass `/dav/` too. The call is refused
-  with `EXCEPTIONS_REFUSED` when that fails, and with `PARTICIPANTS_REFUSED`
-  when one date has participants. When several calendars hold a file with the
-  same UID, a sign in one of them is enough.
+  its time zone, `all_day` and its rule (`EXCEPTIONS_REFUSED`), because Stalwart
+  would leave those dates at the old time. For an all-day series, only the
+  calendar file shows such a date and its participants. Every change and every
+  deletion of such a series therefore first reads the file over CalDAV with the
+  same password, and the reverse proxy has to pass `/dav/` too. The call is
+  refused with `EXCEPTIONS_REFUSED` when that fails, and with
+  `PARTICIPANTS_REFUSED` when one date has participants. When several calendars
+  hold a file with the same UID, a sign in one of them is enough.
 - **Every event has a length.** A duration of zero is refused. Stalwart leaves the
   end out of the calendar file, and other clients can then show the event until the end
   of its day.
@@ -432,6 +432,23 @@ pass only descriptions and error messages to the model.
   older name of the same zone can come back, such as `Asia/Calcutta` for
   `Asia/Kolkata`. A new event without `time_zone` is in `PIM_TIME_ZONE`. A change
   without it keeps the zone that the event has.
+- **Recurring events.** `recurrence` takes `frequency` (`daily`, `weekly`,
+  `monthly`, `yearly`), `interval`, `by_day` (`mo`, and for `monthly` also `1mo`
+  to `5mo` and `-1mo` to `-4mo`), `by_month_day` (`15`, or `-1` for the last day),
+  and `count` or `until`. `until` is the last date and counts. The start has to be
+  on a day that the rule names. The rule is stored with a count, and the result
+  returns it as `dates`, with `last_date`. `unconfirmed_dates: true` says that a
+  search after the write did not find the last date.
+- **Series without an end.** Without `count` and `until`, a series gets every date
+  that Stalwart can show: at most 3000, and none later than 130 years after the
+  start. That is about 8 years of daily dates and 57 years of weekly ones. Other
+  clients show the same end.
+- **Changing a series.** In `pim_update_event`, `recurrence` replaces the whole
+  rule and the result returns the old one as `replaced_recurrence_rule`; `null`
+  leaves only the first date. A new `start`, `time_zone` or `all_day` needs a new
+  rule in the same call (`RECURRENCE_REFUSED`), unless the stored rule has a count
+  and fits. An event that ends in another time zone than it starts in, such as a
+  flight, takes no rule, because Stalwart would end its later dates at a wrong time.
 - **Checked before sending.** `pim_destroy_emails` reads every email first and
   refuses the whole batch with `NOT_IN_TRASH` unless each is solely in Trash or
   Junk. `pim_delete_mailbox` never deletes the mail in it.
@@ -481,7 +498,9 @@ pass only descriptions and error messages to the model.
 Failures return `isError: true` with a text block holding JSON
 `{ "code", "message" }`. Raw upstream errors are never returned, except the SMTP
 reply for a refused recipient. Requests running past 30 seconds return `TIMEOUT`
-(writes: `WRITE_OUTCOME_UNKNOWN` once sent). An input that breaks a rule of the
+(writes: `WRITE_OUTCOME_UNKNOWN` once sent). When only the steps after a confirmed
+write run out of time, the call returns its result, which names what those steps did
+not do. An input that breaks a rule of the
 tool is refused before anything is sent, with a plain text that names the rule
 instead of the JSON.
 
@@ -515,7 +534,10 @@ draft may still have the keyword. After a failed `delete_old_draft`,
 | `OCCURRENCE_REFUSED` | The ID names one occurrence of a recurring event. Pass its `base_event_id` for the whole series. Nothing was changed. |
 | `ALL_DAY_REFUSED` | The event is all-day, or would become so, but its start is not midnight, its duration is missing or not whole days, or the call gives a `time_zone`. Nothing was changed. |
 | `LOCATION_REFUSED` | The event has several locations, or one with more than a name, which a new one would drop. Nothing was changed. |
-| `EXCEPTIONS_REFUSED` | Single dates of the series were cancelled, changed or added, and would not move with it, or the calendar file of an all-day series could not be read. Leave `start`, `time_zone` and `all_day` out. Nothing was changed. |
+| `EXCEPTIONS_REFUSED` | Single dates of the series were cancelled, changed or added, and would not move with it, or the calendar file of an all-day series could not be read. Leave `start`, `time_zone`, `all_day` and `recurrence` out. Nothing was changed. |
+| `RECURRENCE_REFUSED` | The start and the rule of the series would not fit each other, the stored rule does not move or take a new duration, or the event ends in another time zone than it starts in. In the first two cases, give `recurrence` in the same call. Nothing was changed. |
+| `RECURRENCE_TOO_LONG` | The series would have more than 3000 dates, or one later than 130 years after the start. Nothing was changed. |
+| `CLOCK_CHANGE_REFUSED` | One date of the series would start or end at a local time that a clock change skips or repeats. `details.date` names it. Nothing was changed. |
 | `CONTACT_ENTRY_REFUSED` | `replaces` equals no value of the field, or several, or the new value is already there. Read the contact again. Nothing was changed. |
 | `CONTACT_NAME_REFUSED` | The display name is not just the parts of the name, or nothing would be left of it. Pass `name` too. Nothing was changed. |
 | `CONTACT_VALUE_REPEATED` | The card also holds the value as a translation or as a second display name, or a postal label on a line of its own (`LABEL`) can belong to the address. The old value would stay there. Change it in another client. Nothing was changed. |

@@ -12,10 +12,20 @@ import {
   writeAsDates,
 } from "./event-properties.ts";
 import { requireShortId } from "./ids.ts";
-import { localDateTime, timeZone } from "./local-time.ts";
+import { localDateTime, timeZone, zoneName } from "./local-time.ts";
 import { zoneNote, zoneRule } from "./person-zone.ts";
+import {
+  keepsSeries,
+  movedStarts,
+  plannedStarts,
+  recurrence,
+  ruleProblem,
+  findsLastDate,
+  seriesFacts,
+  toRule,
+} from "./recurrence.ts";
 import { changesSomething, id } from "./schema.ts";
-import { created, single } from "./set.ts";
+import { afterWrite, created, single } from "./set.ts";
 
 const duration = z
   .string()
@@ -44,11 +54,14 @@ const locations = (name: string | null | undefined) =>
 const limits =
   "event_id can be any ID from pim_search_events or pim_get_event. Events with participants are refused (PARTICIPANTS_REFUSED), because no scheduling messages are sent and the other people would keep the old version. An all-day series is also refused when its calendar file cannot be read (EXCEPTIONS_REFUSED), because only the file shows whether one of its dates has participants. A single occurrence of a recurring event is refused (OCCURRENCE_REFUSED); its base_event_id names the whole series.";
 
+const repeating =
+  "recurrence takes a frequency (daily, weekly, monthly or yearly), an interval (every 2 weeks: weekly and 2), and count or until (the last date, YYYY-MM-DD). by_day names weekdays for weekly (mo, we), and numbered ones for monthly too (2tu is the second Tuesday, -1fr the last Friday). by_month_day names days for monthly (15, -1 is the last day). start must be on a day that they name. A month without the day is skipped. A series is refused when one of its dates would start or end at a local time that a clock change skips or repeats (CLOCK_CHANGE_REFUSED). A series is stored with a count, also when until is given. Without count and until it gets every date that the mail server can show: at most 3000, which is 8 years of daily or 57 years of weekly dates, and none after 130 years. The result holds the count as dates, and last_date: tell the person when a series ends that they wanted without an end. unconfirmed_dates: true means that the series is stored, but that a search did not find its last date: look with pim_search_events before you say that it is there.";
+
 export const createEvent = tool({
   name: "pim_create_event",
   effect: "change",
   description: (settings) =>
-    `Create a calendar event without participants. start is local time (YYYY-MM-DDTHH:MM:SS) in time_zone; duration is ISO 8601 (PT1H, P1D). ${zoneNote(settings, " unless all_day")} all_day events start at T00:00:00, last whole days and take no time_zone. Not idempotent: on WRITE_OUTCOME_UNKNOWN, search the time range before retrying. Nobody is invited or told.`,
+    `Create a calendar event without participants. start is local time (YYYY-MM-DDTHH:MM:SS) in time_zone; duration is ISO 8601 (PT1H, P1D). ${zoneNote(settings, " unless all_day")} all_day events start at T00:00:00, last whole days and take no time_zone. ${repeating} Not idempotent: on WRITE_OUTCOME_UNKNOWN, search the time range before retrying. Nobody is invited or told.`,
   input: {
     calendar_id: id,
     title: z.string().min(1).max(1000),
@@ -58,23 +71,29 @@ export const createEvent = tool({
     all_day: z.boolean().default(false),
     description: text.optional(),
     location: z.string().min(1).max(1000).optional(),
+    recurrence: recurrence.optional(),
   },
   check(input, settings) {
-    if (!input.all_day)
-      return (input.time_zone ?? settings.timeZone) ? undefined : zoneRule;
-    if (!wholeDays(input)) return wholeDaysRule;
-    return input.time_zone ? noZoneRule : undefined;
+    if (!input.all_day && !(input.time_zone ?? settings.timeZone))
+      return zoneRule;
+    if (input.all_day && !wholeDays(input)) return wholeDaysRule;
+    if (input.all_day && input.time_zone) return noZoneRule;
+    return input.recurrence && ruleProblem(input.recurrence);
   },
-  async run(input, { jmap, settings, signal, attempt }) {
+  async run(input, context) {
     requireShortId(input.calendar_id);
+    const { jmap, settings, signal, attempt } = context;
+    const zone = input.all_day ? null : (input.time_zone ?? settings.timeZone);
     const uid = crypto.randomUUID();
+    const starts =
+      input.recurrence && plannedStarts(input.recurrence, { ...input, zone });
     const event: EventFields = {
       "@type": "Event",
       uid,
       calendarIds: { [input.calendar_id]: true },
       title: input.title,
       start: input.start,
-      timeZone: input.all_day ? null : (input.time_zone ?? settings.timeZone),
+      timeZone: zone,
       duration: input.duration,
       showWithoutTime: input.all_day,
       ...(input.all_day ? writeAsDates({}, "vevent", ["start"]) : {}),
@@ -82,6 +101,9 @@ export const createEvent = tool({
         ? { description: input.description }
         : {}),
       ...(input.location ? { locations: locations(input.location) } : {}),
+      ...(input.recurrence && starts
+        ? { recurrenceRule: toRule(input.recurrence, starts) }
+        : {}),
     };
     const [result] = await jmap.call(
       ["calendars"],
@@ -94,7 +116,17 @@ export const createEvent = tool({
       signal,
       { attempt },
     );
-    return { event_id: created(result, "new"), uid };
+    const event_id = created(result, "new");
+    return afterWrite(
+      context,
+      { event_id, uid, ...(starts && seriesFacts(starts)) },
+      starts
+        ? {
+            unconfirmed_dates: (bounded) =>
+              findsLastDate(jmap, bounded, event_id, starts),
+          }
+        : {},
+    );
   },
 });
 
@@ -155,7 +187,7 @@ const isOnlyName = (place: Record<string, unknown>) =>
 export const updateEvent = tool({
   name: "pim_update_event",
   effect: "change",
-  description: `Change fields of a calendar event; only the given fields change, and null clears description or location. calendar_id moves it to another calendar. An all-day event, stored or made with all_day, needs a start at T00:00:00, a duration of whole days and no time_zone (ALL_DAY_REFUSED). location is refused when the event has several, or one with more than a name (LOCATION_REFUSED). start, time_zone and all_day are refused for a series in which single dates were cancelled, changed or added (EXCEPTIONS_REFUSED), because those dates would not move with it. ${limits}`,
+  description: `Change fields of a calendar event; only the given fields change, and null clears description or location. calendar_id moves it to another calendar. An all-day event, stored or made with all_day, needs a start at T00:00:00, a duration of whole days and no time_zone (ALL_DAY_REFUSED). location is refused when the event has several, or one with more than a name (LOCATION_REFUSED). start, time_zone, all_day and recurrence are refused for a series in which single dates were cancelled, changed or added (EXCEPTIONS_REFUSED), because those dates would not move with it. ${repeating} recurrence replaces the whole rule, and the result holds the old one as replaced_recurrence_rule; null keeps only the first date. A new start, time_zone or all_day needs a recurrence in the same call (RECURRENCE_REFUSED), unless the stored rule has a count and fits. ${limits}`,
   input: {
     event_id: id,
     calendar_id: id.optional(),
@@ -166,34 +198,42 @@ export const updateEvent = tool({
     all_day: z.boolean().optional(),
     description: text.nullable().optional(),
     location: z.string().min(1).max(1000).nullable().optional(),
+    recurrence: recurrence.nullable().optional(),
   },
   check(input) {
     if (input.all_day && !wholeDays(input)) return wholeDaysRule;
     if (input.all_day && input.time_zone) return noZoneRule;
-    return changesSomething("event_id")(input);
+    return (
+      (input.recurrence && ruleProblem(input.recurrence)) ??
+      changesSomething("event_id")(input)
+    );
   },
   idempotent: true,
-  async run(input, { jmap, signal, attempt }) {
+  async run(input, context) {
     if (input.calendar_id !== undefined) requireShortId(input.calendar_id);
+    const { jmap, signal, attempt } = context;
     const { stored, hidesChangedDate } = await loadWritable(
       jmap,
       signal,
       input.event_id,
     );
-    const moves = [input.start, input.time_zone, input.all_day];
+    const given = (...changes: unknown[]) =>
+      changes.some((change) => change !== undefined);
+    const moves = given(input.start, input.time_zone, input.all_day);
+    const overrides = Object.values(stored.recurrenceOverrides ?? {});
     if (
       beginsWithDate(stored) ||
-      (moves.some((change) => change !== undefined) &&
-        (Object.keys(stored.recurrenceOverrides ?? {}).length > 0 ||
-          hidesChangedDate))
+      ((moves || given(input.recurrence)) &&
+        (overrides.length > 0 || hidesChangedDate))
     )
       throw new SafeError("EXCEPTIONS_REFUSED");
     const dates = ["start", "duration"].filter((name) =>
       isDate(stored.iCalendar, name),
     );
+    const allDay = input.all_day ?? isAllDay(stored);
     if (
-      (input.all_day ?? isAllDay(stored)) &&
-      [...moves, input.duration].some((change) => change !== undefined) &&
+      allDay &&
+      (moves || given(input.duration)) &&
       (input.time_zone ||
         !wholeDays({
           start: input.start ?? stored.start,
@@ -201,6 +241,38 @@ export const updateEvent = tool({
         }))
     )
       throw new SafeError("ALL_DAY_REFUSED");
+    const rule = stored.recurrenceRule;
+    const times = {
+      start: input.start ?? stored.start ?? "",
+      duration: input.duration ?? stored.duration ?? "PT0S",
+      zone: allDay
+        ? null
+        : input.time_zone === undefined
+          ? stored.timeZone
+          : input.time_zone,
+    };
+    if (
+      input.recurrence &&
+      times.zone &&
+      stored.endTimeZone &&
+      zoneName(stored.endTimeZone) !== zoneName(times.zone)
+    )
+      throw new SafeError("RECURRENCE_REFUSED");
+    let starts: string[] | undefined;
+    if (input.recurrence)
+      starts = plannedStarts(input.recurrence, times, rule?.firstDayOfWeek);
+    else if (rule && input.recurrence === undefined) {
+      if (moves) starts = movedStarts(rule, times);
+      else
+        keepsSeries(
+          rule,
+          times,
+          input.duration !== undefined,
+          Object.entries(stored.recurrenceOverrides ?? {}).flatMap(
+            ([start, { excluded }]) => (excluded ? [start] : []),
+          ),
+        );
+    }
     const places = Object.values(stored.locations ?? {});
     if (
       input.location !== undefined &&
@@ -232,6 +304,11 @@ export const updateEvent = tool({
     if (input.description !== undefined) patch.description = input.description;
     if (input.location !== undefined)
       patch.locations = locations(input.location);
+    if (input.recurrence !== undefined)
+      patch.recurrenceRule =
+        input.recurrence && starts
+          ? toRule(input.recurrence, starts, rule?.firstDayOfWeek)
+          : null;
     const [result] = await jmap.call(
       ["calendars"],
       [
@@ -247,7 +324,22 @@ export const updateEvent = tool({
       { attempt },
     );
     single(result, "updated", stored.id);
-    return { event_id: input.event_id };
+    return afterWrite(
+      context,
+      {
+        event_id: input.event_id,
+        ...(starts && seriesFacts(starts)),
+        ...(input.recurrence !== undefined && rule
+          ? { replaced_recurrence_rule: rule }
+          : {}),
+      },
+      starts
+        ? {
+            unconfirmed_dates: (bounded) =>
+              findsLastDate(jmap, bounded, stored.id, starts),
+          }
+        : {},
+    );
   },
 });
 

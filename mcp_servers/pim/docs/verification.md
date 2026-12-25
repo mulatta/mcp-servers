@@ -1,5 +1,32 @@
 # Verification record
 
+## 2026-12-25: VM test of recurring events
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes with
+Stalwart 0.15.5. New checks:
+
+- series on named weekdays, numbered weekdays and days of the month, their
+  occurrences in a search, and the rule in the calendar file that a phone downloads;
+- a series with `until` has the same last date in the morning, the evening and the
+  night, in Asia/Seoul and in America/New_York;
+- yearly, monthly, weekly and daily series without an end are found 1, 6, 30 and 60
+  years later, or up to the last date that the result names;
+- `mo` together with `1fr` shows every date;
+- a new start that the rule does not name is refused, and Stalwart leaves such a
+  start out;
+- a series with a date that ends in a clock change is refused, and Stalwart hides
+  such a series. A cancelled date does not count, and a rule with `BYHOUR` takes no
+  new duration;
+- an all-day series is a date in the calendar file, also after it moved or got a new
+  rule, and a search in the morning finds its last day. A series is refused for an event
+  with two time zones.
+
+The dates that the tools work out for 3000 random rules, 2.3 million dates, equal
+those of calcard 0.3.2. So do the local times that happen once, for 16 time zones in
+six years between 1987 and 2087. This comparison is not part of the tests.
+
+Not tested: how phones and calendar apps show these events.
+
 ## 2026-12-25: VM test of time zones and all-day events
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes with

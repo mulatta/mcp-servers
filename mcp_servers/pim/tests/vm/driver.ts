@@ -3427,6 +3427,7 @@ await step("what overlaps a range", async () => {
   for (const change of [
     { start: "2027-06-15T00:00:00" },
     { all_day: false, time_zone: "Asia/Seoul" },
+    { recurrence: null },
   ])
     await refused("EXCEPTIONS_REFUSED", "pim_update_event", {
       event_id: leave,
@@ -3509,6 +3510,312 @@ await step("what overlaps a range", async () => {
   });
   check((await days(...week)) === "06-09,06-10,06-11", "a series without one");
   await caldav(phone);
+});
+
+/** The local starts of a series between two dates, as a search shows them. */
+async function startsOf(seriesId: string, after: string, before: string) {
+  const { items } = await call("pim_search_events", {
+    after: `${after}T00:00:00Z`,
+    before: `${before}T00:00:00Z`,
+    time_zone: "Etc/UTC",
+    limit: 100,
+  });
+  return items
+    .filter((event: Result) => event.base_event_id === seriesId)
+    .map((event: Result) => event.start.slice(0, 16));
+}
+
+await step("recurring events", async () => {
+  const calendar_id = (await call("pim_list_calendars")).items[0].calendar_id;
+  const make = async (name: string, fields: Result) =>
+    call("pim_create_event", {
+      calendar_id,
+      title: `${marker} ${name}`,
+      time_zone: "Asia/Seoul",
+      duration: "PT1H",
+      ...fields,
+    });
+  const occurrences = async (name: string) =>
+    (
+      await call("pim_search_events", {
+        after: "2030-06-01T00:00:00Z",
+        before: "2031-01-01T00:00:00Z",
+        time_zone: "Etc/UTC",
+        limit: 100,
+      })
+    ).items.filter((event: Result) => event.title === `${marker} ${name}`);
+  const starts = async (name: string) =>
+    (await occurrences(name))
+      .map((event: Result) => event.start.slice(5, 16))
+      .join();
+  const has = (file: string[], lines: string[]) => {
+    for (const line of lines)
+      check(file.includes(line), `${line} in ${JSON.stringify(file)}`);
+  };
+
+  const weekly = await make("standup", {
+    start: "2030-06-03T09:30:00",
+    recurrence: { frequency: "weekly", by_day: ["mo", "we"], count: 3 },
+  });
+  check(
+    (await starts("standup")) === "06-03T09:30,06-05T09:30,06-10T09:30",
+    `three occurrences: ${await starts("standup")}`,
+  );
+  const [, second] = await occurrences("standup");
+  const read = await call("pim_get_event", { event_id: second.event_id });
+  check(
+    read.recurrence_rules[0].count === 3,
+    `the rule of an occurrence: ${JSON.stringify(read)}`,
+  );
+  has(await calendarFile(weekly.uid), [
+    "RRULE:FREQ=WEEKLY;COUNT=3;BYDAY=MO,WE",
+  ]);
+
+  const event_id = weekly.event_id;
+  await refused("RECURRENCE_REFUSED", "pim_update_event", {
+    event_id,
+    start: "2030-06-04T09:30:00",
+  });
+  await call("pim_update_event", { event_id, start: "2030-06-03T10:30:00" });
+  check(
+    (await starts("standup")) === "06-03T10:30,06-05T10:30,06-10T10:30",
+    "the series moved to another hour",
+  );
+  const replaced = await call("pim_update_event", {
+    event_id,
+    start: "2030-06-04T10:30:00",
+    recurrence: { frequency: "weekly", interval: 2, until: "2030-07-02" },
+  });
+  check(
+    replaced.replaced_recurrence_rule.byDay.length === 2 &&
+      (await starts("standup")) === "06-04T10:30,06-18T10:30,07-02T10:30",
+    `a new rule: ${await starts("standup")}`,
+  );
+  await call("pim_update_event", { event_id, recurrence: null });
+  const ended = await call("pim_get_event", { event_id });
+  check(
+    ended.recurrence_rules.length === 0 &&
+      (await starts("standup")) === "06-04T10:30",
+    "no recurrence",
+  );
+  for (const [name, start, recurrence, expected] of [
+    [
+      "second tuesday",
+      "2030-06-11T09:30:00",
+      { frequency: "monthly", by_day: ["2tu"], count: 3 },
+      "06-11T09:30,07-09T09:30,08-13T09:30",
+    ],
+    [
+      "last friday",
+      "2030-06-28T09:30:00",
+      { frequency: "monthly", by_day: ["-1fr"], count: 3 },
+      "06-28T09:30,07-26T09:30,08-30T09:30",
+    ],
+    [
+      "last day",
+      "2030-06-30T09:30:00",
+      { frequency: "monthly", by_month_day: [-1], count: 3 },
+      "06-30T09:30,07-31T09:30,08-31T09:30",
+    ],
+    [
+      "day 31",
+      "2030-08-31T09:30:00",
+      { frequency: "monthly", count: 3 },
+      "08-31T09:30,10-31T09:30,12-31T09:30",
+    ],
+  ] as const) {
+    const { event_id } = await make(name, { start, recurrence });
+    check((await starts(name)) === expected, `${name}: ${await starts(name)}`);
+    await call("pim_delete_event", { event_id });
+  }
+
+  const days = await make("camp", {
+    start: "2030-06-03T00:00:00",
+    duration: "P1D",
+    all_day: true,
+    time_zone: undefined,
+    recurrence: { frequency: "daily", until: "2030-06-05" },
+  });
+  check((await occurrences("camp")).length === 3, "the last date is included");
+  has(await calendarFile(days.uid), [
+    "DTSTART;VALUE=DATE:20300603",
+    "DURATION:P1D",
+    "RRULE:FREQ=DAILY;COUNT=3",
+  ]);
+  await call("pim_update_event", {
+    event_id: days.event_id,
+    start: "2030-06-04T00:00:00",
+    description: "Bring a tent",
+  });
+  has(await calendarFile(days.uid), [
+    "DTSTART;VALUE=DATE:20300604",
+    "RRULE:FREQ=DAILY;COUNT=3",
+  ]);
+  const { items: morning } = await call("pim_search_events", {
+    after: "2030-06-06T08:00:00+09:00",
+    before: "2030-06-06T08:30:00+09:00",
+    time_zone: "Asia/Seoul",
+  });
+  check(
+    morning.length === 1 &&
+      morning[0].start === "2030-06-06T00:00:00" &&
+      morning[0].all_day &&
+      morning[0].time_zone === null,
+    `the last day of an all-day series: ${JSON.stringify(morning)}`,
+  );
+  await call("pim_update_event", {
+    event_id: days.event_id,
+    recurrence: { frequency: "weekly", count: 2 },
+  });
+  check(
+    (await starts("camp")) === "06-04T00:00,06-11T00:00",
+    `a new rule for days: ${await starts("camp")}`,
+  );
+
+  await jmap("CalendarEvent/set", {
+    update: {
+      [event_id]: {
+        timeZone: "America/Santiago",
+        recurrenceRule: { frequency: "weekly", byDay: [{ day: "mo" }] },
+      },
+    },
+  });
+  check(
+    (await starts("standup")).startsWith("06-10T10:30"),
+    "Stalwart 0.15 leaves out a start that its rule does not name",
+  );
+  await jmap("CalendarEvent/set", {
+    update: {
+      [event_id]: {
+        recurrenceRule: { frequency: "daily", until: "2031-04-05T23:59:59" },
+      },
+    },
+  });
+  const [endless] = (await call("pim_get_event", { event_id }))
+    .recurrence_rules;
+  check(
+    endless.frequency === "daily" && !endless.until,
+    "Stalwart 0.15 drops an end at a local time that happens twice",
+  );
+  await call("pim_delete_event", { event_id });
+  await call("pim_delete_event", { event_id: days.event_id });
+});
+
+await step("every date of a series", async () => {
+  const calendar_id = (await call("pim_list_calendars")).items[0].calendar_id;
+  const event = { calendar_id, title: `${marker} dates`, duration: "PT1H" };
+  const make = async (fields: Result) => {
+    const made = await call("pim_create_event", {
+      ...event,
+      time_zone: "Asia/Seoul",
+      ...fields,
+    });
+    check(!made.unconfirmed_dates, `the last date: ${JSON.stringify(made)}`);
+    return made;
+  };
+  const remove = (event_id: string) => call("pim_delete_event", { event_id });
+
+  for (const [time_zone, time] of [
+    ["Asia/Seoul", "20:00"],
+    ["Asia/Seoul", "07:00"],
+    ["America/New_York", "20:00"],
+    ["America/New_York", "03:00"],
+  ] as const) {
+    const { event_id, uid } = await make({
+      time_zone,
+      start: `2027-01-05T${time}:00`,
+      recurrence: { frequency: "daily", until: "2027-01-07" },
+    });
+    const starts = await startsOf(event_id, "2027-01-04", "2027-01-12");
+    check(
+      starts.join() ===
+        ["05", "06", "07"].map((d) => `2027-01-${d}T${time}`).join(),
+      `until is the last date at ${time} in ${time_zone}: ${starts}`,
+    );
+    check(
+      (await calendarFile(uid)).includes("RRULE:FREQ=DAILY;COUNT=3"),
+      "other clients read the same dates",
+    );
+    await remove(event_id);
+  }
+
+  for (const [recurrence, last, years] of [
+    [{ frequency: "yearly" }, "2157-01-01", [1, 6, 30, 60, 130]],
+    [{ frequency: "yearly", interval: 2 }, "2157-01-01", [2, 6, 30, 60, 130]],
+    [{ frequency: "monthly" }, "2157-01-01", [1, 6, 30, 60, 130]],
+    [{ frequency: "monthly", interval: 6 }, "2157-01-01", [1, 6, 30, 60, 130]],
+    [{ frequency: "weekly", interval: 3 }, "2156-12-31", [1, 6, 30, 60]],
+    [{ frequency: "weekly" }, "2084-06-23", [1, 6, 30, 57]],
+    [{ frequency: "daily" }, "2035-03-19", [1, 6, 8]],
+  ] as const) {
+    const name = JSON.stringify(recurrence);
+    const { event_id, last_date } = await make({
+      start: "2027-01-01T09:00:00",
+      recurrence,
+    });
+    check(last_date === last, `${name} ends on ${last_date}`);
+    for (const year of years) {
+      const found = await startsOf(
+        event_id,
+        `${2027 + year}-01-01`,
+        `${2027 + year}-02-01`,
+      );
+      check(found.length > 0, `${name} after ${year} years`);
+    }
+    const ending = await startsOf(
+      event_id,
+      `${last.slice(0, 8)}01`,
+      new Date(Date.parse(last) + 40 * 86_400_000).toISOString().slice(0, 10),
+    );
+    check(ending.at(-1) === `${last}T09:00`, `the last date of ${name}`);
+    await remove(event_id);
+  }
+  await refused("RECURRENCE_TOO_LONG", "pim_create_event", {
+    ...event,
+    time_zone: "Asia/Seoul",
+    start: "2027-01-01T09:00:00",
+    recurrence: { frequency: "daily", until: "2035-03-20" },
+  });
+
+  const mixed = await make({
+    start: "2030-04-01T09:00:00",
+    recurrence: { frequency: "monthly", by_day: ["mo", "1fr"], count: 7 },
+  });
+  check(
+    (await startsOf(mixed.event_id, "2030-03-01", "2030-06-01"))
+      .map((start: string) => start.slice(5, 10))
+      .join() === "04-01,04-05,04-08,04-15,04-22,04-29,05-03",
+    "every monday and the first friday",
+  );
+  await remove(mixed.event_id);
+
+  const night = {
+    start: "2027-03-11T01:30:00",
+    time_zone: "America/New_York",
+  };
+  const clash = await refused("CLOCK_CHANGE_REFUSED", "pim_create_event", {
+    ...event,
+    ...night,
+    recurrence: { frequency: "daily", count: 5 },
+  });
+  check(clash.date === "2027-03-14", "the date of the clock change");
+  const before = await make({
+    ...night,
+    recurrence: { frequency: "daily", count: 2 },
+  });
+  await jmap("CalendarEvent/set", {
+    update: {
+      [before.event_id]: { recurrenceRule: { frequency: "daily", count: 5 } },
+    },
+  });
+  check(
+    (await startsOf(before.event_id, "2027-03-10", "2027-03-12")).length ===
+      1 &&
+      (await startsOf(before.event_id, "2027-03-10", "2027-03-17")).length ===
+        0,
+    "Stalwart 0.15 hides a series of which one date ends when the clocks change",
+  );
+  await remove(before.event_id);
 });
 
 await step("events of other clients", async () => {
@@ -3634,6 +3941,8 @@ await step("events of other clients", async () => {
   for (const change of [
     { start: "2030-04-03T02:00:00" },
     { time_zone: "Asia/Seoul" },
+    { recurrence: { frequency: "weekly" } },
+    { recurrence: null },
   ])
     await refused("EXCEPTIONS_REFUSED", "pim_update_event", {
       event_id: cancelled,
@@ -3745,6 +4054,11 @@ await step("events of other clients", async () => {
       `what the descriptions say of a date: ${JSON.stringify(event)}`,
     );
 
+  const idOf = async (name: string): Promise<string> =>
+    (
+      await jmap("CalendarEvent/get", { ids: null, properties: ["title"] })
+    ).list.find((entry: Result) => entry.title === `${marker} ${name}`).id;
+
   await store("range", [
     "VEVENT",
     "DTSTART;VALUE=DATE:20300408",
@@ -3784,6 +4098,76 @@ await step("events of other clients", async () => {
         .duration === null,
     "Stalwart 0.15 shows an event without an end until the end of its day",
   );
+
+  await store("flight", [
+    "VEVENT",
+    "DTSTART;TZID=America/New_York:20300109T090000",
+    "DTEND;TZID=America/Los_Angeles:20300109T120000",
+  ]);
+  const flight = await idOf("flight");
+  const weekLater = async () =>
+    (
+      await call("pim_search_events", {
+        after: "2030-01-16T18:00:00Z",
+        before: "2030-01-16T18:30:00Z",
+        time_zone: "America/New_York",
+      })
+    ).items.length;
+  await refused("RECURRENCE_REFUSED", "pim_update_event", {
+    event_id: flight,
+    recurrence: { frequency: "weekly", count: 2 },
+  });
+  const weeklyRule = (recurrenceRule: Result | null) =>
+    jmap("CalendarEvent/set", { update: { [flight]: { recurrenceRule } } });
+  await weeklyRule({ frequency: "weekly", count: 2 });
+  check(
+    (await startsOf(flight, "2030-01-15", "2030-01-18")).length === 1 &&
+      (await weekLater()) === 1,
+    "the later dates of a flight end when it lands",
+  );
+  await weeklyRule(null);
+  await call("pim_update_event", {
+    event_id: flight,
+    all_day: true,
+    start: "2030-04-08T00:00:00",
+    duration: "P1D",
+  });
+  const flown = (await calendarFile(`${marker}-flight`)).filter((line) =>
+    /^(DTSTART|DTEND|DURATION|SHOW-WITHOUT)/.test(line),
+  );
+  check(
+    flown.sort().join() === "DTSTART;VALUE=DATE:20300408,DURATION:P1D",
+    `only a date is left: ${flown.join()}`,
+  );
+
+  const early = "TZID=America/New_York:203003";
+  await store("cancelled", [
+    "VEVENT",
+    `DTSTART;${early}09T013000`,
+    "DURATION:PT15M",
+    "RRULE:FREQ=DAILY;COUNT=3",
+    `EXDATE;${early}10T013000`,
+  ]);
+  await store("twice-a-day", [
+    "VEVENT",
+    `DTSTART;${early}09T133000`,
+    "DURATION:PT15M",
+    "RRULE:FREQ=DAILY;BYHOUR=1,13;COUNT=4",
+  ]);
+  const cancelledSeries = await idOf("cancelled");
+  await call("pim_update_event", {
+    event_id: cancelledSeries,
+    duration: "PT1H",
+  });
+  check(
+    (await startsOf(cancelledSeries, "2030-03-08", "2030-03-13")).join() ===
+      "2030-03-09T01:30,2030-03-11T01:30",
+    "a cancelled date does not count",
+  );
+  await refused("RECURRENCE_REFUSED", "pim_update_event", {
+    event_id: await idOf("twice-a-day"),
+    duration: "PT1H",
+  });
 
   await store("place", [
     "VEVENT",

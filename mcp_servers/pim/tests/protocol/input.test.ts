@@ -185,11 +185,45 @@ test.each<[string, Record<string, unknown>, string]>([
     },
     "Leave time_zone out",
   ],
+  ...(
+    [
+      [{ frequency: "daily", count: 2, until: "2026-12-01" }, "not both"],
+      [{ frequency: "daily", by_day: ["fr"] }, "weekly or monthly"],
+      [{ frequency: "weekly", by_day: ["3fr"] }, "needs the frequency monthly"],
+      [{ frequency: "weekly", by_month_day: [20] }, "frequency monthly"],
+      [
+        { frequency: "monthly", by_day: ["3fr"], by_month_day: [20] },
+        "by_day or by_month_day",
+      ],
+      [{ frequency: "monthly", by_day: ["-5fr"] }, "5mo and -1mo to -4mo"],
+      [{ frequency: "daily", count: 3001 }, "count"],
+      [{ frequency: "weekly", by_month: [1] }, "by_month"],
+    ] as const
+  ).map(([recurrence, rule]): [string, Record<string, unknown>, string] => [
+    "pim_create_event",
+    {
+      ...event,
+      start: "2026-11-20T09:00:00",
+      time_zone: "Asia/Seoul",
+      recurrence,
+    },
+    rule,
+  ]),
   ...["+09:00", "PST", "SystemV/PST8PDT", "Nowhere/Land"].flatMap(
     (time_zone): [string, Record<string, unknown>, string][] => [
       [
         "pim_create_event",
         { ...event, start: "2026-11-20T09:00:00", time_zone },
+        "unknown IANA time zone",
+      ],
+      [
+        "pim_create_event",
+        {
+          ...event,
+          start: "2026-11-20T09:00:00",
+          time_zone,
+          recurrence: { frequency: "daily", count: 2 },
+        },
         "unknown IANA time zone",
       ],
       [
@@ -199,6 +233,11 @@ test.each<[string, Record<string, unknown>, string]>([
       ],
     ],
   ),
+  [
+    "pim_update_event",
+    { event_id: "ev1", recurrence: { frequency: "yearly", by_day: ["mo"] } },
+    "weekly or monthly",
+  ],
   ["pim_update_event", { event_id: "ev1" }, "Give at least one field"],
   [
     "pim_update_event",
