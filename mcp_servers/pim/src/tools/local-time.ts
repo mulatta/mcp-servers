@@ -93,6 +93,17 @@ export function toInstant(local: string, zone: Zone): number {
   );
 }
 
+/** Whether an end that the calendar file names as a local time (DTEND) stays through a change. */
+export function keepsEnd(
+  start: string,
+  duration: string,
+  zone: Zone,
+  endZone: Zone,
+): boolean {
+  const end = toInstant(start, zone) + (toSeconds(duration) ?? 0) * 1000;
+  return !endZone || happensOnce(toLocal(end, endZone), endZone);
+}
+
 /** The end of a duration after a local start: its days are local, its hours exact (RFC 5545 3.3.6). */
 export function endInstant(start: string, duration: string, zone: Zone) {
   const days = (toSeconds(duration.split("T")[0]!) ?? NaN) * 1000;

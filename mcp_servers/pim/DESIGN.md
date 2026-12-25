@@ -436,7 +436,8 @@ deletes the old one, and three rules follow.
   change, some local times come twice and others never. Stalwart 0.15 stores an
   event without its start when the start is such a time. When the end is one, no
   search by date finds the event. The tools refuse both. The error asks for the
-  time in UTC.
+  time in UTC. They also refuse any change that would make Stalwart rewrite an end of
+  another client as such a time.
 - **The start and the rule fit each other.** The start is on a day that the rule
   names and not after its end. Stalwart otherwise leaves out the start without
   an error. A stored rule moves with a new start only when it has a count and the
