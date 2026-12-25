@@ -30,7 +30,7 @@ async function serve() {
 }
 
 // A client that leaks half-closed keep-alive sockets exhausted the relay in
-// front of the server (observed on citra), so every answer ends its connection.
+// front of the server, so every answer ends its connection.
 function exchange(
   url: URL,
   request: {

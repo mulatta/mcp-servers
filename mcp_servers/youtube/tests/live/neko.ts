@@ -13,7 +13,7 @@ type Neko = LiveEnv["neko"];
 /**
  * The test browser: a rootless podman Neko holding the test account's
  * Google session. The digest keeps a re-pushed tag from changing the
- * browser under the saved profile; it matches the Neko on citra.
+ * browser under the saved profile.
  */
 export const image =
   "ghcr.io/m1k1o/neko/chromium:3.2.0@sha256:270face8b8111e639744fb7bcdbbf0deed227900bb89d58b2f8adfc12af8c41e";
