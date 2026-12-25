@@ -25,7 +25,8 @@ export type Source =
   | { kind: "channels" }
   | { kind: "channel_videos"; channel_id: ChannelId; sort: ChannelSort }
   | { kind: "channel_search"; channel_id: ChannelId; query: QueryText }
-  | { kind: "subscription_feed" };
+  | { kind: "subscription_feed" }
+  | { kind: "notifications" };
 export type Kind = Source["kind"];
 
 // Browse params selecting a channel's Videos tab, newest first.
@@ -58,5 +59,7 @@ export function browseBody(source: Source): {
       };
     case "subscription_feed":
       return { browseId: "FEsubscriptions" };
+    case "notifications":
+      return { browseId: "FEnotifications_inbox" };
   }
 }

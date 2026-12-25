@@ -4,6 +4,7 @@ import playlists from "../fixtures/library/playlists.json" with { type: "json" }
 import history from "../fixtures/library/history.json" with { type: "json" };
 import channels from "../fixtures/library/channels.json" with { type: "json" };
 import channelVideos from "../fixtures/library/channel-videos.json" with { type: "json" };
+import notifications from "../fixtures/library/notifications.json" with { type: "json" };
 import subscriptionFeed from "../fixtures/library/subscription-feed.json" with { type: "json" };
 import { normalize, resultEnvelope } from "../../src/youtube/normalize.ts";
 import { YoutubeClient } from "../../src/youtube/client.ts";
@@ -33,7 +34,9 @@ test("library reads select fixed endpoints and emit account-bound envelopes", as
                   ? channelVideos
                   : body.browseId === "FEsubscriptions"
                     ? subscriptionFeed
-                    : playlist,
+                    : body.browseId === "FEnotifications_inbox"
+                      ? notifications
+                      : playlist,
       );
     },
   });
@@ -68,6 +71,7 @@ test("library reads select fixed endpoints and emit account-bound envelopes", as
       "FEchannels",
       "UCfixture000000000000001",
       "FEsubscriptions",
+      "FEnotifications_inbox",
     ]);
   } finally {
     server.stop();

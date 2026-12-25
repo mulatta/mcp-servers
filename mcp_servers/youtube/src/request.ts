@@ -125,6 +125,11 @@ export const readTools = {
     z.strictObject(paging),
     () => ({ source: { kind: "subscription_feed" } }),
   ),
+  youtube_get_notifications: list(
+    "youtube_get_notifications",
+    z.strictObject(paging),
+    () => ({ source: { kind: "notifications" } }),
+  ),
   youtube_get_playlist_details: {
     input: detailsInput,
     parse: (raw: unknown) => ({

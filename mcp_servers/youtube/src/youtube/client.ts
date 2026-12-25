@@ -3,6 +3,7 @@ import { Innertube, Log, YTNodes } from "youtubei.js";
 import { SafeError } from "../errors.ts";
 import {
   normalize,
+  notifications,
   playlistDetails,
   sortToken,
   sortedChannelVideos,
@@ -155,14 +156,18 @@ export class YoutubeClient {
             client.actions.execute("/browse", { ...body, parse: false }),
           )
         ).data as unknown;
+      const read = (raw: unknown, options?: { continuation: boolean }) =>
+        stage("normalize", () =>
+          source.kind === "notifications"
+            ? notifications(raw)
+            : normalize(raw, source.kind, options),
+        );
       if (continuation) {
         const raw = await execute({ continuation });
-        return stage("normalize", () =>
-          normalize(raw, source.kind, { continuation: true }),
-        );
+        return read(raw, { continuation: true });
       }
       const raw = await execute(browseBody(source));
-      const first = await stage("normalize", () => normalize(raw, source.kind));
+      const first = await read(raw);
       if (source.kind !== "channel_videos" || source.sort === "latest")
         return first;
       if (!first.items.length && !first.continuation) return first;

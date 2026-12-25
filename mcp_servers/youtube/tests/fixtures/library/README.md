@@ -30,5 +30,7 @@ shaped after the youtubei.js `RichGrid`, `Video` and `LockupView` parsers.
 `docs/upstream.md` lists for a channel search.
 `subscription-feed.json` is synthetic, shaped after key paths seen in a live
 FEsubscriptions response (sections, lockups, badges, command runs).
+`notifications.json` is synthetic, shaped after key paths seen in a live
+FEnotifications_inbox response.
 Account settings fixture in `../account.ts` is synthetic and source-derived,
 not a captured response. Live account compatibility remains unverified.

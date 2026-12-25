@@ -2,7 +2,11 @@
   "youtube_list_playlists": {
     "account_id": "UCaaaaaaaaaaaaaaaaaaaaaa",
     "items": [
-      { "playlist_id": "PLfixture", "title": "Fixture", "video_count": null }
+      {
+        "playlist_id": "PLfixture",
+        "title": "Fixture",
+        "video_count": null
+      }
     ],
     "next_cursor": null,
     "has_more": false
@@ -108,6 +112,21 @@
         "published_text": "3 hours ago",
         "channel_id": "UCfixture000000000000001",
         "is_upcoming": false
+      }
+    ],
+    "next_cursor": null,
+    "has_more": false
+  },
+  "youtube_get_notifications": {
+    "account_id": "UCaaaaaaaaaaaaaaaaaaaaaa",
+    "items": [
+      {
+        "title": "Example channel",
+        "message": "Uploaded: Example video",
+        "sent_text": "3 hours ago",
+        "is_read": false,
+        "video_id": "dQw4w9WgXcQ",
+        "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
       }
     ],
     "next_cursor": null,

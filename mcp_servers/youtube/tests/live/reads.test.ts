@@ -39,6 +39,7 @@ describe.skipIf(!reads)("live reads", () => {
         ["youtube_get_watch_history", {}],
         ["youtube_get_channel_videos", { channel_id: channel }],
         ["youtube_get_subscription_feed", {}],
+        ["youtube_get_notifications", {}],
       ] as const) {
         const result = await live.ok(name, { ...args, limit: 5 });
         expect({ name, sameAccount: result.account_id === account }).toEqual({

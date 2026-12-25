@@ -78,6 +78,7 @@ test("a client sees one flat closed object per read tool", async () => {
         ["channel_id"],
       ),
       youtube_get_subscription_feed: flat(paging),
+      youtube_get_notifications: flat(paging),
       youtube_get_playlist_details: flat({ playlist_id }, ["playlist_id"]),
     });
   } finally {
@@ -244,6 +245,9 @@ test("each list tool browses its own upstream page", () => {
   expect(body("youtube_get_subscription_feed")).toEqual({
     browseId: "FEsubscriptions",
   });
+  expect(body("youtube_get_notifications")).toEqual({
+    browseId: "FEnotifications_inbox",
+  });
 });
 
 const filterSamples = {
@@ -280,6 +284,7 @@ const samples: {
     },
   },
   youtube_get_subscription_feed: { base: {}, changed: { limit: 2 } },
+  youtube_get_notifications: { base: {}, changed: { limit: 2 } },
 };
 
 test("every argument but the cursor changes the cursor key", () => {

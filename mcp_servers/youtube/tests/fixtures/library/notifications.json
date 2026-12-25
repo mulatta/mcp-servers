@@ -1,0 +1,72 @@
+{
+  "onResponseReceivedEndpoints": [
+    {
+      "openPopupAction": {
+        "popup": {
+          "multiPageMenuRenderer": {
+            "sections": [
+              {
+                "multiPageMenuNotificationSectionRenderer": {
+                  "notificationSectionTitle": { "simpleText": "Important" },
+                  "items": [
+                    {
+                      "notificationRenderer": {
+                        "title": { "simpleText": "Fixture channel" },
+                        "shortMessage": {
+                          "runs": [
+                            { "text": "Uploaded: " },
+                            { "text": "First" }
+                          ]
+                        },
+                        "sentTimeText": { "simpleText": "3 hours ago" },
+                        "read": false,
+                        "navigationEndpoint": {
+                          "commandMetadata": {
+                            "webCommandMetadata": {
+                              "url": "/watch?v=v0000000031&pp=fixture"
+                            }
+                          },
+                          "watchEndpoint": { "videoId": "v0000000031" }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "multiPageMenuNotificationSectionRenderer": {
+                  "notificationSectionTitle": {
+                    "simpleText": "More notifications"
+                  },
+                  "items": [
+                    {
+                      "notificationRenderer": {
+                        "title": { "simpleText": "Fixture channel" },
+                        "shortMessage": {
+                          "runs": [
+                            { "text": "Uploaded: " },
+                            { "text": "Second" }
+                          ]
+                        },
+                        "sentTimeText": { "simpleText": "2 days ago" },
+                        "read": true,
+                        "navigationEndpoint": {
+                          "commandMetadata": {
+                            "webCommandMetadata": {
+                              "url": "/shorts/v0000000032"
+                            }
+                          },
+                          "reelWatchEndpoint": { "videoId": "v0000000032" }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -32,16 +32,32 @@ const channelSummary = z.strictObject({
   subscriber_count_text: z.string().nullable(),
   notification: z.enum(["all", "personalized", "none"]).nullable(),
 });
+const notificationSummary = z.strictObject({
+  title: z.string().nullable(),
+  message: z.string().nullable(),
+  sent_text: z.string().nullable(),
+  is_read: z.boolean().nullable(),
+  video_id: z.string().nullable(),
+  url: z.string().nullable(),
+});
 export const resultSchema = z.strictObject({
   account_id: z.string().min(1),
-  items: z.array(z.union([playlistSummary, videoSummary, channelSummary])),
+  items: z.array(
+    z.union([
+      playlistSummary,
+      videoSummary,
+      channelSummary,
+      notificationSummary,
+    ]),
+  ),
   next_cursor: z.string().nullable(),
   has_more: z.boolean(),
 });
 export type Item =
   | z.infer<typeof playlistSummary>
   | z.infer<typeof videoSummary>
-  | z.infer<typeof channelSummary>;
+  | z.infer<typeof channelSummary>
+  | z.infer<typeof notificationSummary>;
 const tokenSchema = z.string().min(1).brand<"ContinuationToken">();
 export type ContinuationToken = z.output<typeof tokenSchema>;
 export type Page = { items: Item[]; continuation: ContinuationToken | null };
@@ -330,7 +346,7 @@ function continuationToken(endpoint: unknown): ContinuationToken {
 
 export function normalize(
   raw: unknown,
-  kind: Kind,
+  kind: Exclude<Kind, "notifications">,
   options: { continuation?: boolean } = {},
 ): Page {
   const page: Page = { items: [], continuation: null };
@@ -638,6 +654,68 @@ export function normalize(
       for (const item of list(items)) walk(item);
       recognized = true;
     }
+  }
+  if (!recognized) throw new SafeError("UPSTREAM_CHANGED");
+  return page;
+}
+
+function youtubeUrl(path: unknown): string | null {
+  const origin = "https://www.youtube.com";
+  const url = typeof path === "string" && path ? URL.parse(path, origin) : null;
+  if (!url?.href.startsWith(`${origin}/`)) return null;
+  url.searchParams.delete("pp");
+  return url.href;
+}
+
+function inboxEntry(value: unknown): z.infer<typeof notificationSummary> {
+  const n = object(value);
+  const target = object(n.navigationEndpoint);
+  const video = object(
+    target.watchEndpoint ??
+      target.reelWatchEndpoint ??
+      target.getCommentsFromInboxCommand,
+  ).videoId;
+  return {
+    title: text(n.title),
+    message: text(n.shortMessage)?.replaceAll("\u00ad", "") ?? null,
+    sent_text: text(n.sentTimeText),
+    is_read: typeof n.read === "boolean" ? n.read : null,
+    video_id: id(video, /^[A-Za-z0-9_-]{11}$/),
+    url: youtubeUrl(
+      object(object(target.commandMetadata).webCommandMetadata).url,
+    ),
+  };
+}
+
+export function notifications(raw: unknown): Page {
+  const page: Page = { items: [], continuation: null };
+  let recognized = false;
+  for (const action of list(object(raw).onResponseReceivedEndpoints)) {
+    const { openPopupAction, appendContinuationItemsAction } = object(action);
+    const entries = openPopupAction
+      ? list(
+          object(object(object(openPopupAction).popup).multiPageMenuRenderer)
+            .sections,
+        ).flatMap((section) =>
+          list(
+            object(object(section).multiPageMenuNotificationSectionRenderer)
+              .items,
+          ),
+        )
+      : list(object(appendContinuationItemsAction).continuationItems);
+    for (const entry of entries) {
+      const { notificationRenderer, continuationItemRenderer } = object(entry);
+      if (notificationRenderer)
+        page.items.push(inboxEntry(notificationRenderer));
+      else if (continuationItemRenderer && page.continuation === null)
+        page.continuation = continuationToken(
+          object(continuationItemRenderer).continuationEndpoint,
+        );
+      else throw new SafeError("UPSTREAM_CHANGED");
+    }
+    if (openPopupAction && !page.items.length)
+      throw new SafeError("UPSTREAM_CHANGED");
+    recognized = true;
   }
   if (!recognized) throw new SafeError("UPSTREAM_CHANGED");
   return page;

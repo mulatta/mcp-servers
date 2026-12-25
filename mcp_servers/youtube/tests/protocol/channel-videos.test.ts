@@ -477,7 +477,10 @@ test("only a channel search accepts the shapes of a channel search", () => {
     ["playlist", playlist, true],
     ["no match", message, true],
   ];
-  const others: Record<Exclude<Kind, "channel_search">, string[]> = {
+  const others: Record<
+    Exclude<Kind, "channel_search" | "notifications">,
+    string[]
+  > = {
     playlists: ["search tab", "no match"],
     videos: ["search tab", "playlist", "no match"],
     history: ["search tab", "playlist", "no match"],
@@ -485,7 +488,7 @@ test("only a channel search accepts the shapes of a channel search", () => {
     channel_videos: ["search tab", "playlist", "no match"],
     subscription_feed: ["search tab", "playlist", "no match"],
   };
-  const refused = (kind: Kind) =>
+  const refused = (kind: Exclude<Kind, "notifications">) =>
     shapes
       .filter(([, shape, continuation]) => {
         try {
@@ -500,7 +503,10 @@ test("only a channel search accepts the shapes of a channel search", () => {
   expect(refused("channel_search")).toEqual([]);
   expect(
     Object.fromEntries(
-      Object.keys(others).map((kind) => [kind, refused(kind as Kind)]),
+      Object.keys(others).map((kind) => [
+        kind,
+        refused(kind as keyof typeof others),
+      ]),
     ),
   ).toEqual(others);
 });

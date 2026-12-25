@@ -7,6 +7,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const names = [
   "youtube_get_channel_videos",
   "youtube_get_liked_videos",
+  "youtube_get_notifications",
   "youtube_get_playlist",
   "youtube_get_playlist_details",
   "youtube_get_subscription_feed",
