@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { SafeError } from "../errors.ts";
 import type { Call } from "../jmap/client.ts";
+import { attachments } from "./attachments.ts";
 import { decodeCursor, nextCursor } from "./cursor.ts";
 import { tool } from "./define.ts";
 import { findEmails, foundEmails, requireShortId } from "./ids.ts";
@@ -266,12 +267,6 @@ export const textOf = ({ headers }: { headers: Header[] }, value: string) =>
     headers.find(({ name }) => name.toLowerCase() === "content-type")?.value ??
       "",
   );
-const attachment = z.object({
-  blobId: z.string().nullable(),
-  name: z.string().nullable(),
-  type: z.string(),
-  size: z.number().int().nonnegative(),
-});
 const bodyValue = z.object({
   value: z.string(),
   isTruncated: z.boolean(),
@@ -308,13 +303,13 @@ const fullEmail = z.object({
   textBody: z.array(bodyPart),
   htmlBody: z.array(bodyPart).optional(),
   bodyValues: z.record(z.string(), bodyValue),
-  attachments: z.array(attachment),
+  attachments,
 });
 
 export const getEmail = tool({
   name: "pim_get_email",
   effect: "read",
-  description: `Read one email by ID: summary fields plus cc, bcc, reply-to, message headers, the readable body and attachment metadata (attachment contents are not returned). ${sendMarkNote} An HTML-only body is converted to plain text, with the description of a picture in brackets; in a table a tab separates the columns, so two tabs in a row are an empty cell or a cell over two columns. A cell over several rows is only in its first one, and the later rows then miss a column. The body comes whole. include_html adds body.html, the HTML as it is stored, or null when the email has none; it is often many times longer than the text, so ask for it only when you need the formatting or the links. max_body_bytes is for a client that cannot take a long result: it cuts each part of the body there, so a body of several can be longer, and truncated says that one was cut. undecoded says that the mail server could not read the charset or the encoding of a part, so signs such as U+FFFD, or wrong letters, stand in place of the right ones. Do not take them for content. An email whose result would be larger than 16 MiB is refused with RESULT_TOO_LARGE.`,
+  description: `Read one email by ID: summary fields plus cc, bcc, reply-to, message headers, the readable body and attachment metadata (pim_get_attachment reads the contents). ${sendMarkNote} An HTML-only body is converted to plain text, with the description of a picture in brackets; in a table a tab separates the columns, so two tabs in a row are an empty cell or a cell over two columns. A cell over several rows is only in its first one, and the later rows then miss a column. The body comes whole. include_html adds body.html, the HTML as it is stored, or null when the email has none; it is often many times longer than the text, so ask for it only when you need the formatting or the links. max_body_bytes is for a client that cannot take a long result: it cuts each part of the body there, so a body of several can be longer, and truncated says that one was cut. undecoded says that the mail server could not read the charset or the encoding of a part, so signs such as U+FFFD, or wrong letters, stand in place of the right ones. Do not take them for content. An email whose result would be larger than 16 MiB is refused with RESULT_TOO_LARGE.`,
   input: {
     email_id: id,
     include_html: z.boolean().default(false),

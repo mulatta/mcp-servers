@@ -102,6 +102,7 @@
                   "pim_list_mailboxes"
                   "pim_search_emails"
                   "pim_get_email"
+                  "pim_get_attachment"
                   "pim_get_thread"
                   "pim_list_identities"
                   "pim_list_calendars"

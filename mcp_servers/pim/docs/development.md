@@ -46,36 +46,36 @@ allowed by name. It:
    that another client wrote, and that Stalwart refuses an old `ifInState`;
 1. runs `tests/vm/driver.ts` over HTTP, which exercises every tool except the
    two that report spam: drafts, sending to the second account and to refused
-   addresses, replies, flags and tags, mailboxes, trash and destroy, Sieve,
-   vacation, calendar and contacts, then removes what it made. With the `phone`
-   password it also acts as another client: it stores calendar entries over
-   CalDAV, which are recurring events, events with participants and a task, and
-   it stores drafts through JMAP, with another sender, an attachment, an HTML
-   part and headers that `pim_update_draft` would lose. It sends each of five
-   drafts with 16 calls at the same moment, checks that Stalwart holds one
-   submission for each, and checks that a draft with an unfinished send is
-   refused. It imports mail in English and in Korean and finds the same word in
-   both. It checks which mail a common English word finds, and that Stalwart
-   misses the last word of a very long email and a word in brackets at the start
-   of a subject. It searches imported mail in every order and with every filter.
-   It gives IDs that Stalwart takes for an email or a mailbox that they do not
-   name, and checks that nothing changes. It sorts contacts by both dates. It
-   stores a contact over CardDAV as a phone writes it, with custom labels,
-   several organizations and a photo, and checks over CardDAV what a change
-   leaves. Other stored contacts have a postal label, phone URIs, a moment of
-   birth, a lunar birthday and translations. It moves an email address from the
-   notes to the emails of a contact and searches for it. It stores 110 contacts
-   in two address books each, and tries to move one before Stalwart has indexed
-   them. It puts an event and a contact into a new calendar and a new address
-   book, renames both and reads them over CalDAV and CardDAV. As the second
-   account it shares a calendar and an address book, and checks that the tools
-   leave them alone. It gives the ID of an occurrence to each tool that takes
-   the ID of a calendar, an address book, a contact or a script, and checks that
-   nothing changes. It also checks that Stalwart 0.15 does not find a PDF by
-   `hasAttachment`, ignores `ifInState` for events and contacts, looks for a
-   word in one language only, wraps a large `minSize` around, and sorts no
-   contacts without a filter. When an upgrade makes one of these checks fail,
-   the server can use the feature or drop its workaround;
+   addresses, replies, flags and tags, attachments, mailboxes, trash and
+   destroy, Sieve, vacation, calendar and contacts, then removes what it made.
+   With the `phone` password it also acts as another client: it stores calendar
+   entries over CalDAV, which are recurring events, events with participants and
+   a task, and it stores drafts through JMAP, with another sender, an
+   attachment, an HTML part and headers that `pim_update_draft` would lose. It
+   sends each of five drafts with 16 calls at the same moment, checks that
+   Stalwart holds one submission for each, and checks that a draft with an
+   unfinished send is refused. It imports mail in English and in Korean and
+   finds the same word in both. It checks which mail a common English word
+   finds, and that Stalwart misses the last word of a very long email and a word
+   in brackets at the start of a subject. It searches imported mail in every
+   order and with every filter. It gives IDs that Stalwart takes for an email or
+   a mailbox that they do not name, and checks that nothing changes. It sorts
+   contacts by both dates. It stores a contact over CardDAV as a phone writes
+   it, with custom labels, several organizations and a photo, and checks over
+   CardDAV what a change leaves. Other stored contacts have a postal label,
+   phone URIs, a moment of birth, a lunar birthday and translations. It moves an
+   email address from the notes to the emails of a contact and searches for it.
+   It stores 110 contacts in two address books each, and tries to move one
+   before Stalwart has indexed them. It puts an event and a contact into a new
+   calendar and a new address book, renames both and reads them over CalDAV and
+   CardDAV. As the second account it shares a calendar and an address book, and
+   checks that the tools leave them alone. It gives the ID of an occurrence to
+   each tool that takes the ID of a calendar, an address book, a contact or a
+   script, and checks that nothing changes. It also checks that Stalwart 0.15
+   does not find a PDF by `hasAttachment`, ignores `ifInState` for events and
+   contacts, looks for a word in one language only, wraps a large `minSize`
+   around, and sorts no contacts without a filter. When an upgrade makes one of
+   these checks fail, the server can use the feature or drop its workaround;
 1. checks that the second account received the mail, and each draft that many
    calls sent only once;
 1. purges the second account and checks that Stalwart deletes mail that is in

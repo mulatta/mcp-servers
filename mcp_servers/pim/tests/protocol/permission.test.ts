@@ -10,6 +10,7 @@ const listed = async () => (await env.client.listTools()).tools;
 test("without a setting, exactly the tools that change nothing are listed", async () => {
   env = await connected();
   expect((await listed()).map((tool) => tool.name).sort()).toEqual([
+    "pim_get_attachment",
     "pim_get_contact",
     "pim_get_email",
     "pim_get_event",

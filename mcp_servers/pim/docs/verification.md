@@ -1,5 +1,21 @@
 # Verification record
 
+## 2026-12-25: contents of attachments
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. One email
+held eleven attachments: five texts in four charsets, a text that does not fit its
+charset, one with an unknown charset, an image, an empty file, an attached email and
+a file of 30,000 bytes. `pim_get_attachment` returned each one byte for byte or as the
+expected text, and refused it with its size when `max_bytes` was one byte lower. It
+returned a file of 6,000,000 bytes whole and refused one of 6,000,001 bytes. It
+refused the blob of another email and the blob of the whole email. The call that finds
+the attachment deleted between its two reads is covered by the protocol tests with the
+fake server only.
+
+A separate run read the peak memory of the server from `/proc`. It rose from 108 MB to
+196 MB in the first call for a file of 6,000,000 bytes, and to 300 MB with four such
+calls at once after several others.
+
 ## 2026-12-25: a draft is sent once
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. Five

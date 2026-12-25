@@ -93,8 +93,8 @@ the blob, no client lists it, and it expires after
 
 | Area | Read | Write |
 | --- | --- | --- |
-| Mail | Search, one email, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, reporting spam and taking a report back, trash, permanent deletion, drafts, sending |
-| Mail, **not built yet** | Attachment contents | HTML bodies, attachments, reply to all, forwarding |
+| Mail | Search, one email, the contents of an attachment, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, reporting spam and taking a report back, trash, permanent deletion, drafts, sending |
+| Mail, **not built yet** | | HTML bodies, attachments, reply to all, forwarding |
 | Calendar | Calendars, events in a time range, one event | Create, change and delete events without participants, create, rename and colour a calendar |
 | Calendar, **not built yet** | Reminders | Recurring events, reminders |
 | Contacts | Address books, search, one card, the members of a group | Create, change, move and delete a card, create a group, add and remove members, create and rename an address book |
@@ -183,6 +183,24 @@ as text. A new text removes the HTML body, and the result says so.
   other words without a sign, so `undecoded` says that letters are missing. It also says
   so when only the HTML names another charset than UTF-8, because some bytes of the one
   are letters of the other.
+
+### Reading an attachment
+
+- An attachment comes whole or not at all. One that is larger than the limit of
+  the call is refused with its size, so that an agent never takes a part for the
+  file.
+- The limit is 6,000,000 bytes. Base64 makes 8 million characters of them, and the
+  answer holds these twice, so it stays below the 16 MiB that a client takes. A text can
+  be longer in the answer than in the file, and is then refused with
+  `RESULT_TOO_LARGE`. Memory is no reason for less, since such a call takes about 90 MB.
+  `max_bytes` sets a lower limit for a client that cannot move a long result into a
+  file. A larger attachment needs a mail client.
+- A blob ID is accepted only when the named email lists it as an attachment. The
+  tool therefore reads no other blob of the account, such as a whole email or a
+  Sieve script.
+- A `text/*` attachment comes as text only when all of its bytes are valid in its
+  charset. Otherwise it comes as base64, because wrong characters would look like
+  the contents of the file.
 
 ### Sending
 
