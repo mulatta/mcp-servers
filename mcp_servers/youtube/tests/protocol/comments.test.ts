@@ -80,6 +80,14 @@ test("pinned, owner and own comments are marked, and blank counts are zero", () 
   ]);
 });
 
+test("a comment ID that the comment tools would refuse reads as null", () => {
+  const odd = "UgaFixture01.short";
+  const { items } = comments(firstPage([thread(odd)], [entity(odd)]));
+  expect(items).toMatchObject([
+    { comment_id: null, text: `Fixture text ${odd}` },
+  ]);
+});
+
 test("replies continue behind a button", () => {
   const page = comments(
     appended(
