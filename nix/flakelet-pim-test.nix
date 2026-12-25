@@ -407,7 +407,8 @@ in
 
     with subtest("sent mail reached the other account"):
         once = [f"once {n}" for n in range(1, 6)] + ["replaced"]
-        expected = {"hello", "draft", "html and files", "partly refused", *once}
+        undecoded = ["forwarded undecoded 0", "forwarded undecoded 1"]
+        expected = {"hello", "draft", "forwarded", "forwarded as HTML", *undecoded, "html and files", "partly refused", *once}
         for _ in range(60):
             _, (_, mail) = jmap(
                 "friend", friend_secret,
@@ -417,7 +418,7 @@ in
                     "properties": ["subject"],
                 }],
             )
-            arrived = [found["subject"].split(" ", 1)[-1] for found in mail["list"]]
+            arrived = [re.sub(r"^(\w+: )?pim-vm-\w+ ", "", found["subject"]) for found in mail["list"]]
             if expected <= set(arrived):
                 break
             machine.sleep(1)
@@ -455,6 +456,41 @@ in
 
         [eml] = [part for part in parsed(received).walk() if part.get_filename() == "message.eml"]
         assert email.message_from_bytes(eml.get_payload(decode=True))["Subject"] == "inner", eml
+
+        forward = parsed(mail["list"][arrived.index("forwarded as HTML")]["id"])
+        structure = [part.get_content_type() for part in forward.walk()]
+        assert structure == [
+            "multipart/mixed", "multipart/alternative", "text/plain", "text/html",
+            "application/pdf", "image/png", "application/octet-stream",
+        ], structure
+        bodies = {
+            part.get_content_type(): part.get_payload(decode=True)
+            for part in forward.walk() if not part.is_multipart()
+        }
+        assert not any(b"hidden-" in body for body in bodies.values()), bodies
+        inside = base64.b64encode(bytes(range(256)) * 8).decode()
+        shown = f'<p>only in the HTML, 가</p>\n<img src="data:image/png;base64,{inside}"><img src="cid:logo@example.org">'
+        html = bodies["text/html"].decode().replace("\r\n", "\n")
+        assert html.startswith("<p>See <b>below</b>.</p><br><div>---------- Forwarded"), html[:400]
+        assert html.endswith(f'<br><div style="margin: 0">\n{shown}</div>'), html[-400:]
+        assert b"line 9999 <of> many" in bodies["text/plain"], bodies["text/plain"][-400:]
+        [picture] = [part for part in forward.walk() if part.get_content_type() == "image/png"]
+        assert picture["Content-ID"] == "<logo@example.org>", picture.items()
+        assert picture.get_content_disposition() == "inline", picture.items()
+        assert "hidden-" not in forward.as_string(), forward.as_string()[:2000]
+        assert forward["References"] and not forward["In-Reply-To"], forward.items()
+
+        kept = [
+            ("original.html", "text/html", None, b'<html><head><meta charset="euc-kr"></head>\r\n<body>\xb0\xa1\n\xb0\xdd</body></html>\r\n'),
+            ("original.txt", "text/plain", "x-unknown", b"\xb0\xa1\r\n\xb0\xdd\n"),
+        ]
+        for subject, expected_file in zip(undecoded, kept):
+            delivered = parsed(mail["list"][arrived.index(subject)]["id"])
+            attached = [
+                (part.get_filename(), part.get_content_type(), part.get_content_charset(), part.get_payload(decode=True))
+                for part in delivered.walk() if part.get_content_disposition() == "attachment"
+            ]
+            assert attached == [expected_file], attached
 
         (_, uploaded), (_, boxes) = jmap(
             "friend", friend_secret,

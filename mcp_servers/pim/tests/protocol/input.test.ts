@@ -15,7 +15,32 @@ const day = "2026-11-20T00:00:00";
 test.each<[string, Record<string, unknown>, string]>([
   ["pim_set_email_flags", { email_ids: ["e1"] }, "Give seen, flagged, "],
   ["pim_update_mailbox", { mailbox_id: "m1" }, "Give name or parent_id"],
-  ["pim_create_draft", { to, text_body: "x" }, "Give subject or reply_to_"],
+  ["pim_create_draft", { to, text_body: "x" }, "Give subject, reply_to_"],
+  [
+    "pim_create_draft",
+    { subject: "x", text_body: "x" },
+    "Give to, or reply_all with reply_to_email_id",
+  ],
+  [
+    "pim_send_email",
+    { cc: to, text_body: "x", reply_to_email_id: "e1" },
+    "Give to, or reply_all with reply_to_email_id",
+  ],
+  [
+    "pim_send_email",
+    { to, subject: "x", text_body: "x", reply_all: true },
+    "reply_all needs reply_to_email_id",
+  ],
+  [
+    "pim_update_draft",
+    {
+      email_id: "d1",
+      text_body: "x",
+      reply_to_email_id: "e1",
+      reply_all: true,
+    },
+    "reply_all",
+  ],
   ["pim_update_draft", { email_id: "d1" }, "Give at least one field"],
   ["pim_update_draft", { email_id: "d1", edits: [] }, "Too small"],
   ...[{ text_body: "x" }, { html_body: "x" }, { html_body: null }].map(
@@ -30,7 +55,40 @@ test.each<[string, Record<string, unknown>, string]>([
     { email_id: "d1", edits: [{ old: "a", new: "a" }] },
     "new that differs from old",
   ],
-  ["pim_send_email", { to, text_body: "x" }, "Give subject or reply_to_"],
+  ["pim_send_email", { to, text_body: "x" }, "Give subject, reply_to_"],
+  ...["\r\nBcc: b@example.test", "\n", "\r", "\0", "\u0085", "\u2028"].flatMap(
+    (end): [string, Record<string, unknown>, string][] =>
+      [
+        { to, subject: `x${end}` },
+        { to: [{ ...to[0], name: `x${end}` }], subject: "x" },
+      ].map((input) => [
+        "pim_send_email",
+        { ...input, text_body: "x" },
+        "one line without control characters",
+      ]),
+  ),
+  [
+    "pim_create_draft",
+    {
+      to,
+      text_body: "x",
+      reply_to_email_id: "e1",
+      reply_all: true,
+      forward_email_id: "e1",
+    },
+    "Give reply_to_email_id or forward_email_id, not both",
+  ],
+  [
+    "pim_send_email",
+    { text_body: "x", forward_email_id: "e1", reply_all: true },
+    "reply_all needs reply_to_email_id",
+  ],
+  ["pim_send_email", { text_body: "x", forward_email_id: "e1" }, "Give to"],
+  [
+    "pim_update_draft",
+    { email_id: "d1", to, text_body: "x", forward_email_id: "e1" },
+    "forward_email_id",
+  ],
   ...(
     [
       [{ name: "a.txt", type: "text/plain" }, "one of text and base64"],

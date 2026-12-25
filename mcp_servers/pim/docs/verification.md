@@ -1,5 +1,56 @@
 # Verification record
 
+## 2026-12-25: forward an email
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. The original
+had a text of 10,001 lines with an HTML version, a PDF, an inline picture with a content
+ID that the HTML shows, and an attached email. The draft quoted every line in its text and
+the HTML in its HTML, in a container with the style of its body. It held the three files,
+and the picture kept its content ID and its disposition. After `pim_update_draft` with one
+edit and `pim_send_draft`, the original had `$forwarded`. The second account received a
+forward with `html_body` as a `multipart/mixed` of the `multipart/alternative` with the
+two bodies and the three files. Nothing in it named the Bcc of the original. A forward
+with a text of 5.2 MB and `html_body` was refused with the size of the request, and no
+draft was stored.
+
+An email whose HTML named EUC-KR only in a `meta` tag, and one with a text in an unknown
+charset, were shown as `undecoded`. The second account received each of these bodies as a
+file with the same bytes and the charset of its header, or none, beside the quote.
+
+Not shown: an email above the size limit of Stalwart, and how mail clients display a
+forward, also whether each shows a picture that stands in the `multipart/mixed` and not
+in a `multipart/related`.
+
+## 2026-12-25: reply to all
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. The original
+named the account in other letters, a group, the sender again in Cc, and a second Cc
+header. The draft had each other person once, and one of them in Bcc where the call
+put them. Replies to an email with `Reply-To`, to one in the Inbox from the account
+itself with a `Reply-To`, and to one in Sent went to the second account. An address in
+the `Reply-To` of an email in Sent was left out. An email of the account to itself was refused.
+
+## 2026-12-25: the original of a reply
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. A reply that
+was sent at once marked the email that it answered. A reply that was a draft, was
+changed by `pim_update_draft` and was then sent marked both copies of its original. A
+reply with another subject reported `not_found`. `Email/query` did not find an email
+by its Message-ID.
+
+A mark that is refused or runs out of time is covered by the protocol tests with the
+fake server only.
+
+## 2026-12-25: line breaks in header values
+
+The VM test passes with received emails that hide a line break and a further header in
+the encoded subject, in names, in the Message-ID, in `References`, and in the type,
+charset, file name, disposition, content ID, language and location of attachments. It
+tried CR LF, a lone CR, a lone LF, a folded line with a tab, NUL, U+0085, U+2028 and a
+Korean subject. No stored reply, reply to all, forward or changed draft had the further
+header or a control character in any header, and a sent reply went to the named person
+only. Against the commit before, the reply had the hidden `Bcc`.
+
 ## 2026-12-25: HTML and attachments in new mail
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. A draft
@@ -174,7 +225,8 @@ Stalwart 0.15.5, with every tool allowed by name:
 
 - the ID of a thread given as an email, and an ID with the lower 32 bits of a
   mailbox, are `NOT_FOUND` in every tool that reads or changes mail by ID, the
-  draft tools included, and as the email that a reply answers. Before the change,
+  draft tools included, and as the original of a reply or a forward or the source of
+  an attachment. Before the change,
   Stalwart acted on another object in each of them, or a tool did not say that
   the ID was wrong;
 - an email that got a new ID, because Stalwart joined two threads, is `NOT_FOUND`

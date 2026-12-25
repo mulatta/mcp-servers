@@ -20,6 +20,7 @@ export type Capability = Exclude<keyof typeof using, "core">;
 export interface Attempt {
   dispatched: boolean;
   details?: WriteDetails;
+  result?: Record<string, unknown>;
 }
 
 export type Args = Record<string, unknown>;

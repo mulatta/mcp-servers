@@ -152,6 +152,37 @@ describe("draft", () => {
     expect(sentMethods()).not.toContain("EmailSubmission/set");
   });
 
+  test.each([
+    ["\r\nBcc: ", " Bcc: "],
+    ["\r", " "],
+    ["\n", " "],
+    ["\r\n\t", " "],
+    ["\0", " "],
+    ["\u0085", " "],
+    ["\u2028", " "],
+    ["가\r\n", "가 "],
+  ])("a header of the original with %j stays one line", async (given, sent) => {
+    env = await connected({ tools: ["pim_create_draft"] });
+    const mail = new Mail({
+      ...original,
+      subject: `Re: a${given}b`,
+      messageId: [`a${given}b`],
+      references: [`c${given}d`],
+    });
+    env.stalwart.jmap = mail.handle;
+    await env.call("pim_create_draft", {
+      to: [{ email: "friend@example.test" }],
+      text_body: `a${given}b`,
+      reply_to_email_id: "o1",
+    });
+    expect(mail.emails[1]).toMatchObject({
+      subject: `Re: a${sent}b`,
+      inReplyTo: [`a${sent}b`],
+      references: [`c${sent}d`, `a${sent}b`],
+      bodyValues: { body: { value: `a${given}b` } },
+    });
+  });
+
   test("an unknown identity is refused", async () => {
     env = await connected({ tools: ["pim_create_draft"] });
     env.stalwart.jmap = server({});
@@ -258,6 +289,46 @@ describe("changing a draft", () => {
       to: [{ name: null, email: "a@example.test" }],
       subject: "Re: Lunch?",
       bodyValues: { body: { value: "v2" } },
+    });
+  });
+
+  test("writes no control character of the old headers again", async () => {
+    const people = [{ name: "a\rb", email: "a\r\nb@example.test" }];
+    const files = [
+      {
+        ...file("application/pdf", "a\nb.pdf"),
+        type: "application/pdf\rx",
+        cid: "a\r\nb",
+        language: ["en\r\nb"],
+        location: "a\r\nb",
+        charset: "a\nb",
+        disposition: "attachment\rx",
+      },
+    ];
+    const mail = new Mail({
+      ...webmailDraft,
+      ...mixed(part("text/plain"), ...files),
+      attachments: files,
+      from: people,
+      to: people,
+      cc: people,
+      bcc: people,
+      subject: "a\r\nb",
+      inReplyTo: ["a\r\nb"],
+      references: ["a\r\nb"],
+    });
+    await start(mail);
+    const { structured } = await env.call("pim_update_draft", {
+      email_id: "dd",
+      text_body: "v2",
+    });
+    const { bodyValues, ...written } = mail.email(structured?.email_id);
+    expect(JSON.stringify(written)).not.toMatch(/\\[rn]/);
+    expect(written).toMatchObject({
+      from: [{ name: "a b", email: "a b@example.test" }],
+      bcc: [{ name: "a b", email: "a b@example.test" }],
+      subject: "a b",
+      attachments: [{ name: "a b.pdf", location: "a b", language: ["en b"] }],
     });
   });
 

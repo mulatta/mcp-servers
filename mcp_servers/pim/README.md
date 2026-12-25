@@ -243,11 +243,11 @@ tools under [Read tools](#read-tools) have the effect `read`. The others are:
 | `pim_report_not_spam` | `change` | Moves from Junk or Trash to the Inbox, marks as not spam and teaches the spam filter |
 | `pim_trash_emails` | `change` | Teaches the spam filter nothing |
 | `pim_destroy_emails` | `destroy` | Only mail solely in Trash or Junk. Stalwart keeps a copy of mail that taught the spam filter |
-| `pim_create_draft` | `change` | Text, HTML and attachments |
+| `pim_create_draft` | `change` | Text, HTML, attachments, replies and forwards |
 | `pim_update_draft` | `change` | Changes only what the call names, also single words. Refuses a draft with parts or headers that it would lose |
 | `pim_delete_draft` | `destroy` | |
 | `pim_send_draft` | `send` | Refuses a draft whose earlier send has no confirmed end |
-| `pim_send_email` | `send` | Text, HTML and attachments |
+| `pim_send_email` | `send` | Text, HTML, attachments, replies and forwards |
 | `pim_save_sieve_script` | `change` | Activates nothing and refuses to overwrite the active script |
 | `pim_activate_sieve_script` | `send` | A script can forward mail |
 | `pim_delete_sieve_script` | `destroy` | Never the active script |
@@ -291,8 +291,8 @@ pass only descriptions and error messages to the model.
   nothing was confirmed is an error.
 - **Only what the call names.** Stalwart can take the ID of a thread for an email,
   and an ID that nobody has for a mailbox. Every tool that takes the ID of an
-  email or a mailbox first makes sure that the ID is real, also the email that a
-  reply answers. See [docs/upstream.md](docs/upstream.md#ids).
+  email or a mailbox first makes sure that the ID is real, also the original of a
+  reply or a forward and the source of an attachment. See [docs/upstream.md](docs/upstream.md#ids).
 - **Drafts are not mail.** The draft tools create, replace and delete only
   messages with `$draft` in the Drafts mailbox (`NOT_A_DRAFT` otherwise) and
   never reach `EmailSubmission`. A reply (`reply_to_email_id`) threads under the
@@ -333,6 +333,9 @@ pass only descriptions and error messages to the model.
   lose, such as `Reply-To`, `X-Priority` or the description of an attachment.
   So is one whose HTML has another parameter than its charset, and one with a body to
   keep whose encoding or charset Stalwart cannot read.
+- **A header is one line.** A subject or a name with a line break or another control
+  character is refused. In what a new email takes from a stored one, such as the subject,
+  a file name or a location, each run of them becomes one space.
 - **Line breaks of Thunderbird drafts.** Thunderbird marks its text as `format=flowed`,
   where a line that ends in a space goes on in the next one. The new text has no such
   mark. A text that stays gets each paragraph as one line, as `pim_get_email` shows it,
@@ -352,6 +355,45 @@ pass only descriptions and error messages to the model.
   either in Sent, or it stays a draft with the mark and is refused with
   `SEND_UNFINISHED` until `pim_update_draft` replaces it. Other
   clients do not know the keyword and can still send the draft.
+- **Reply to all.** With `reply_to_email_id` and `reply_all`, `pim_create_draft` and
+  `pim_send_email` answer the addresses in `Reply-To`, or else the sender, together
+  with everybody in To, and copy everybody in Cc. `to` may be left out then and only
+  then. The identities of the account are left out, and each address is there once,
+  whatever its case. People in `to`, `cc` and `bcc` are added and stay in the field
+  that the call gives. A reply to an email in Sent goes to its To and Cc again, and
+  never to its `Reply-To` or Bcc. In any other mailbox, `Reply-To` counts also when the
+  sender is an address of the account, as in mail from a contact form. When nobody is left, the call is refused with
+  `NOBODY_TO_ANSWER`. An address of the account that is no identity counts as another
+  person.
+- **Forward.** With `forward_email_id`, the same two tools write a new email with the
+  subject `Fwd: <subject>`. Below the text of the call comes the original with its
+  sender, date, subject, To and Cc and its whole text, never its Bcc. Its attachments go
+  along inside Stalwart, also those without a name, and do not count against the 20 of
+  `attachments`. When the original has HTML, the forward has an HTML version too. It
+  starts with `html_body`, or else with the escaped `text_body`, and the HTML of the
+  original stands below the same header lines in a `<div>`. Only the tags of the
+  document around it, its title and its `meta` tags are left out. A picture that this
+  HTML shows with `cid:` keeps its content ID and its disposition, and the other
+  attachments are plain ones. An original without HTML is quoted as preformatted text
+  below `html_body`. When it has only HTML, the text of the forward is that HTML
+  converted to text. A body part that Stalwart could not read (`undecoded`) also goes
+  along as a file with its stored bytes, such as `original.html`, because the quote lacks
+  its letters. Stalwart limits one email to 50 MB by default. The quote is also
+  part of the request, as text and as HTML, and Stalwart takes requests of up to 10 MB
+  by default. A larger one fails with `WRITE_REJECTED` and changes nothing. A call gives
+  either `reply_to_email_id` or `forward_email_id`.
+- **The original is marked.** After a reply or a forward is sent, its original gets
+  `$answered` or `$forwarded`. `pim_get_email` shows them as `flags.answered` and
+  among the `keywords`. The result holds `original` with a `status`: `marked` with
+  the `email_ids`, `not_found`, or `failed` with a `reason`. The email was sent in
+  each case. For a draft that is sent later, the server looks in the thread of the
+  draft for the Message-ID in its `In-Reply-To`, or without one for the last in its
+  `References`, and marks each copy. A draft of another client with `References`
+  alone counts as a forward, and a forward that Bulwark drafts names no original. It
+  does not find an original that was deleted, that has no Message-ID, or whose
+  subject the draft does not keep, because Stalwart then puts the draft into another
+  thread. When the call ends with an error, the original is not marked, also when
+  the email was sent.
 - **No invitations.** Over JMAP, Stalwart sends invitations only when a write
   asks for them, and every event write of this server asks it not to. Events
   with participants are left alone, because a change that the participants never
@@ -460,6 +502,7 @@ draft may still have the keyword. After a failed `delete_old_draft`,
 | `DRAFT_CONTENT_REFUSED` | The draft has several headers of one name, a named group of addresses, a header that the tool would lose, parts other than one text, one HTML version of it and attachments, or a body to keep that Stalwart cannot read. Nothing was changed. |
 | `EDIT_REFUSED` | The `old` of an edit is not exactly once in a body. `details` has the place of the `edit` in the list, counted from 0, the `body`, and how often it was `found`. Nothing was changed. |
 | `HTML_BODY_REQUIRED` | The draft has an HTML body, which would still show the old text. Beside `text_body`, pass `html_body`, or `null` to remove the HTML, or pass `edits` instead. Nothing was changed. |
+| `NOBODY_TO_ANSWER` | The email to answer names nobody but the account. Pass `to`. Nothing was changed. |
 | `ATTACHMENTS_REQUIRED` | The draft has an attached email, which the new draft can only hold as a file with a name in `.eml`. Pass `attachments` as the whole list. Nothing was changed. |
 | `SEND_UNFINISHED` | Another call is sending the draft, or an earlier send of it has no confirmed end. Look in Sent and ask the owner. `pim_update_draft` makes a new draft that can be sent. Nothing was changed. |
 | `NOT_IN_TRASH` | An email to destroy is not solely in Trash or Junk. Nothing was changed. |

@@ -399,6 +399,519 @@ await step("reply and send a draft", async () => {
   check(copy.email_id === draftId && !copy.flags.draft, "draft filed in Sent");
 });
 
+const hidden = "hidden@example.org";
+const encoded = (text: string) =>
+  `=?utf-8?b?${Buffer.from(text).toString("base64")}?=`;
+async function checkHeaders(email_id: string, what: string) {
+  const { list } = await jmap("Email/get", {
+    ids: [email_id],
+    properties: ["blobId"],
+  });
+  const [{ blobId }] = list;
+  const blobs = await jmap("Blob/get", {
+    ids: [blobId],
+    properties: ["data:asBase64"],
+  });
+  const raw = Buffer.from(blobs.list[0]["data:asBase64"], "base64").toString();
+  const headers = raw
+    .split(/^--\w.*$/m)
+    .map((part) => part.split("\r\n\r\n")[0])
+    .join("");
+  check(
+    !/^(?:X-Added|Bcc: hidden)/im.test(headers) &&
+      !/[\0-\x08\v\f\x0e-\x1f\x7f]|\r(?!\n)|(?<!\r)\n/.test(headers),
+    `the headers of ${what}: ${JSON.stringify(headers)}`,
+  );
+}
+
+await step("line breaks in the headers of others", async () => {
+  const added = `\r\nX-Added: 1\r\nBcc: ${hidden}`;
+  const file = (name: string, ...lines: string[]) => [
+    "--cut",
+    ...lines.map((line) => line.replaceAll("<added>", encoded(`x${added}`))),
+    ...(lines.some((line) => line.startsWith("Content-Disposition"))
+      ? []
+      : [`Content-Disposition: attachment; filename=${name}.pdf`]),
+    "",
+    "x",
+  ];
+  const message = (subject: string, ...headers: string[]) =>
+    [
+      `From: ${encoded(`Friend${added}`)} <${friend}>`,
+      `To: ${self}, ${encoded(`Other${added}`)} <${friend}>`,
+      `Subject: ${encoded(subject)}`,
+      "Date: Fri, 04 Dec 2026 09:30:00 +0900",
+      ...headers,
+      "MIME-Version: 1.0",
+      "Content-Type: multipart/mixed; boundary=cut",
+      "",
+      "--cut",
+      "Content-Type: text/plain; charset=utf-8",
+      "",
+      "as written",
+      ...file(
+        "a",
+        "Content-Type: application/pdf",
+        "Content-Location: <added>",
+      ),
+      ...file(
+        "b",
+        "Content-Type: application/pdf",
+        "Content-Language: <added>",
+      ),
+      ...file(
+        "c",
+        "Content-Type: application/pdf",
+        "Content-ID: <c\rX-Added: 1>",
+      ),
+      ...file("d", "Content-Type: application/pdf\rX-Added: 1"),
+      ...file(
+        "e",
+        "Content-Type: application/pdf; charset*=utf-8''a%0D%0AX-Added%3A%201",
+      ),
+      ...file(
+        "f",
+        "Content-Type: application/pdf",
+        "Content-Disposition: attachment; filename*=utf-8''f%0D%0AX-Added%3A%201%00.pdf",
+      ),
+      ...file(
+        "g",
+        "Content-Type: application/pdf",
+        "Content-Disposition: inline\rX-Added: 1",
+      ),
+      "--cut--",
+      "",
+    ].join("\r\n");
+  const endings = [
+    added,
+    "\rX-Added: 1",
+    "\nX-Added: 1",
+    "\r\n\tX-Added: 1",
+    "\0",
+    "\u0085X-Added: 1",
+    "\u2028X-Added: 1",
+    ` 가격${added}`,
+  ];
+  const made: string[] = [];
+  for (const [index, ending] of endings.entries()) {
+    const name = `${marker}.break${index}`;
+    const original = await importEmail(
+      message(
+        `${marker} break ${index}${ending}`,
+        `Message-ID: <${name}\r\n X-Added: 1@example.org>`,
+        `References: <${name}\rX-Added: 1@example.org>`,
+        `Reply-To: <a\rX-Added: 1@example.org>, ${friend}`,
+      ),
+      roles.inbox!,
+    );
+    made.push(original);
+    const to = [{ email: friend }];
+    const answers = { reply_to_email_id: original, text_body: "Thanks." };
+    for (const [how, input] of Object.entries({
+      reply: { ...answers, to },
+      "reply to all": { ...answers, reply_all: true },
+      forward: { forward_email_id: original, text_body: "Look.", to },
+    })) {
+      const { email_id } = await call("pim_create_draft", input);
+      made.push(email_id);
+      await checkHeaders(email_id, `a ${how} with ${JSON.stringify(ending)}`);
+    }
+    if (index) continue;
+    // Stalwart takes 25 emails for one recipient in an hour by default.
+    const sent = await call("pim_send_email", {
+      ...answers,
+      to,
+    });
+    await checkHeaders(sent.email_id, "a sent reply");
+    const { list } = await jmap("EmailSubmission/get", {
+      ids: [sent.submission_id],
+      properties: ["envelope"],
+    });
+    const { rcptTo } = list[0].envelope;
+    check(
+      rcptTo.length === 1 && rcptTo[0].email === friend,
+      `only the named person gets the reply: ${JSON.stringify(rcptTo)}`,
+    );
+  }
+  const draft = await importEmail(
+    message(
+      `${marker} break${added}`,
+      `In-Reply-To: <${marker}\r\n X-Added: 1@example.org>`,
+    ),
+    roles.drafts!,
+    { $draft: true },
+  );
+  const { email_id } = await call("pim_update_draft", {
+    email_id: draft,
+    text_body: "second",
+  });
+  await checkHeaders(email_id, "a changed draft");
+  await jmap("Email/set", { destroy: [...made, email_id] });
+});
+
+const receive = (
+  name: string,
+  people = [`From: ${friend}`, `To: ${self}`],
+  mailbox = roles.inbox!,
+) =>
+  importEmail(
+    [
+      ...people,
+      `Subject: ${marker} ${name}`,
+      `Message-ID: <${marker}.${name}@example.org>`,
+      "",
+      "Hello.",
+    ].join("\r\n"),
+    mailbox,
+  );
+await step("the original of a reply", async () => {
+  const answered = async (email_id: string) =>
+    (await call("pim_get_email", { email_id })).flags.answered as boolean;
+  const reply = { to: [{ email: friend }], text_body: "Yes." };
+
+  const first = await receive("answered");
+  check(!(await answered(first)), "a new email is not answered");
+  const { original } = await call("pim_send_email", {
+    ...reply,
+    reply_to_email_id: first,
+  });
+  check(
+    original.status === "marked" &&
+      original.email_ids.join() === first &&
+      (await answered(first)),
+    `the original is answered: ${JSON.stringify(original)}`,
+  );
+
+  const copies = [await receive("later"), await receive("later")];
+  const draft = await call("pim_create_draft", {
+    ...reply,
+    reply_to_email_id: copies[0],
+  });
+  const changed = await call("pim_update_draft", {
+    ...reply,
+    email_id: draft.email_id,
+    subject: `Re: ${marker} later`,
+  });
+  const later = await call("pim_send_draft", { email_id: changed.email_id });
+  check(
+    later.original.status === "marked" &&
+      later.original.email_ids.sort().join() === copies.sort().join() &&
+      (await answered(copies[0]!)) &&
+      (await answered(copies[1]!)),
+    `a changed draft finds its original: ${JSON.stringify(later.original)}`,
+  );
+
+  const lost = await call("pim_create_draft", {
+    ...reply,
+    reply_to_email_id: copies[0],
+    subject: `${marker} another subject`,
+  });
+  const other = await call("pim_send_draft", { email_id: lost.email_id });
+  check(
+    other.original.status === "not_found",
+    `another subject is another thread: ${JSON.stringify(other.original)}`,
+  );
+
+  const { message_id } = await call("pim_get_email", { email_id: mailId });
+  const byHeader = await jmap("Email/query", {
+    filter: { header: ["Message-ID", message_id] },
+  });
+  check(
+    byHeader.ids?.length === 0,
+    `Stalwart does not find a Message-ID: ${JSON.stringify(byHeader)}`,
+  );
+});
+
+await step("reply to all", async () => {
+  const emails = (people: Result[]) => people.map(({ email }) => email).join();
+  const reply = { text_body: "Hello all.", reply_all: true };
+  const others = [1, 2, 3, 4].map((n) => `copied-${n}-${self}`);
+  const many = await receive("many", [
+    `From: ${friend}`,
+    `To: Me <${self.toUpperCase()}>, Team: ${others[0]};`,
+    `Cc: ${others[1]}, ${friend.toUpperCase()}`,
+    `Cc: ${others[2]}`,
+  ]);
+  const { email_id } = await call("pim_create_draft", {
+    ...reply,
+    reply_to_email_id: many,
+    bcc: [{ email: others[2] }, { email: others[3] }],
+  });
+  const draft = await call("pim_get_email", { email_id });
+  check(
+    emails(draft.to) === [friend, others[0]].join() &&
+      emails(draft.cc) === others[1] &&
+      emails(draft.bcc) === [others[2], others[3]].join(),
+    `everybody once: ${JSON.stringify([draft.to, draft.cc, draft.bcc])}`,
+  );
+  await call("pim_delete_draft", { email_id });
+
+  const list = await receive("listed", [
+    `From: ${others[0]}`,
+    `To: ${self}`,
+    `Reply-To: ${friend}`,
+  ]);
+  const form = await receive("form", [
+    `From: ${self}`,
+    `To: ${self}`,
+    `Reply-To: ${friend}`,
+  ]);
+  const own = await receive(
+    "own",
+    [`From: ${self}`, `To: ${friend}`, `Reply-To: ${others[1]}`],
+    roles.sent!,
+  );
+  for (const reply_to_email_id of [list, form, mailId, own]) {
+    const sent = await call("pim_send_email", { ...reply, reply_to_email_id });
+    check(
+      emails(sent.recipients) === friend && sent.original.status === "marked",
+      `the reply goes to the other account: ${JSON.stringify(sent)}`,
+    );
+  }
+  const note = await receive("note", [`From: ${self}`, `To: ${self}`]);
+  await refused("NOBODY_TO_ANSWER", "pim_create_draft", {
+    ...reply,
+    reply_to_email_id: note,
+  });
+});
+
+await step("forward", async () => {
+  const picture = Buffer.from([0x89, 0x50, 0x00, 0xff]).toString("base64");
+  const inner = `From: ${friend}\r\nSubject: inner\r\n\r\ninner text`;
+  const lines = Array.from({ length: 10_000 }, (_, n) => `line ${n} <of> many`);
+  const inside = Buffer.from(Array.from({ length: 2048 }, (_, n) => n % 256));
+  // The test script looks for the same content in what the second account received.
+  const shown = `\n<p>only in the HTML, 가</p>\r\n<img src="data:image/png;base64,${inside.toString("base64")}"><img src="cid:logo@example.org">`;
+  const page = `<!DOCTYPE html><html><head><meta charset=euc-kr><title>of the page</title><body style="margin: 0">${shown}</body></html>`;
+  const source = await importEmail(
+    [
+      `From: The Boss <${friend}>`,
+      `To: ${self}, copied-1-${self}`,
+      `Cc: copied-2-${self}`,
+      `Bcc: hidden-${self}`,
+      `Subject: ${marker} forwarded`,
+      `Message-ID: <${marker}.forwarded@example.org>`,
+      "Date: Tue, 01 Jan 2030 09:00:00 +0900",
+      "MIME-Version: 1.0",
+      "Content-Type: multipart/mixed; boundary=cut",
+      "",
+      "--cut",
+      "Content-Type: multipart/alternative; boundary=in",
+      "",
+      "--in",
+      "Content-Type: text/plain",
+      "",
+      ...lines,
+      "the end",
+      "--in",
+      "Content-Type: text/html; charset=utf-8",
+      "Content-Transfer-Encoding: base64",
+      "",
+      Buffer.from(page).toString("base64"),
+      "--in--",
+      "--cut",
+      "Content-Type: application/pdf",
+      'Content-Disposition: attachment; filename="report.pdf"',
+      "Content-Transfer-Encoding: base64",
+      "",
+      Buffer.from("%PDF-1.4 synthetic").toString("base64"),
+      "--cut",
+      "Content-Type: image/png",
+      "Content-Disposition: inline",
+      "Content-ID: <logo@example.org>",
+      "Content-Transfer-Encoding: base64",
+      "",
+      picture,
+      "--cut",
+      "Content-Type: message/rfc822",
+      "",
+      inner,
+      "--cut--",
+      "",
+    ].join("\r\n"),
+    roles.inbox!,
+  );
+  const block = [
+    "---------- Forwarded message ----------",
+    `From: The Boss <${friend}>`,
+    "Date: 2030-01-01 09:00:00+09:00",
+    `Subject: ${marker} forwarded`,
+    `To: ${self}, copied-1-${self}`,
+    `Cc: copied-2-${self}`,
+    "",
+    ...lines,
+    "the end",
+  ].join("\n");
+  const textOf = async (email_id: string) => {
+    const { list } = await jmap("Email/get", {
+      ids: [email_id],
+      properties: ["textBody", "bodyValues"],
+      fetchTextBodyValues: true,
+    });
+    const [{ textBody, bodyValues }] = list;
+    return bodyValues[textBody[0].partId].value.replaceAll("\r\n", "\n");
+  };
+  const keywordsOf = async (email_id: string) =>
+    (await call("pim_get_email", { email_id })).keywords.join();
+
+  const message = {
+    to: [{ email: friend }],
+    text_body: "See below.",
+    forward_email_id: source,
+  };
+  const { email_id } = await call("pim_create_draft", message);
+  const text = await textOf(email_id);
+  check(
+    text === `See below.\n\n${block}`,
+    `the whole original below the text: ${text.length} characters, ${text.slice(0, 400)}`,
+  );
+  const files = await filesOf(email_id);
+  const structure = await structureOf(email_id);
+  check(
+    structure ===
+      "multipart/mixed(multipart/alternative(text/plain,text/html),application/pdf,image/png,application/octet-stream)",
+    `the structure of a forward: ${structure}`,
+  );
+  const container = `<div style="margin: 0">${shown.replaceAll("\r", "")}</div>`;
+  const htmlOf = async (email_id: string): Promise<string> =>
+    (await call("pim_get_email", { email_id, include_html: true })).body.html;
+  const quoted = await htmlOf(email_id);
+  check(
+    quoted.startsWith(
+      `<div>See below.</div><br><div>---------- Forwarded message ----------<br>From: The Boss &lt;${friend}&gt;<br>`,
+    ) &&
+      quoted.endsWith(`Cc: copied-2-${self}</div><br>${container}`) &&
+      !quoted.includes("hidden-"),
+    `the HTML of the original below the text: ${quoted}`,
+  );
+  const seen = files.map(({ name, type, disposition, cid, base64 }) => [
+    name,
+    type,
+    disposition,
+    cid,
+    Buffer.from(base64, "base64").toString("latin1"),
+  ]);
+  check(
+    JSON.stringify(seen) ===
+      JSON.stringify([
+        [
+          "report.pdf",
+          "application/pdf",
+          "attachment",
+          null,
+          "%PDF-1.4 synthetic",
+        ],
+        [
+          null,
+          "image/png",
+          "inline",
+          "logo@example.org",
+          Buffer.from(picture, "base64").toString("latin1"),
+        ],
+        ["message.eml", "application/octet-stream", "attachment", null, inner],
+      ]),
+    `every attachment goes along: ${JSON.stringify(seen)}`,
+  );
+  const draft = await call("pim_get_email", { email_id });
+  const original = await call("pim_get_email", { email_id: source });
+  check(
+    draft.subject === `Fwd: ${marker} forwarded` &&
+      draft.thread_id === original.thread_id &&
+      draft.references.join() === original.message_id &&
+      !draft.in_reply_to.length &&
+      !draft.bcc.length,
+    `a forward and no reply: ${JSON.stringify({ ...draft, body: null })}`,
+  );
+
+  const changed = await call("pim_update_draft", {
+    email_id,
+    edits: [{ old: "See below.", new: "See this." }],
+  });
+  check(
+    JSON.stringify(await filesOf(changed.email_id)) === JSON.stringify(files) &&
+      (await textOf(changed.email_id)) === `See this.\n\n${block}` &&
+      (await htmlOf(changed.email_id)) ===
+        quoted.replace("See below.", "See this.") &&
+      (await keywordsOf(source)) === "",
+    "a changed forward keeps the quote and the attachments",
+  );
+  const later = await call("pim_send_draft", { email_id: changed.email_id });
+  check(
+    later.original.flag === "forwarded" &&
+      later.original.status === "marked" &&
+      later.original.email_ids.join() === source &&
+      (await keywordsOf(source)) === "$forwarded",
+    `the changed draft finds its original: ${JSON.stringify(later.original)}`,
+  );
+  const html = await call("pim_send_email", {
+    ...message,
+    subject: `${marker} forwarded as HTML`,
+    html_body: "<p>See <b>below</b>.</p>",
+  });
+  check(html.original.status === "marked", "sent at once");
+
+  // The test script compares these bytes with what the second account received.
+  const unread = [
+    [
+      "text/html",
+      '<html><head><meta charset="euc-kr"></head>\r\n<body>\xb0\xa1\n\xb0\xdd</body></html>\r\n',
+    ],
+    ["text/plain; charset=x-unknown", "\xb0\xa1\r\n\xb0\xdd\n"],
+  ] as const;
+  for (const [index, [type, bytes]] of unread.entries()) {
+    const email_id = await importEmail(
+      [
+        `From: ${friend}`,
+        `To: ${self}`,
+        `Subject: ${marker} undecoded ${index}`,
+        `Message-ID: <${marker}.undecoded${index}@example.org>`,
+        "MIME-Version: 1.0",
+        `Content-Type: ${type}`,
+        "Content-Transfer-Encoding: base64",
+        "",
+        Buffer.from(bytes, "latin1").toString("base64"),
+        "",
+      ].join("\r\n"),
+      roles.inbox!,
+    );
+    const { body } = await call("pim_get_email", { email_id });
+    check(
+      body.undecoded && body.text.includes("\uFFFD"),
+      `a body that Stalwart could not read: ${JSON.stringify(body)}`,
+    );
+    await call("pim_send_email", {
+      ...message,
+      subject: `${marker} forwarded undecoded ${index}`,
+      forward_email_id: email_id,
+    });
+  }
+  check(!original.body.undecoded, "a body that Stalwart could read");
+
+  const large = await importEmail(
+    [
+      `From: ${friend}`,
+      `To: ${self}`,
+      `Subject: ${marker} large`,
+      "",
+      ...Array.from({ length: 70_000 }, () => "x".repeat(73)),
+    ].join("\r\n"),
+    roles.inbox!,
+  );
+  const drafts = async () =>
+    (await jmap("Email/query", { filter: { inMailbox: roles.drafts } })).ids
+      .length as number;
+  const before = await drafts();
+  const { size } = await refused("WRITE_REJECTED", "pim_create_draft", {
+    ...message,
+    forward_email_id: large,
+    html_body: "<p>See below.</p>",
+  });
+  check(
+    size > 10_000_000 && (await drafts()) === before,
+    `a request that is too large stores nothing: ${size}`,
+  );
+});
+
 await step("a draft is sent once", async () => {
   const create = async (name: string): Promise<string> =>
     (
@@ -1991,6 +2504,7 @@ await step("IDs of something else", async () => {
     ["pim_trash_emails", { email_ids: [thread_id] }],
     ["pim_create_draft", { ...letter, reply_to_email_id: thread_id }],
     ["pim_send_email", { ...letter, reply_to_email_id: thread_id }],
+    ["pim_send_email", { ...letter, forward_email_id: thread_id }],
     [
       "pim_create_draft",
       {

@@ -334,6 +334,16 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   the last Bcc header, so the others show a hidden recipient
   (`crates/jmap/src/submission/set.rs`). This server refuses to change or send
   such a draft.
+- `Email/set` writes a line break in a header value as it is, and the next line is then a
+  header of its own. This holds for the subject, addresses, Message-IDs, and the type,
+  disposition, content ID, language and location of a part. A submission also sends to
+  the addresses of a `Bcc` header made in this way. In a name, a charset and a file
+  name, Stalwart drops or encodes the break, but it writes a NUL in every one of them.
+  `Email/get` decodes the headers of a received email, so its values can hold a break
+  that the raw header did not show. This server puts a space in place of each run of
+  line breaks and control characters.
+- `header:Cc:asAddresses:all` returns one list for each Cc header, and the people of a
+  named group are in it like the others. A reply to all reads the original this way.
 - `Email/set` compares `ifInState` once, before it reads the emails to delete
   (`crates/jmap/src/email/set.rs`), so a change after that moment goes
   unnoticed.
@@ -377,8 +387,17 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   name and a disposition, and a picture that belongs to the HTML has a content ID. A
   picture that the person just put into the text is inside the HTML as a `data:` URL
   until the mail is sent (`components/email/email-composer.tsx`, source only).
+- `Email/query` finds nothing by a `header` such as `Message-ID`, because the search
+  index has no headers unless the operator turns that field on
+  (`crates/email/src/message/index/search.rs`). This server therefore looks for the
+  original of a reply or a forward in the thread of the sent email. `Email/get` takes at most 500 IDs by
+  default, so that fails for a longer thread.
+- The cache of an account keeps each keyword that is not a system flag, also after its
+  last email lost it, and has room for 99 (`crates/email/src/cache/email.rs`, source
+  only).
+- `Email/get` without `maxBodyValueBytes` returns a text whole, whatever its size.
 - Stalwart puts an email into a thread when a message ID and the subject without
-  its `Re:` match (`crates/email/src/message/ingest.rs`). A reply draft whose
+  its `Re:` or `Fwd:` match (`crates/email/src/message/ingest.rs`). A reply draft whose
   subject changes therefore leaves its thread, and a draft that is not a reply
   gets a new thread ID with each change.
 
