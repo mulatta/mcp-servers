@@ -187,6 +187,25 @@ describe("calendar", () => {
     expect(tool!.description).toContain("which is Asia/Seoul");
   });
 
+  test("refuses a start that comes twice in the configured time zone", async () => {
+    env = await connected({
+      tools: ["pim_create_event"],
+      timeZone: "America/New_York",
+    });
+    const { isError, content } = await env.client.callTool({
+      name: "pim_create_event",
+      arguments: {
+        calendar_id: "c1",
+        title: "x",
+        start: "2030-11-03T01:30:00",
+        duration: "PT1H",
+      },
+    });
+    expect(isError).toBe(true);
+    expect(JSON.stringify(content)).toContain("The clocks of time_zone change");
+    expect(env.stalwart.jmapRequests).toHaveLength(0);
+  });
+
   test("a change without a time zone keeps the stored one", async () => {
     env = await connected({
       tools: ["pim_update_event"],
@@ -840,6 +859,66 @@ describe("calendar", () => {
     expect(structured).toMatchObject({ dates: 3, last_date: "2026-11-26" });
     expect(setArgs("CalendarEvent/set").update.ev1).toEqual(later);
   });
+
+  const nightBefore = {
+    start: "2030-11-02T01:30:00",
+    timeZone: "America/New_York",
+  };
+  test.each<[string, object, object, boolean]>([
+    [
+      "to a start that comes twice",
+      nightBefore,
+      { start: "2030-11-03T01:30:00" },
+      false,
+    ],
+    [
+      "to a start that is skipped",
+      nightBefore,
+      { start: "2030-03-10T02:30:00" },
+      false,
+    ],
+    ["to an end that comes twice", nightBefore, { duration: "P1D" }, false],
+    [
+      "into a time zone that skips the start",
+      { start: "2030-03-10T02:30:00" },
+      { time_zone: "America/New_York" },
+      false,
+    ],
+    [
+      "without a start that Stalwart can read",
+      { ...nightBefore, start: undefined },
+      { time_zone: "Etc/UTC" },
+      false,
+    ],
+    [
+      "in its title only",
+      { ...nightBefore, start: undefined },
+      { title: "Moved" },
+      true,
+    ],
+    ["past that night", nightBefore, { duration: "P1DT3H" }, true],
+    [
+      "to the same night in UTC",
+      nightBefore,
+      { start: "2030-11-03T05:30:00", time_zone: "Etc/UTC" },
+      true,
+    ],
+    [
+      "in a time zone that only Stalwart knows",
+      { timeZone: "Custom/Office" },
+      { duration: "PT2H" },
+      true,
+    ],
+  ])("moves an event %s", async (_case, fields, change, fits) => {
+    await writing({ ...stored, ...fields });
+    const error = await refusal("pim_update_event", {
+      event_id: "ev1",
+      ...change,
+    });
+    expect(error?.code).toBe(fits ? undefined : "TIME_REFUSED");
+    expect(methods().includes("CalendarEvent/set")).toBe(fits);
+  });
+
   test("reminders replace their own kind and leave the others", async () => {
     const audio = {
       "@type": "Alert",
