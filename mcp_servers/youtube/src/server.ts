@@ -41,7 +41,7 @@ const descriptions: Record<ReadToolName, string> = {
   youtube_get_subscription_feed:
     "Read the newest videos from the channels the account subscribes to, newest first, with each video's channel ID (null for collaborations). Reading it may clear the Subscriptions 'new videos' dot in YouTube.",
   youtube_get_home_feed:
-    "Read the videos that YouTube recommends on the account's home page, in YouTube's order, with each video's channel ID (null for collaborations). Topic shelves, playlists and mixes are left out.",
+    "Read the videos that YouTube recommends on the account's home page, in YouTube's order, with each video's channel ID (null for collaborations). Topic and Shorts shelves, playlists, mixes and courses are left out.",
   youtube_get_up_next:
     "Read the videos that YouTube suggests next to a video, by video ID, in YouTube's order and with each video's channel ID (null for collaborations). The Shorts shelf, playlists, mixes and courses are left out. It does not play the video.",
   youtube_get_notifications:

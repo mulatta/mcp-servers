@@ -23,6 +23,8 @@ comments, ran only on Bun, before the server moved to Node.js on 2026-12-24.
 | `youtube_list_subscriptions` | five items; all pages; all three bell settings | 2026-12-25 |
 | `youtube_get_playlist_details` | own playlists with each privacy, Watch Later, liked videos, a deleted playlist | 2026-12-25 |
 | `youtube_get_subscription_feed` | three pages; collaborations and upcoming videos | 2026-12-25 |
+| `youtube_get_home_feed` | three pages | 2026-12-25 |
+| `youtube_get_up_next` | two pages for each of three videos; an unknown video | 2026-12-25 |
 | `youtube_get_notifications` | two pages of 20; uploads of videos and Shorts | 2026-12-25 |
 | `youtube_get_channel_videos` | `sort`, `query`; an unknown channel; a channel without uploads | 2026-12-25 |
 | `youtube_get_comments` | newest first on one video, on the test account | 2026-12-25 |
@@ -56,6 +58,8 @@ changes had been applied.
 - Comments and replies of more than one page through a signed-in session.
 - Comment, post and live notifications, an empty notification inbox, and whether the
   inbox matches the bell on the website.
+- Advertisements, Shorts and live streams on the home page, and whether a read of up next
+  reaches the watch history later.
 - Filters on `youtube_get_playlist`. They ran only on Watch Later.
 - Creating a playlist as public in one call.
 - `PLAYLIST_TOO_LONG`, and removing a dislike.
@@ -105,6 +109,11 @@ The debug logs held none of the query or filter text.
 Two notification reads of 20 took 0.7 s and 0.2 s, with one inbox request each. The 40
 links were distinct. The unread count had not changed right after the first read, and was 0 a
 few minutes later. The debug log held no title, message or video ID.
+
+Three pages of the home feed held 72 videos without a repeat, in 0.2 to 0.9 s each. Up next
+gave 19 videos on each of six pages, without a repeat within a video, in 0.7 to 1.4 s each.
+Without an account, three pages for each of 12 public videos held 688 videos without a
+repeat.
 
 Comments were read without an account, by the server's request bodies and parser alone.
 The first 100 top comments, 100 newest comments and 250 replies held no repeat and no
