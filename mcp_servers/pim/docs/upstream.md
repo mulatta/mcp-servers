@@ -334,6 +334,14 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   the last Bcc header, so the others show a hidden recipient
   (`crates/jmap/src/submission/set.rs`). This server refuses to change or send
   such a draft.
+- `Email/set` writes a line break in a header value as it is, and the next line is then a
+  header of its own. This holds for the subject, addresses, Message-IDs, and the type,
+  disposition, content ID, language and location of a part. A submission also sends to
+  the addresses of a `Bcc` header made in this way. In a name, a charset and a file
+  name, Stalwart drops or encodes the break, but it writes a NUL in every one of them.
+  `Email/get` decodes the headers of a received email, so its values can hold a break
+  that the raw header did not show. This server puts a space in place of each run of
+  line breaks and control characters.
 - `Email/set` compares `ifInState` once, before it reads the emails to delete
   (`crates/jmap/src/email/set.rs`), so a change after that moment goes
   unnoticed.

@@ -333,6 +333,9 @@ pass only descriptions and error messages to the model.
   lose, such as `Reply-To`, `X-Priority` or the description of an attachment.
   So is one whose HTML has another parameter than its charset, and one with a body to
   keep whose encoding or charset Stalwart cannot read.
+- **A header is one line.** A subject or a name with a line break or another control
+  character is refused. In what a new email takes from a stored one, such as the subject,
+  a file name or a location, each run of them becomes one space.
 - **Line breaks of Thunderbird drafts.** Thunderbird marks its text as `format=flowed`,
   where a line that ends in a space goes on in the next one. The new text has no such
   mark. A text that stays gets each paragraph as one line, as `pim_get_email` shows it,

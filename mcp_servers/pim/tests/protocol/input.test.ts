@@ -31,6 +31,17 @@ test.each<[string, Record<string, unknown>, string]>([
     "new that differs from old",
   ],
   ["pim_send_email", { to, text_body: "x" }, "Give subject or reply_to_"],
+  ...["\r\nBcc: b@example.test", "\n", "\r", "\0", "\u0085", "\u2028"].flatMap(
+    (end): [string, Record<string, unknown>, string][] =>
+      [
+        { to, subject: `x${end}` },
+        { to: [{ ...to[0], name: `x${end}` }], subject: "x" },
+      ].map((input) => [
+        "pim_send_email",
+        { ...input, text_body: "x" },
+        "one line without control characters",
+      ]),
+  ),
   ...(
     [
       [{ name: "a.txt", type: "text/plain" }, "one of text and base64"],

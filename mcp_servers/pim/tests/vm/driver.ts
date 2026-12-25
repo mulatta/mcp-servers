@@ -399,6 +399,154 @@ await step("reply and send a draft", async () => {
   check(copy.email_id === draftId && !copy.flags.draft, "draft filed in Sent");
 });
 
+const hidden = "hidden@example.org";
+const encoded = (text: string) =>
+  `=?utf-8?b?${Buffer.from(text).toString("base64")}?=`;
+async function checkHeaders(email_id: string, what: string) {
+  const { list } = await jmap("Email/get", {
+    ids: [email_id],
+    properties: ["blobId"],
+  });
+  const [{ blobId }] = list;
+  const blobs = await jmap("Blob/get", {
+    ids: [blobId],
+    properties: ["data:asBase64"],
+  });
+  const raw = Buffer.from(blobs.list[0]["data:asBase64"], "base64").toString();
+  const headers = raw
+    .split(/^--.*$/m)
+    .map((part) => part.split("\r\n\r\n")[0])
+    .join("");
+  check(
+    !/^(?:X-Added|Bcc: hidden)/im.test(headers) &&
+      !/[\0-\x08\v\f\x0e-\x1f\x7f]|\r(?!\n)|(?<!\r)\n/.test(headers),
+    `the headers of ${what}: ${JSON.stringify(headers)}`,
+  );
+}
+
+await step("line breaks in the headers of others", async () => {
+  const added = `\r\nX-Added: 1\r\nBcc: ${hidden}`;
+  const file = (name: string, ...lines: string[]) => [
+    "--cut",
+    ...lines.map((line) => line.replaceAll("<added>", encoded(`x${added}`))),
+    ...(lines.some((line) => line.startsWith("Content-Disposition"))
+      ? []
+      : [`Content-Disposition: attachment; filename=${name}.pdf`]),
+    "",
+    "x",
+  ];
+  const message = (subject: string, ...headers: string[]) =>
+    [
+      `From: ${encoded(`Friend${added}`)} <${friend}>`,
+      `To: ${self}, ${encoded(`Other${added}`)} <${friend}>`,
+      `Subject: ${encoded(subject)}`,
+      "Date: Fri, 04 Dec 2026 09:30:00 +0900",
+      ...headers,
+      "MIME-Version: 1.0",
+      "Content-Type: multipart/mixed; boundary=cut",
+      "",
+      "--cut",
+      "Content-Type: text/plain; charset=utf-8",
+      "",
+      "as written",
+      ...file(
+        "a",
+        "Content-Type: application/pdf",
+        "Content-Location: <added>",
+      ),
+      ...file(
+        "b",
+        "Content-Type: application/pdf",
+        "Content-Language: <added>",
+      ),
+      ...file(
+        "c",
+        "Content-Type: application/pdf",
+        "Content-ID: <c\rX-Added: 1>",
+      ),
+      ...file("d", "Content-Type: application/pdf\rX-Added: 1"),
+      ...file(
+        "e",
+        "Content-Type: application/pdf; charset*=utf-8''a%0D%0AX-Added%3A%201",
+      ),
+      ...file(
+        "f",
+        "Content-Type: application/pdf",
+        "Content-Disposition: attachment; filename*=utf-8''f%0D%0AX-Added%3A%201%00.pdf",
+      ),
+      ...file(
+        "g",
+        "Content-Type: application/pdf",
+        "Content-Disposition: inline\rX-Added: 1",
+      ),
+      "--cut--",
+      "",
+    ].join("\r\n");
+  const endings = [
+    added,
+    "\rX-Added: 1",
+    "\nX-Added: 1",
+    "\r\n\tX-Added: 1",
+    "\0",
+    "\u0085X-Added: 1",
+    "\u2028X-Added: 1",
+    ` 가격${added}`,
+  ];
+  const made: string[] = [];
+  for (const [index, ending] of endings.entries()) {
+    const name = `${marker}.break${index}`;
+    const original = await importEmail(
+      message(
+        `${marker} break ${index}${ending}`,
+        `Message-ID: <${name}\r\n X-Added: 1@example.org>`,
+        `References: <${name}\rX-Added: 1@example.org>`,
+        `Reply-To: <a\rX-Added: 1@example.org>, ${friend}`,
+      ),
+      roles.inbox!,
+    );
+    const answers = { reply_to_email_id: original, text_body: "Thanks." };
+    const reply = await call("pim_create_draft", {
+      ...answers,
+      to: [{ email: friend }],
+    });
+    made.push(original, reply.email_id);
+    await checkHeaders(
+      reply.email_id,
+      `a reply with ${JSON.stringify(ending)}`,
+    );
+    if (index) continue;
+    // Stalwart takes 25 emails for one recipient in an hour by default.
+    const sent = await call("pim_send_email", {
+      ...answers,
+      to: [{ email: friend }],
+    });
+    await checkHeaders(sent.email_id, "a sent reply");
+    const { list } = await jmap("EmailSubmission/get", {
+      ids: [sent.submission_id],
+      properties: ["envelope"],
+    });
+    const { rcptTo } = list[0].envelope;
+    check(
+      rcptTo.length === 1 && rcptTo[0].email === friend,
+      `only the named person gets the reply: ${JSON.stringify(rcptTo)}`,
+    );
+  }
+  const draft = await importEmail(
+    message(
+      `${marker} break${added}`,
+      `In-Reply-To: <${marker}\r\n X-Added: 1@example.org>`,
+    ),
+    roles.drafts!,
+    { $draft: true },
+  );
+  const { email_id } = await call("pim_update_draft", {
+    email_id: draft,
+    text_body: "second",
+  });
+  await checkHeaders(email_id, "a changed draft");
+  await jmap("Email/set", { destroy: [...made, email_id] });
+});
+
 await step("a draft is sent once", async () => {
   const create = async (name: string): Promise<string> =>
     (

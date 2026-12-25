@@ -256,6 +256,12 @@ accepted submission is not a sent mail.
   again.
 - Every process of this server honours the mark. Another client, such as a webmail
   client, does not know it and can still send the same draft.
+- No header value of a new email has a line break or another control character.
+  Stalwart writes most values as they are, and what follows a break would be a header
+  of its own, such as a `Bcc` that nobody named. A stored email can hold a break in
+  its encoded subject, in a location or in a Message-ID, so the tools replace it where
+  they build an email, for every header at once. In the input of a call they refuse it,
+  as they do in the name of a file, because the caller can correct it.
 - Stalwart files the message in Sent as part of the submission. Filing it
   afterwards would leave a sent message in Drafts if the server stopped in
   between, and the agent could then send it twice.

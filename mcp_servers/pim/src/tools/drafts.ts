@@ -37,9 +37,32 @@ import {
 import { changesSomething, entry, expect, id, stateList } from "./schema.ts";
 import { created, inReadState, newState, single } from "./set.ts";
 
+const breaks = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
+/**
+ * The same value without line breaks and control characters. Stalwart 0.15.5
+ * writes most headers as they come, so the line after a break would be another
+ * header, such as a Bcc.
+ */
+function inOneLine<T>(value: T): T;
+function inOneLine(value: unknown): unknown {
+  if (typeof value === "string") return value.replace(breaks, " ");
+  if (Array.isArray(value)) return value.map(inOneLine);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, each]) => [key, inOneLine(each)]),
+  );
+}
+const line = (most: number) =>
+  z
+    .string()
+    .max(most)
+    .refine((text) => text === inOneLine(text), {
+      error: "must be one line without control characters",
+    });
+
 const recipient = z.object({
   email: z.email().max(320),
-  name: z.string().max(200).optional(),
+  name: line(200).optional(),
 });
 const recipients = z.array(recipient).max(50);
 const htmlBody = z.string().min(1).max(1_000_000);
@@ -47,7 +70,7 @@ const compose = {
   to: recipients.min(1),
   cc: recipients.optional(),
   bcc: recipients.optional(),
-  subject: z.string().max(998).optional(),
+  subject: line(998).optional(),
   text_body: z.string().max(1_000_000),
   html_body: htmlBody.optional(),
   attachments: attachmentInputs.optional(),
@@ -238,32 +261,36 @@ function draftBody(
   return {
     identity,
     email: {
-      mailboxIds: old?.mailboxIds ?? { [prepared.drafts]: true },
-      keywords: old ? withoutMark(old.keywords) : { $draft: true, $seen: true },
-      from: people(oldSender?.length ? oldSender : [identity]),
-      to: people(input.to),
-      cc: people(input.cc ?? old?.cc),
-      bcc: people(input.bcc ?? old?.bcc),
-      subject: input.subject === undefined ? answer : input.subject,
-      ...(parent
-        ? {
-            inReplyTo: [parent],
-            references: [...(original?.references ?? []), parent],
-          }
-        : old && !original
-          ? { inReplyTo: old.inReplyTo, references: old.references }
+      ...inOneLine({
+        mailboxIds: old?.mailboxIds ?? { [prepared.drafts]: true },
+        keywords: old
+          ? withoutMark(old.keywords)
+          : { $draft: true, $seen: true },
+        from: people(oldSender?.length ? oldSender : [identity]),
+        to: people(input.to),
+        cc: people(input.cc ?? old?.cc),
+        bcc: people(input.bcc ?? old?.bcc),
+        subject: input.subject === undefined ? answer : input.subject,
+        ...(parent
+          ? {
+              inReplyTo: [parent],
+              references: [...(original?.references ?? []), parent],
+            }
+          : old && !original
+            ? { inReplyTo: old.inReplyTo, references: old.references }
+            : {}),
+        textBody: [{ partId: "body", type: "text/plain" }],
+        ...(typeof input.html_body === "string"
+          ? { htmlBody: [{ partId: "html", type: "text/html" }] }
           : {}),
-      textBody: [{ partId: "body", type: "text/plain" }],
-      ...(typeof input.html_body === "string"
-        ? { htmlBody: [{ partId: "html", type: "text/html" }] }
-        : {}),
+        ...(attachments.length ? { attachments } : {}),
+      }),
       bodyValues: {
         body: { value: input.text_body },
         ...(typeof input.html_body === "string"
           ? { html: { value: input.html_body } }
           : {}),
       },
-      ...(attachments.length ? { attachments } : {}),
     },
   };
 }

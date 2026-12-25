@@ -1,5 +1,15 @@
 # Verification record
 
+## 2026-12-25: line breaks in header values
+
+The VM test passes with received emails that hide a line break and a further header in
+the encoded subject, in names, in the Message-ID, in `References`, and in the type,
+charset, file name, disposition, content ID, language and location of attachments. It
+tried CR LF, a lone CR, a lone LF, a folded line with a tab, NUL, U+0085, U+2028 and a
+Korean subject. No stored reply or changed draft had the further header or a control
+character in any header, and a sent reply went to the named person only. Against the
+commit before, the reply had the hidden `Bcc`.
+
 ## 2026-12-25: HTML and attachments in new mail
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. A draft
