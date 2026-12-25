@@ -10,8 +10,8 @@ can change them, and the server refuses shapes it does not know.
 
 ## Results per tool
 
-Each read tool last answered on Node.js. Many of the read cases below, and all writes, ran
-only on Bun, before the server moved to Node.js on 2026-12-24.
+Each read tool last answered on Node.js. Many of the read cases below, and all writes but
+comments, ran only on Bun, before the server moved to Node.js on 2026-12-24.
 
 | Tool | Checked live | Last run |
 | --- | --- | --- |
@@ -25,6 +25,8 @@ only on Bun, before the server moved to Node.js on 2026-12-24.
 | `youtube_get_subscription_feed` | three pages; collaborations and upcoming videos | 2026-12-25 |
 | `youtube_get_notifications` | two pages of 20; uploads of videos and Shorts | 2026-12-25 |
 | `youtube_get_channel_videos` | `sort`, `query`; an unknown channel; a channel without uploads | 2026-12-25 |
+| `youtube_get_comments` | newest first on one video, on the test account | 2026-12-25 |
+| `youtube_get_comment_replies` | one reply, on the test account | 2026-12-25 |
 | `youtube_create_playlist` | private; unlisted with a description | 2026-11-11 |
 | `youtube_delete_playlist` | gone from the list | 2026-11-11 |
 | `youtube_add_to_playlist` | 1, 2 and 50 videos; Watch Later; a duplicate | 2026-11-11 |
@@ -36,6 +38,8 @@ only on Bun, before the server moved to Node.js on 2026-12-24.
 | `youtube_subscribe` | a channel that was not followed | 2026-11-11 |
 | `youtube_unsubscribe` | the same channel | 2026-11-11 |
 | `youtube_set_channel_notifications` | all three settings; an unfollowed channel refused | 2026-11-11 |
+| `youtube_add_comment` | a comment with Korean, an emoji, markup and a line break; a reply | 2026-12-25 |
+| `youtube_delete_comment` | own comment and reply; a comment already deleted | 2026-12-25 |
 
 The last run is the last time that the tool answered live. Some of the listed
 cases are from earlier runs.
@@ -46,8 +50,10 @@ changes had been applied.
 
 ## Not checked live
 
-- Writes, and the HTTP transport, on Node.js.
-- Comments and replies through a signed-in session, and `is_mine`.
+- Writes other than comments, and the HTTP transport, on Node.js.
+- Comments with links, many comments in a short time, and comments on videos of others.
+- Deleting a comment of another account on an own video. Only a protocol test covers it.
+- Comments and replies of more than one page through a signed-in session.
 - Comment, post and live notifications, an empty notification inbox, and whether the
   inbox matches the bell on the website.
 - Filters on `youtube_get_playlist`. They ran only on Watch Later.

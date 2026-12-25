@@ -194,6 +194,8 @@ because the whole path is compared.
 - A comment token with a comment ID in field 16 opens the list as a link to that comment
   does. The comment comes first, and a reply is found the same way. This spares a search
   through all pages. For a deleted comment the list comes without it.
+- Field 3 of the delete action is the ID of the comment. The server sends the action only
+  when it holds the requested ID as such a field.
 - Repeating the delete of a deleted comment reported no error. The server does not reach
   that point, because it no longer finds the comment.
 - Two short test comments needed no attestation value. The answer asked for one afterwards.
