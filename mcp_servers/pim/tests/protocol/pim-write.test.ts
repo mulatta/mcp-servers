@@ -404,6 +404,43 @@ describe("calendar", () => {
       replaced_recurrence_rule: recurrenceRule,
     });
   });
+  const alarm = (...properties: unknown[][]) => ({
+    iCalendar: { name: "valarm", properties },
+  });
+  const text = ["description", {}, "text", "Reminder"];
+
+  const screen = (offset: string) => ({
+    "@type": "Alert",
+    action: "display",
+    trigger: { "@type": "OffsetTrigger", offset },
+    ...alarm(text),
+  });
+  const atStart = (type: string, parameters: object = {}) => ({
+    "@type": "Alert",
+    action: "display",
+    ...alarm(["trigger", parameters, type, "PT0S"], text),
+  });
+  const mailed = { ...screen("-PT15M"), action: "email" };
+
+  test("creates reminders for the screen only", async () => {
+    env = await connected({ tools: ["pim_create_event"] });
+    env.stalwart.jmap = answer({
+      "CalendarEvent/set": { created: { new: { id: "ev9" } } },
+    });
+    await env.call("pim_create_event", {
+      calendar_id: "c1",
+      title: "write to me@email.example",
+      start: "2026-11-12T09:30:00",
+      time_zone: "Asia/Seoul",
+      duration: "PT1H",
+      reminders: [15, 0],
+    });
+    const { alerts } = setArgs("CalendarEvent/set").create.new;
+    expect(Object.values(alerts)).toEqual([
+      screen("-PT15M"),
+      atStart("duration"),
+    ]);
+  });
 
   const writing = async (...list: object[]) => {
     env = await connected({ tools: ["pim_update_event", "pim_delete_event"] });
@@ -507,6 +544,7 @@ describe("calendar", () => {
         event_id,
         title: "Moved",
         duration: "PT2H",
+        reminders: [5],
       }),
     ).toBeUndefined();
   });
@@ -723,6 +761,168 @@ describe("calendar", () => {
     });
     expect(structured).toMatchObject({ dates: 3, last_date: "2026-11-26" });
     expect(setArgs("CalendarEvent/set").update.ev1).toEqual(later);
+  });
+  test("reminders replace their own kind and leave the others", async () => {
+    const audio = {
+      "@type": "Alert",
+      trigger: { "@type": "OffsetTrigger", offset: "-PT15M" },
+      iCalendar: {
+        name: "valarm",
+        properties: [["action", {}, "unknown", "AUDIO"]],
+      },
+    };
+    await writing({
+      ...stored,
+      alerts: {
+        k1: screen("-PT15M"),
+        "a/b": screen("-PT1H"),
+        k3: atStart("unknown"),
+        k4: audio,
+      },
+    });
+    const { structured } = await env.call("pim_update_event", {
+      event_id: "ev1",
+      reminders: [15, 30],
+    });
+    expect(structured).toEqual({
+      event_id: "ev1",
+      other_reminders: [
+        {
+          action: "audio",
+          minutes_before_start: 15,
+          trigger: audio.trigger,
+        },
+      ],
+    });
+    const patch = setArgs("CalendarEvent/set").update.ev1;
+    expect(patch).toMatchObject({ "alerts/a~1b": null, "alerts/k3": null });
+    const added = Object.keys(patch).filter((key) => patch[key] !== null);
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatch(/^alerts\/[^/]+$/);
+    expect(patch[added[0]!]).toEqual(screen("-PT30M"));
+    expect(Object.keys(patch)).toHaveLength(3);
+  });
+
+  test("reminders that do more than appear once stay and are named", async () => {
+    const more = (...properties: unknown[][]) => ({
+      ...screen("-PT15M"),
+      ...alarm(text, ...properties),
+    });
+    await writing({
+      ...stored,
+      alerts: {
+        k1: more(
+          ["repeat", {}, "unknown", 2],
+          ["duration", {}, "unknown", "PT5M"],
+        ),
+        k2: atStart("unknown", { related: "END" }),
+        k3: more(["x-wr-alarmuid", {}, "unknown", "synthetic"]),
+        k4: atStart("unknown", { related: "START" }),
+        k5: { ...screen("-PT15M"), relatedTo: {} },
+        k6: {
+          ...screen("-PT15M"),
+          iCalendar: { name: "valarm", properties: [text], components: [] },
+        },
+      },
+    });
+    const { structured } = await env.call("pim_update_event", {
+      event_id: "ev1",
+      reminders: [],
+    });
+    expect(structured!.other_reminders).toEqual([
+      {
+        action: "display",
+        minutes_before_start: 15,
+        trigger: screen("-PT15M").trigger,
+        other_properties: ["repeat: 2", "duration: PT5M"],
+      },
+      {
+        action: "display",
+        minutes_before_start: null,
+        trigger: {
+          "@type": "OffsetTrigger",
+          offset: "PT0S",
+          relativeTo: "end",
+        },
+      },
+      {
+        action: "display",
+        minutes_before_start: 15,
+        trigger: screen("-PT15M").trigger,
+        other_properties: ["relatedTo"],
+      },
+      {
+        action: "display",
+        minutes_before_start: 15,
+        trigger: screen("-PT15M").trigger,
+        other_properties: ["iCalendar"],
+      },
+    ]);
+    expect(setArgs("CalendarEvent/set").update.ev1).toEqual({
+      "alerts/k3": null,
+      "alerts/k4": null,
+    });
+  });
+
+  test("the first reminder of an event sets the whole list", async () => {
+    await writing(stored);
+    await env.call("pim_update_event", { event_id: "ev1", reminders: [15] });
+    const { alerts } = setArgs("CalendarEvent/set").update.ev1;
+    expect(Object.values(alerts)).toEqual([screen("-PT15M")]);
+  });
+
+  test.each<[string, object]>([
+    ["an email reminder", { alerts: { k1: screen("-PT5M"), k2: mailed } }],
+    [
+      "a reminder that Stalwart mails for its text",
+      {
+        alerts: {
+          k1: {
+            ...screen("-PT5M"),
+            iCalendar: {
+              name: "valarm",
+              properties: [
+                ["description", {}, "unknown", "write to me@email.example"],
+              ],
+            },
+          },
+        },
+      },
+    ],
+  ])("does not reschedule an event with %s", async (_case, fields) => {
+    await writing({ ...stored, ...fields });
+    const event_id = "ev1";
+    for (const change of [
+      { start: "2026-11-12T10:30:00" },
+      { duration: "PT2H" },
+      { time_zone: "Europe/Paris" },
+      { all_day: false },
+      { recurrence: { frequency: "daily" } },
+      { recurrence: null },
+      { reminders: [] },
+    ])
+      expect(
+        (await refusal("pim_update_event", { event_id, ...change }))?.code,
+      ).toBe("EMAIL_REMINDER_REFUSED");
+    expect(methods()).not.toContain("CalendarEvent/set");
+    expect(
+      await refusal("pim_update_event", { event_id, title: "Moved" }),
+    ).toBeUndefined();
+    expect(await refusal("pim_delete_event", { event_id })).toBeUndefined();
+  });
+
+  test("an email reminder of one date counts for the series", async () => {
+    await writing({
+      ...stored,
+      recurrenceRule: { frequency: "weekly" },
+      recurrenceOverrides: {
+        "2026-11-19T09:30:00": { title: "Late", alerts: { k1: mailed } },
+      },
+    });
+    expect(
+      (await refusal("pim_update_event", { event_id: "ev1", reminders: [5] }))
+        ?.code,
+    ).toBe("EMAIL_REMINDER_REFUSED");
   });
 
   const lines = (...all: string[]) =>

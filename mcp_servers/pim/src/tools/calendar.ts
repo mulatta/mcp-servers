@@ -9,6 +9,7 @@ import { requireShortId } from "./ids.ts";
 import { timeZone, toLocal } from "./local-time.ts";
 import { zoneNote, zoneRule } from "./person-zone.ts";
 import { storedRule } from "./recurrence.ts";
+import { alerts, readReminders } from "./reminders.ts";
 import {
   entry,
   expect,
@@ -238,6 +239,7 @@ const eventDetail = eventSummary.extend({
   uid: z.string().nullable().optional(),
   description: z.string().nullable().optional(),
   organizerCalendarAddress: z.string().nullable().optional(),
+  alerts,
 } satisfies EventShape);
 
 const storedEvent = z.object({
@@ -253,6 +255,7 @@ const storedEvent = z.object({
     .nullable()
     .optional(),
   participants: z.unknown().optional(),
+  alerts,
   recurrenceRule: storedRule.nullable().optional(),
   recurrenceOverrides: z
     .record(
@@ -261,6 +264,7 @@ const storedEvent = z.object({
         ...times,
         excluded: z.boolean().optional(),
         participants: z.unknown().optional(),
+        alerts,
       }),
     )
     .nullable()
@@ -325,7 +329,7 @@ const address = (person: z.infer<typeof participant>) =>
 export const getEvent = tool({
   name: "pim_get_event",
   effect: "read",
-  description: `Read one calendar event by ID (an occurrence ID from pim_search_events also works): summary fields plus UID, description, the recurrence rule of its series, the organizer and the participants. An all-day event starts at T00:00:00, lasts whole days and has time_zone, utc_start and utc_end null, because each time zone has that day at another moment. A task is NOT_FOUND.`,
+  description: `Read one calendar event by ID (an occurrence ID from pim_search_events also works): summary fields plus UID, description, the recurrence rule of its series, the reminders, the organizer and the participants. A reminder has an action (display, email or another one), minutes_before_start, and the stored trigger, which also shows one that is not whole minutes before the start. other_properties lists what else it has: repeat: 2 and duration: PT5M bring it back twice, 5 minutes apart. The mail server sends an email reminder as mail. An all-day event starts at T00:00:00, lasts whole days and has time_zone, utc_start and utc_end null, because each time zone has that day at another moment. A task is NOT_FOUND.`,
   input: { event_id: id },
   async run(input, { jmap, signal }) {
     const { event, stored, isOccurrence } = await loadEvent(
@@ -348,6 +352,7 @@ export const getEvent = tool({
       uid: detail.uid ?? null,
       description: detail.description ?? null,
       recurrence_rules: stored.recurrenceRule ? [stored.recurrenceRule] : [],
+      reminders: readReminders(detail.alerts),
       organizer: organizer ?? null,
       participants: people.map((person) => ({
         name: person.name ?? null,

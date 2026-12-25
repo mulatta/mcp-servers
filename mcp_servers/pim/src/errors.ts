@@ -45,6 +45,8 @@ const messages = {
     "The mail server shows at most 3000 dates of a series, and none are written later than 130 years after the start. Give a smaller count or an earlier until, or leave both out for the longest series. Nothing was changed.",
   CLOCK_CHANGE_REFUSED:
     "On details.date this series would start or end at a local time that the clocks of its time zone skip or repeat. The mail server would then show none of its dates, or that one at a wrong time. Give another start or duration, or end the series before that date. Nothing was changed.",
+  EMAIL_REMINDER_REFUSED:
+    "The event has a reminder by email, which the mail server would send at the new time. Its start, duration, time_zone, all_day, recurrence and reminders therefore stay. The person can remove that reminder in the calendar app that set it. Nothing was changed.",
   NOT_A_DRAFT:
     "The email is not a draft in the Drafts mailbox. Nothing was changed.",
   SEND_UNFINISHED:

@@ -683,6 +683,7 @@ describe("calendars", () => {
     ).toMatchObject({
       base_event_id: null,
       recurrence_rules: [],
+      reminders: [],
       organizer: null,
       participants: [],
     });
@@ -711,6 +712,71 @@ describe("calendars", () => {
       start: "2026-11-19T09:30:00",
       recurrence_rules: [{ frequency: "weekly", count: 3 }],
     });
+  });
+
+  test("pim_get_event shows reminders of every client", async () => {
+    const offset = (offset: string, more: object = {}) => ({
+      "@type": "OffsetTrigger",
+      offset,
+      ...more,
+    });
+    const alarm = (...properties: [string, string][]) => ({
+      name: "valarm",
+      properties: properties.map(([name, value]) => [
+        name,
+        {},
+        "unknown",
+        value,
+      ]),
+    });
+    const absolute = {
+      "@type": "AbsoluteTrigger",
+      when: "2026-11-11T00:00:00Z",
+    };
+    const alerts = {
+      k1: { action: "display", trigger: offset("-PT15M") },
+      k2: {
+        action: "email",
+        trigger: offset("-P1W1DT2H", { relativeTo: "start" }),
+      },
+      k3: {
+        action: "display",
+        trigger: offset("-P1D"),
+        iCalendar: alarm(["description", "write to me@email.example"]),
+      },
+      k4: {
+        trigger: offset("-PT5M", { relativeTo: "end" }),
+        iCalendar: alarm(["action", "AUDIO"]),
+      },
+      k5: {
+        action: "display",
+        iCalendar: alarm(["description", "x"], ["trigger", "PT0S"]),
+      },
+      k6: { action: "display", trigger: offset("PT10M") },
+      k7: { action: "display", trigger: offset("-PT90S") },
+      k8: { trigger: absolute, iCalendar: alarm(["action", "NONE"]) },
+    };
+    env.stalwart.jmap = answer({
+      "CalendarEvent/get": { notFound: [], list: [{ ...event, alerts }] },
+    });
+    const { structured } = await env.call("pim_get_event", { event_id: "ev1" });
+    expect(
+      structured!.reminders.map((one: Record<string, unknown>) => [
+        one.action,
+        one.minutes_before_start,
+      ]),
+    ).toEqual([
+      ["display", 15],
+      ["email", 11640],
+      ["email", 1440],
+      ["audio", null],
+      ["display", 0],
+      ["display", null],
+      ["display", null],
+      ["none", null],
+    ]);
+    expect(structured!.reminders[3].trigger).toEqual(alerts.k4.trigger);
+    expect(structured!.reminders[7].trigger).toEqual(absolute);
   });
 
   test("pim_get_event returns the people and the description", async () => {
