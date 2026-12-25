@@ -359,6 +359,24 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   one stored over JMAP by another client, have `Message-ID`, `Date`,
   `MIME-Version`, `Content-Type` and `Content-Transfer-Encoding` besides the
   fields that the client set. Stalwart adds those of the five that are missing.
+- `bodyStructure` gives each part its own `headers` when `bodyProperties` asks for
+  them. Without them, a parameter such as the `size` of a disposition or the
+  `method` of a calendar file is not visible, and a copy of the part loses it.
+- `bodyValues` holds a `format=flowed` text with its soft line breaks, a space before the
+  line end, and the parameters `format` and `delsp` only show in the `headers` of the
+  part. This server joins such lines, and with `delsp=yes` without the space, which is
+  then not part of the text (RFC 3676).
+- `bodyValues` holds a body in UTF-8, with a line feed at the end of each line. Stalwart
+  removes every carriage return (`crates/jmap/src/email/body.rs`), so a body that this
+  server keeps loses one that stands alone. `isEncodingProblem` reports a damaged
+  encoding (source only) and no unknown charset, whose characters become U+FFFD. This
+  server keeps neither.
+- A draft of Bulwark 1.14.2 is a `multipart/mixed` of a `multipart/alternative` with
+  text and HTML, and the attachments (`createDraft` in its `lib/jmap/client.ts`). In
+  plain text mode it has the text in place of the alternative. Each attachment has a
+  name and a disposition, and a picture that belongs to the HTML has a content ID. A
+  picture that the person just put into the text is inside the HTML as a `data:` URL
+  until the mail is sent (`components/email/email-composer.tsx`, source only).
 - Stalwart puts an email into a thread when a message ID and the subject without
   its `Re:` match (`crates/email/src/message/ingest.rs`). A reply draft whose
   subject changes therefore leaves its thread, and a draft that is not a reply

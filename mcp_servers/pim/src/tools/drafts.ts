@@ -16,6 +16,13 @@ import {
   type Copy,
 } from "./attachments.ts";
 import { tool, type ToolContext } from "./define.ts";
+import {
+  contentOf,
+  contentProperties,
+  headersOf,
+  draftPartProperties,
+} from "./draft-content.ts";
+import { edited, edits, editsNote } from "./edits.ts";
 import { findEmails, foundEmails } from "./ids.ts";
 import { findRoles, foundRoles, requireRole } from "./mail-write.ts";
 import { sendMark } from "./mail.ts";
@@ -27,7 +34,7 @@ import {
   type Deliveries,
   type Recipient,
 } from "./recipients.ts";
-import { entry, expect, id, stateList } from "./schema.ts";
+import { changesSomething, entry, expect, id, stateList } from "./schema.ts";
 import { created, inReadState, newState, single } from "./set.ts";
 
 const recipient = z.object({
@@ -35,22 +42,37 @@ const recipient = z.object({
   name: z.string().max(200).optional(),
 });
 const recipients = z.array(recipient).max(50);
+const htmlBody = z.string().min(1).max(1_000_000);
 const compose = {
   to: recipients.min(1),
   cc: recipients.optional(),
   bcc: recipients.optional(),
   subject: z.string().max(998).optional(),
   text_body: z.string().max(1_000_000),
+  html_body: htmlBody.optional(),
+  attachments: attachmentInputs.optional(),
   identity_id: id.optional(),
   reply_to_email_id: id.optional(),
 };
-const htmlBody = z.string().min(1).max(1_000_000);
-const composeNew = {
+type Compose = z.infer<z.ZodObject<typeof compose>>;
+const change = {
   ...compose,
-  html_body: htmlBody.optional(),
-  attachments: attachmentInputs.optional(),
+  to: compose.to.optional(),
+  text_body: compose.text_body.optional(),
+  html_body: htmlBody.nullable().optional(),
+  edits: edits.optional(),
 };
-type Compose = z.infer<z.ZodObject<typeof composeNew>>;
+type Change = z.infer<z.ZodObject<typeof change>>;
+function changeRule(input: Change) {
+  const { text_body, html_body, edits } = input;
+  if (edits && (text_body !== undefined || html_body !== undefined))
+    return "Give edits, or text_body and html_body, not both";
+  if (edits?.some((edit) => edit.old === edit.new))
+    return "An edit needs a new that differs from old";
+  return (
+    changesSomething("email_id")(input) ?? attachmentsRule(input.attachments)
+  );
+}
 // A reply takes its subject from the original; anything else needs one.
 const composeRule = (input: Compose) =>
   input.subject === undefined && input.reply_to_email_id === undefined
@@ -87,49 +109,6 @@ const stored = z.object({
 });
 type Stored = z.infer<typeof stored>;
 
-const bodyPart = z.object({
-  type: z.string().nullable(),
-  name: z.string().nullable(),
-  disposition: z.string().nullable(),
-});
-const groups = z.array(z.object({ name: z.string().nullable() })).nullish();
-const draftContent = z.object({
-  headers: z.array(z.object({ name: z.string() })),
-  bodyStructure: bodyPart,
-  "header:Cc:asGroupedAddresses": groups,
-  "header:Bcc:asGroupedAddresses": groups,
-});
-const replaceableHeaders = new Set([
-  "from",
-  "to",
-  "cc",
-  "bcc",
-  "subject",
-  "in-reply-to",
-  "references",
-  // Every client writes these, and Stalwart writes them anew.
-  "message-id",
-  "date",
-  "mime-version",
-  "content-type",
-  "content-transfer-encoding",
-  // These name the client and, in Bulwark, whether the old text ends with the signature.
-  "user-agent",
-  "x-bulwark-signature",
-]);
-const isReplaceable = (headers: { name: string }[]) => {
-  const names = headers.map(({ name }) => name.toLowerCase());
-  return (
-    names.every((name) => replaceableHeaders.has(name)) &&
-    new Set(names).size === names.length
-  );
-};
-// Stalwart marks an attached text without a name in no way, so only a single part is safe.
-const isPlainText = (part: z.infer<typeof bodyPart>) =>
-  part.type === "text/plain" &&
-  part.name === null &&
-  part.disposition !== "attachment";
-
 /** Everything a draft or send needs to know before writing, in one read. */
 async function prepare(
   jmap: Jmap,
@@ -157,6 +136,9 @@ async function prepare(
               "bcc",
               ...moreProperties,
             ],
+            bodyProperties: draftPartProperties,
+            fetchTextBodyValues: true,
+            fetchHTMLBodyValues: true,
           },
         ],
       ]
@@ -184,9 +166,9 @@ async function prepare(
     sent: requireRole(byRole, "sent"),
     identities: expect(identities, who).list,
     email: (emailId: string) => expect(stored, found(emailId)),
-    headers: (emailId: string) =>
-      expect(draftContent.pick({ headers: true }), found(emailId)).headers,
-    content: (emailId: string) => expect(draftContent, found(emailId)),
+    headers: (emailId: string) => headersOf(found(emailId)),
+    content: (emailId: string, keepsTo: boolean) =>
+      contentOf(found(emailId), keepsTo),
   };
 }
 type Prepared = Awaited<ReturnType<typeof prepare>>;
@@ -219,31 +201,23 @@ function requireDraft(prepared: Prepared, emailId: string) {
   return email;
 }
 
-function requirePlainDraft(prepared: Prepared, emailId: string) {
-  const email = requireDraft(prepared, emailId);
-  const content = prepared.content(emailId);
-  // Stalwart shows only the last of several Cc headers, and an address without its group.
-  const groups = [
-    ...(content["header:Cc:asGroupedAddresses"] ?? []),
-    ...(content["header:Bcc:asGroupedAddresses"] ?? []),
-  ];
-  if (
-    !isPlainText(content.bodyStructure) ||
-    !isReplaceable(content.headers) ||
-    groups.some(({ name }) => name !== null)
-  )
-    throw new SafeError("DRAFT_CONTENT_REFUSED");
-  return email;
-}
-
 const withoutMark = ({
   [sendMark]: _mark,
   ...keywords
 }: Record<string, boolean> = {}) => keywords;
 
+interface Message extends Pick<Compose, "identity_id" | "reply_to_email_id"> {
+  to: Stored["to"];
+  cc?: Stored["cc"];
+  bcc?: Stored["bcc"];
+  subject?: string | null | undefined;
+  text_body: string;
+  html_body?: string | null | undefined;
+}
+
 function draftBody(
   prepared: Prepared,
-  input: Compose,
+  input: Message,
   attachments: Copy[],
   old?: Stored,
 ) {
@@ -252,11 +226,9 @@ function draftBody(
     ? prepared.email(input.reply_to_email_id)
     : undefined;
   const parent = original?.messageId?.[0];
-  const subject =
-    input.subject ??
-    (/^re:/i.test(original?.subject ?? "")
-      ? original!.subject!
-      : `Re: ${original?.subject ?? ""}`.trimEnd());
+  const answer = /^re:/i.test(original?.subject ?? "")
+    ? original!.subject!
+    : `Re: ${original?.subject ?? ""}`.trimEnd();
   const people = (list: z.infer<typeof addressList>) =>
     (list ?? []).map((person) => ({
       name: person.name ?? null,
@@ -272,7 +244,7 @@ function draftBody(
       to: people(input.to),
       cc: people(input.cc ?? old?.cc),
       bcc: people(input.bcc ?? old?.bcc),
-      subject,
+      subject: input.subject === undefined ? answer : input.subject,
       ...(parent
         ? {
             inReplyTo: [parent],
@@ -282,12 +254,14 @@ function draftBody(
           ? { inReplyTo: old.inReplyTo, references: old.references }
           : {}),
       textBody: [{ partId: "body", type: "text/plain" }],
-      ...(input.html_body
+      ...(typeof input.html_body === "string"
         ? { htmlBody: [{ partId: "html", type: "text/html" }] }
         : {}),
       bodyValues: {
         body: { value: input.text_body },
-        ...(input.html_body ? { html: { value: input.html_body } } : {}),
+        ...(typeof input.html_body === "string"
+          ? { html: { value: input.html_body } }
+          : {}),
       },
       ...(attachments.length ? { attachments } : {}),
     },
@@ -302,7 +276,7 @@ export const createDraft = tool({
   name: "pim_create_draft",
   effect: "change",
   description: `Save a new draft in the Drafts mailbox; nothing is sent. From is the identity (identity_id, default the first from pim_list_identities). ${contentNote} ${replyNote} Not idempotent: on WRITE_OUTCOME_UNKNOWN, search Drafts before retrying.`,
-  input: composeNew,
+  input: compose,
   check: composeRule,
   async run(input, { jmap, signal, attempt }) {
     const attachments = await attach(jmap, signal, input.attachments);
@@ -322,26 +296,48 @@ export const createDraft = tool({
   },
 });
 
+function bodiesAfter(
+  input: Change,
+  { hasHtml, ...stored }: ReturnType<typeof contentOf>,
+) {
+  if (hasHtml && input.text_body !== undefined && input.html_body === undefined)
+    throw new SafeError("HTML_BODY_REQUIRED");
+  const { text, html } = edited(
+    {
+      text: input.text_body ?? stored.text(),
+      html: input.html_body === undefined ? stored.html() : input.html_body,
+    },
+    input.edits ?? [],
+  );
+  return { text_body: text, html_body: html };
+}
+
 export const updateDraft = tool({
   name: "pim_update_draft",
   effect: "change",
-  description: `Replace a draft's recipients, subject and body. cc and bcc stay when they are left out; pass [] to remove them. The sender, the reply headers, the mailboxes, the flags and the tags stay, unless identity_id or reply_to_email_id changes them. The thread_id can change: always for a draft that is not a reply, and for a reply when its subject changes. A draft with an attachment, more than one part, an HTML part or a header that this tool would lose is refused with DRAFT_CONTENT_REFUSED and stays as it is. Emails cannot be edited in place, so the server stores a new draft and then deletes the old one: use the returned email_id from now on. If the old one is not deleted, the error names the new draft in details.email_id and the old one in details.old_email_id. Only drafts in the Drafts mailbox are accepted. The new draft can be sent even when the old one was refused with SEND_UNFINISHED, so first make sure that the old one was not sent. ${replyNote}`,
-  input: { email_id: id, ...compose },
-  check: composeRule,
+  description: `Change a draft. Only what the call names changes, and the rest stays: to, cc, bcc, subject, the text, the HTML with its formatting, signature and pictures, and the attachments. ${editsNote} text_body and html_body replace a whole body instead and exclude edits. When the draft has an HTML body, text_body alone is refused with HTML_BODY_REQUIRED, because mail clients would go on showing the old HTML: give html_body too, or null to remove the HTML and its formatting. With html_body alone the text stays, so give both when the wording changes. Pass [] to remove every cc, bcc or attachment. attachments is the whole new list: name the parts to keep in it, with the email_id of this draft. When the draft has an attached email, such as a message/rfc822 part, the call is refused with ATTACHMENTS_REQUIRED unless it gives attachments. The sender, the reply headers, the mailboxes, the flags and the tags stay, unless identity_id or reply_to_email_id changes them. With reply_to_email_id the draft threads under that email when its subject fits, so give 'Re: <subject>' as subject too. The thread_id can change: always for a draft that is not a reply, and for a reply when its subject changes. A draft with other parts than one text, one HTML version of it and attachments, or with a header that this tool would lose, is refused with DRAFT_CONTENT_REFUSED and stays as it is. Emails cannot be edited in place, so the server stores a new draft and then deletes the old one: use the returned email_id from now on. If the old one is not deleted, the error names the new draft in details.email_id and the old one in details.old_email_id. Only drafts in the Drafts mailbox are accepted. The new draft can be sent even when the old one was refused with SEND_UNFINISHED, so first make sure that the old one was not sent. For a new draft without another change, repeat its subject. ${contentNote}`,
+  input: { email_id: id, ...change },
+  check: changeRule,
   async run(input, { jmap, signal, attempt }) {
     const ids = [
       input.email_id,
       ...(input.reply_to_email_id ? [input.reply_to_email_id] : []),
     ];
+    const named =
+      input.attachments && (await attach(jmap, signal, input.attachments));
     const { old, answer, email_id } = await inReadState(attempt, async () => {
-      const prepared = await prepare(
-        jmap,
-        signal,
-        ids,
-        Object.keys(draftContent.shape),
-      );
-      const old = requirePlainDraft(prepared, input.email_id);
-      const { email } = draftBody(prepared, input, [], old);
+      const prepared = await prepare(jmap, signal, ids, contentProperties);
+      const old = requireDraft(prepared, input.email_id);
+      const content = prepared.content(input.email_id, !input.to);
+      const message = {
+        ...input,
+        ...bodiesAfter(input, content),
+        to: input.to ?? old.to,
+        subject: input.subject ?? old.subject ?? null,
+      };
+      const files = named ?? content.attachments;
+      if (!files) throw new SafeError("ATTACHMENTS_REQUIRED");
+      const { email } = draftBody(prepared, message, files, old);
       const [answer] = await jmap.call(
         ["mail"],
         [
@@ -706,7 +702,7 @@ export const sendEmail = tool({
   name: "pim_send_email",
   effect: "send",
   description: `Compose an email and send it in one step; it is stored in Sent. ${contentNote} ${replyNote} If the server stores the email but refuses to send it, it stays in Drafts as details.email_id: send that draft instead of repeating this call. ${sendNote}`,
-  input: composeNew,
+  input: compose,
   check: composeRule,
   async run(input, context) {
     const { jmap, signal } = context;

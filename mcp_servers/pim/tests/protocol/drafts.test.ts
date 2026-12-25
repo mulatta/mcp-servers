@@ -56,13 +56,53 @@ const copiedDraft = {
 const server = (writes: Answers) =>
   mailServer(writes, { state: "m1", emails: [original, draft, copiedDraft] });
 
+const partIds: Record<string, string> = { "text/plain": "1", "text/html": "2" };
 const part = (type: string, more: Record<string, unknown> = {}) => ({
-  partId: type.startsWith("multipart/") ? null : "1",
+  partId: partIds[type] ?? null,
+  blobId: type.startsWith("multipart/") ? null : "b1",
   name: null,
   type,
+  charset: null,
   disposition: null,
-  headers: [],
+  cid: null,
+  language: null,
+  location: null,
+  headers: [{ name: "Content-Type", value: ` ${type}` }],
   ...more,
+});
+const file = (type: string, name: string, more: Record<string, unknown> = {}) =>
+  part(type, {
+    name,
+    disposition: "attachment",
+    headers: [
+      {
+        name: "Content-Disposition",
+        value: ` attachment; filename="${name}"`,
+      },
+      { name: "Content-Type", value: ` ${type}` },
+      { name: "Content-Transfer-Encoding", value: " base64" },
+    ],
+    ...more,
+  });
+const mixed = (...subParts: unknown[]) => ({
+  bodyStructure: part("multipart/mixed", { subParts }),
+});
+const alternative = (...subParts: unknown[]) =>
+  part("multipart/alternative", { subParts });
+const report = file("application/pdf", "report.pdf");
+const picture = file("image/png", "logo; size=3.png", {
+  blobId: "b2",
+  disposition: "inline",
+  cid: "logo@webmail",
+  headers: [
+    { name: "Content-ID", value: " <logo@webmail>" },
+    {
+      name: "Content-Disposition",
+      value: ' inline;\r\n\tfilename="logo; size=3.png"',
+    },
+    { name: "Content-Type", value: " image/png" },
+    { name: "Content-Transfer-Encoding", value: " base64" },
+  ],
 });
 const webmailDraft: Email = {
   id: "dd",
@@ -74,8 +114,12 @@ const webmailDraft: Email = {
   bcc: [{ name: "Hidden", email: "hidden@example.test" }],
   inReplyTo: ["parent@example.test"],
   references: ["root@example.test", "parent@example.test"],
+  subject: "Lunch?",
   headers: headers(),
   bodyStructure: part("text/plain"),
+  bodyValues: {
+    "1": { value: "See you at noon.\n\n-- \nTester", isTruncated: false },
+  },
 };
 
 describe("draft", () => {
@@ -208,7 +252,7 @@ describe("changing a draft", () => {
       replaced: "dd",
     });
     expect(mail.ids).toEqual([structured?.email_id]);
-    const { id, headers, bodyStructure, ...kept } = webmailDraft;
+    const { id, headers, bodyStructure, bodyValues, ...kept } = webmailDraft;
     expect(mail.email(structured?.email_id)).toMatchObject({
       ...kept,
       to: [{ name: null, email: "a@example.test" }],
@@ -235,89 +279,653 @@ describe("changing a draft", () => {
     });
   });
 
+  describe("with HTML and attachments", () => {
+    const text = "R&D meets at noon.\n\n-- \nTester";
+    const html =
+      '<p style="color: red">R&amp;D <b>meets</b> at noon.</p><p><img src="cid:logo@webmail" alt="noon logo"></p><p>Tester</p>';
+    const bulwarkDraft = {
+      ...webmailDraft,
+      ...mixed(
+        alternative(part("text/plain"), part("text/html")),
+        report,
+        picture,
+      ),
+      attachments: [
+        { ...report, size: 9 },
+        { ...picture, size: 3 },
+      ],
+      bodyValues: {
+        "1": { value: text, isTruncated: false, isEncodingProblem: false },
+        "2": { value: html, isTruncated: false, isEncodingProblem: false },
+      },
+    };
+    const kept = [
+      {
+        blobId: "b1",
+        name: "report.pdf",
+        type: "application/pdf",
+        charset: null,
+        disposition: "attachment",
+        cid: null,
+        language: null,
+        location: null,
+      },
+      {
+        blobId: "b2",
+        name: "logo; size=3.png",
+        type: "image/png",
+        charset: null,
+        disposition: "inline",
+        cid: "logo@webmail",
+        language: null,
+        location: null,
+      },
+    ];
+    const updated = async (email: Email, more: Record<string, unknown>) => {
+      const mail = new Mail(email);
+      await start(mail);
+      const { structured } = await update(more);
+      expect(mail.ids).toEqual([structured?.email_id]);
+      return mail.email(structured?.email_id);
+    };
+
+    test("keeps the attachments and writes the new HTML", async () => {
+      expect(
+        await updated(bulwarkDraft, { html_body: "<p>v2</p>" }),
+      ).toMatchObject({
+        textBody: [{ partId: "body", type: "text/plain" }],
+        htmlBody: [{ partId: "html", type: "text/html" }],
+        bodyValues: { body: { value: "v2" }, html: { value: "<p>v2</p>" } },
+        attachments: kept,
+      });
+    });
+
+    test("asks for the HTML, because the old one shows the old text", async () => {
+      const mail = new Mail(bulwarkDraft);
+      await start(mail);
+      const { error } = await update();
+      expect(error?.code).toBe("HTML_BODY_REQUIRED");
+      expect(error?.message).toContain("null");
+      expect(mail.ids).toEqual(["dd"]);
+    });
+
+    test.each([
+      ["Content-Disposition", " attachment; filename*=UTF-8''%EA%B2%AC.pdf"],
+      [
+        "Content-Disposition",
+        " attachment;\r\n filename*0*=UTF-8''%EA%B2%AC;\r\n filename*1=.pdf",
+      ],
+      ["Content-Type", " application/pdf; name*=UTF-8''%EA%B2%AC.pdf"],
+    ])("keeps a file with the name in %s:%s", async (name, value) => {
+      const named = {
+        ...report,
+        name: "견.pdf",
+        disposition: name === "Content-Type" ? null : "attachment",
+        headers: [{ name, value }],
+      };
+      const { attachments } = await updated(
+        { ...webmailDraft, ...mixed(part("text/plain"), named) },
+        {},
+      );
+      expect(attachments).toMatchObject([{ blobId: "b1", name: "견.pdf" }]);
+    });
+
+    const edited = async (...edits: Record<string, unknown>[]) => {
+      const mail = new Mail(bulwarkDraft);
+      await start(mail);
+      const { structured, error } = await env.call("pim_update_draft", {
+        email_id: "dd",
+        edits,
+      });
+      if (error) expect(mail.ids).toEqual(["dd"]);
+      const { bodyValues } = mail.email(structured?.email_id ?? "dd") as any;
+      return {
+        error,
+        text: bodyValues.body?.value,
+        html: bodyValues.html?.value,
+      };
+    };
+
+    test.each([
+      [{ subject: "Dinner?" }, { subject: "Dinner?" }],
+      [
+        { to: [{ email: "a@example.test" }] },
+        { to: [{ name: null, email: "a@example.test" }] },
+      ],
+      [
+        { identity_id: "i1" },
+        { from: [{ name: "Tester", email: "tester@example.test" }] },
+      ],
+    ])("changes only %j", async (change, changed) => {
+      const mail = new Mail(bulwarkDraft);
+      await start(mail);
+      const { structured } = await env.call("pim_update_draft", {
+        email_id: "dd",
+        ...change,
+      });
+      const { from, to, cc, bcc, subject } = webmailDraft;
+      expect(mail.email(structured?.email_id)).toMatchObject({
+        from,
+        to,
+        cc,
+        bcc,
+        subject,
+        bodyValues: { body: { value: text }, html: { value: html } },
+        attachments: kept,
+        ...changed,
+      });
+    });
+
+    test("keeps the subject when the draft becomes a reply", async () => {
+      const mail = new Mail(bulwarkDraft, { ...original, subject: "Other" });
+      await start(mail);
+      const { structured } = await env.call("pim_update_draft", {
+        email_id: "dd",
+        reply_to_email_id: "o1",
+      });
+      expect(mail.email(structured?.email_id)).toMatchObject({
+        subject: "Lunch?",
+        inReplyTo: ["orig@example.test"],
+      });
+    });
+
+    test("keeps the text beside a new HTML, and without the old one", async () => {
+      const change = async (html_body: string | null) => {
+        const mail = new Mail(bulwarkDraft);
+        await start(mail);
+        const { structured } = await env.call("pim_update_draft", {
+          email_id: "dd",
+          html_body,
+        });
+        return mail.email(structured?.email_id).bodyValues;
+      };
+      expect(await change("<p>v2</p>")).toEqual({
+        body: { value: text },
+        html: { value: "<p>v2</p>" },
+      });
+      expect(await change(null)).toEqual({ body: { value: text } });
+    });
+
+    test("an edit changes the text and the HTML alike", async () => {
+      expect(await edited({ old: "R&D", new: "<Sales>\n& R&D" })).toMatchObject(
+        {
+          text: text.replace("R&D", "<Sales>\n& R&D"),
+          html: html.replace("R&amp;D", "&lt;Sales&gt;<br>&amp; R&amp;D"),
+        },
+      );
+    });
+
+    test("edits run in order, each in the body that it names", async () => {
+      expect(
+        await edited(
+          { old: "meets", new: "eats", in: "text" },
+          { old: "<b>meets</b>", new: "<i>eats</i>", in: "html" },
+          { old: "eats", new: "" },
+        ),
+      ).toMatchObject({
+        text: text.replace("meets", ""),
+        html: html.replace("<b>meets</b>", "<i></i>"),
+      });
+    });
+
+    test.each([
+      ["is nowhere", { old: "dinner", new: "x" }, "text", 0],
+      ["is there twice", { old: "e", new: "x" }, "text", 5],
+      ["is there three times", { old: "\n", new: "x" }, "text", 3],
+      ["is split by formatting", { old: "We meets", new: "x" }, "html", 0],
+      ["is raw HTML without in", { old: "<b>", new: "x" }, "text", 0],
+      ["is twice in the HTML", { old: "noon", new: "x" }, "html", 2],
+      ["is in the HTML named", { old: "</p>", new: "", in: "html" }, "html", 3],
+    ])("refuses an edit whose old %s", async (_why, wrong, body, found) => {
+      const { error } = await edited({ old: "R&D", new: "We" }, wrong);
+      expect(error).toMatchObject({ code: "EDIT_REFUSED" });
+      expect(error?.details).toEqual({ edit: 1, body, found });
+      expect(JSON.stringify(error)).not.toContain("noon");
+    });
+
+    test.each([
+      ["1000", "00", 2],
+      ["aaaaa", "aa", 4],
+      ["ababcababab", "abab", 3],
+    ])("counts in %s how often %s overlaps", async (value, old, found) => {
+      const bodyValues = { "1": { value, isTruncated: false } };
+      await start(new Mail({ ...webmailDraft, bodyValues }));
+      const { error } = await env.call("pim_update_draft", {
+        email_id: "dd",
+        edits: [{ old, new: "x" }],
+      });
+      expect(error?.details).toEqual({ edit: 0, body: "text", found });
+    });
+
+    test("does not take an address or a description in the HTML for its text", async () => {
+      const mail = new Mail({
+        ...bulwarkDraft,
+        bodyValues: {
+          "1": { value: "See the test plan.", isTruncated: false },
+          "2": {
+            value:
+              '<!-- plan --><p>See <a title="a > b" href="https://example.test/">the tes<b>t pl</b>an</a>.</p>',
+            isTruncated: false,
+          },
+        },
+      });
+      await start(mail);
+      for (const old of ["plan", "test"])
+        expect(
+          (
+            await env.call("pim_update_draft", {
+              email_id: "dd",
+              edits: [{ old, new: "map" }],
+            })
+          ).error?.details,
+        ).toEqual({ edit: 0, body: "html", found: 0 });
+      expect(mail.ids).toEqual(["dd"]);
+    });
+
+    test("does not take a part of an entity in the HTML for its text", async () => {
+      const value = "<p>Room <b>3</b>9 &amp; it&#39;s ours</p>";
+      const mail = new Mail({
+        ...bulwarkDraft,
+        bodyValues: {
+          "1": { value: "Room 39 & it's ours", isTruncated: false },
+          "2": { value, isTruncated: false },
+        },
+      });
+      await start(mail);
+      const change = (old: string) =>
+        env.call("pim_update_draft", {
+          email_id: "dd",
+          edits: [{ old, new: "+" }],
+        });
+      expect((await change("39")).error?.details).toEqual({
+        edit: 0,
+        body: "html",
+        found: 0,
+      });
+      expect(mail.ids).toEqual(["dd"]);
+      expect((await change("&")).isError).toBe(false);
+      expect(mail.emails[0]!.bodyValues).toMatchObject({
+        html: { value: value.replace("&amp;", "+") },
+      });
+    });
+
+    test("an edit of the HTML of a draft without HTML is refused", async () => {
+      await start(new Mail(webmailDraft));
+      const { error } = await env.call("pim_update_draft", {
+        email_id: "dd",
+        edits: [{ old: "noon", new: "one", in: "html" }],
+      });
+      expect(error?.details).toEqual({ edit: 0, body: "html", found: 0 });
+    });
+
+    test.each([
+      ["cut", { value: "See", isTruncated: true }],
+      [
+        "badly encoded",
+        { value: "See", isTruncated: false, isEncodingProblem: true },
+      ],
+      ["in an unknown charset", { value: "S\uFFFDe", isTruncated: false }],
+    ])("does not keep a body that is %s", async (_what, value) => {
+      for (const partId of ["1", "2"]) {
+        const bodyValues = { ...bulwarkDraft.bodyValues, [partId]: value };
+        const mail = new Mail({ ...bulwarkDraft, bodyValues });
+        await start(mail);
+        const change = (more: Record<string, unknown>) =>
+          env.call("pim_update_draft", { email_id: "dd", ...more });
+        const { error } = await change({ subject: "x" });
+        expect(error?.code).toBe("DRAFT_CONTENT_REFUSED");
+        expect(mail.ids).toEqual(["dd"]);
+        const { isError } = await change({
+          text_body: "v2",
+          html_body: "<p>v2</p>",
+        });
+        expect(isError).toBe(false);
+        await env.stop();
+      }
+      await start(new Mail(webmailDraft));
+    });
+
+    test("removes the HTML when it is null", async () => {
+      const email = await updated(bulwarkDraft, { html_body: null });
+      expect(email.htmlBody).toBeUndefined();
+      expect(email.bodyValues).toEqual({ body: { value: "v2" } });
+      expect(email.attachments).toEqual(kept);
+    });
+
+    test("keeps the attachments of a draft without HTML", async () => {
+      const email = { ...webmailDraft, ...mixed(part("text/plain"), report) };
+      expect((await updated(email, {})).attachments).toEqual([kept[0]]);
+    });
+
+    test("keeps a picture that names no disposition as it is", async () => {
+      const logo = part("image/png", {
+        name: "logo.png",
+        headers: [{ name: "Content-Type", value: " image/png; name=logo.png" }],
+      });
+      const email = { ...webmailDraft, ...mixed(part("text/plain"), logo) };
+      expect((await updated(email, {})).attachments).toMatchObject([
+        { blobId: "b1", name: "logo.png", disposition: null },
+      ]);
+    });
+
+    test("adds HTML to a draft without it", async () => {
+      expect(
+        await updated(webmailDraft, { html_body: "<p>v2</p>" }),
+      ).toMatchObject({ bodyValues: { html: { value: "<p>v2</p>" } } });
+    });
+
+    test("takes the attachments that the caller names", async () => {
+      const { attachments } = await updated(bulwarkDraft, {
+        html_body: "<p>v2</p>",
+        attachments: [
+          { email_id: "dd", blob_id: "b2" },
+          { name: "a.txt", type: "text/plain", text: "a" },
+        ],
+      });
+      expect(attachments).toMatchObject([kept[1], { name: "a.txt" }]);
+    });
+
+    test("asks for the attachments when one is an email", async () => {
+      const inner = file("message/rfc822", "inner.eml", { blobId: "b3" });
+      const email = {
+        ...webmailDraft,
+        ...mixed(part("text/plain"), report, inner),
+        attachments: [
+          { ...report, size: 9 },
+          { ...inner, size: 5 },
+        ],
+      };
+      const mail = new Mail(email);
+      await start(mail);
+      expect((await update()).error?.code).toBe("ATTACHMENTS_REQUIRED");
+      expect(mail.ids).toEqual(["dd"]);
+      const { structured } = await update({
+        attachments: [{ email_id: "dd", blob_id: "b3" }],
+      });
+      expect(mail.email(structured?.email_id).attachments).toMatchObject([
+        { blobId: "b3", name: "inner.eml", type: "application/octet-stream" },
+      ]);
+    });
+
+    test("removes every attachment for an empty list", async () => {
+      const { attachments } = await updated(bulwarkDraft, {
+        html_body: "<p>v2</p>",
+        attachments: [],
+      });
+      expect(attachments).toBeUndefined();
+    });
+  });
+
+  const text = part("text/plain");
+  const withHeader = (
+    type: string,
+    name: string,
+    value: string,
+    more: Record<string, unknown> = {},
+  ) => {
+    const old = more.disposition ? file(type, "a") : part(type);
+    return {
+      ...old,
+      ...more,
+      headers: [
+        ...old.headers.filter((header) => header.name !== name),
+        { name, value },
+      ],
+    };
+  };
+  const attachment = { name: "a", disposition: "attachment" };
   test.each([
+    ["an attached text without a name", mixed(text, part("text/plain"))],
     [
-      "an attachment",
-      {
-        bodyStructure: part("multipart/mixed", {
-          subParts: [
-            part("text/plain"),
-            part("application/pdf", { name: "a.pdf" }),
-          ],
-        }),
-      },
+      "an inline text file",
+      mixed(text, file("text/csv", "a.csv", { disposition: "inline" })),
     ],
     [
-      "an attached text file",
-      {
-        bodyStructure: part("multipart/mixed", {
-          subParts: [
-            part("text/plain"),
-            part("text/plain", { disposition: "attachment" }),
-          ],
-        }),
-      },
-    ],
-    [
-      "an attached group of text parts",
-      {
-        bodyStructure: part("multipart/mixed", {
-          subParts: [
-            part("text/plain"),
-            part("multipart/mixed", {
-              disposition: "attachment",
-              subParts: [part("text/plain")],
-            }),
-          ],
-        }),
-      },
-    ],
-    [
-      "an attached text without a name",
-      {
-        bodyStructure: part("multipart/mixed", {
-          subParts: [part("text/plain"), part("text/plain")],
-        }),
-      },
+      "an attached group of parts",
+      mixed(text, file("multipart/mixed", "a", { subParts: [text] })),
     ],
     [
       "a named text part",
       { bodyStructure: part("text/plain", { name: "notes.txt" }) },
     ],
     [
-      "an HTML part",
-      {
-        bodyStructure: part("multipart/alternative", {
-          subParts: [part("text/plain"), part("text/html")],
-        }),
-      },
+      "an attached text before the text",
+      mixed(file("text/plain", "a.txt"), text),
     ],
     ["only HTML", { bodyStructure: part("text/html") }],
+    ["only an attachment", mixed(report)],
     [
-      "a note on one of its parts",
+      "HTML before the text",
+      { bodyStructure: alternative(part("text/html"), text) },
+    ],
+    [
+      "a third version of the text",
       {
-        bodyStructure: part("multipart/mixed", {
-          subParts: [
-            part("text/plain", {
-              headers: [{ name: "Content-Description", value: " a note" }],
-            }),
-          ],
-        }),
+        bodyStructure: alternative(
+          text,
+          part("text/html"),
+          part("text/calendar"),
+        ),
       },
+    ],
+    [
+      "a picture inside the HTML",
+      {
+        bodyStructure: alternative(
+          text,
+          part("multipart/related", {
+            subParts: [part("text/html"), picture],
+          }),
+        ),
+      },
+    ],
+    [
+      "a signature",
+      { bodyStructure: part("multipart/signed", { subParts: [text] }) },
+    ],
+    [
+      "a note on its text",
+      mixed(withHeader("text/plain", "Content-Description", " a note")),
+    ],
+    [
+      "HTML with more than a charset",
+      mixed(
+        alternative(
+          text,
+          withHeader("text/html", "Content-Type", " text/html; version=5"),
+        ),
+      ),
+    ],
+    [
+      "a note on the group of its texts",
+      mixed({
+        ...alternative(text, part("text/html")),
+        headers: [{ name: "Content-Description", value: " a note" }],
+      }),
+    ],
+    [
+      "a note on an attachment",
+      mixed(
+        text,
+        withHeader(
+          "application/pdf",
+          "Content-Description",
+          " a note",
+          attachment,
+        ),
+      ),
+    ],
+    [
+      "a disposition with more than a file name",
+      mixed(
+        text,
+        withHeader(
+          "application/pdf",
+          "Content-Disposition",
+          ' attachment; filename="a"; size=3',
+          attachment,
+        ),
+      ),
+    ],
+    [
+      "a type with more than a charset",
+      mixed(
+        text,
+        withHeader(
+          "text/calendar",
+          "Content-Type",
+          " text/calendar; charset=utf-8; METHOD=REQUEST",
+          attachment,
+        ),
+      ),
+    ],
+    [
+      "an attachment with two dispositions",
+      mixed(text, {
+        ...report,
+        headers: [...report.headers, report.headers[0]],
+      }),
+    ],
+    [
+      "a file name in another charset",
+      mixed(
+        text,
+        withHeader(
+          "application/pdf",
+          "Content-Disposition",
+          ' attachment; filename="\uFFFD\uFFFD.pdf"',
+          attachment,
+        ),
+      ),
+    ],
+    [
+      "a file name that Stalwart cannot decode",
+      mixed(text, {
+        ...report,
+        name: "\uFFFD\uFFFD.pdf",
+        headers: [
+          {
+            name: "Content-Disposition",
+            value: " attachment; filename*=x-none''%B0%DF.pdf",
+          },
+        ],
+      }),
+    ],
+    [
+      "a file with two names",
+      mixed(text, {
+        ...report,
+        headers: [
+          {
+            name: "Content-Disposition",
+            value: " attachment; filename=a.pdf; filename*=UTF-8''b.pdf",
+          },
+        ],
+      }),
     ],
     ["two Cc headers", { headers: headers("Cc") }],
     ["a disposition", { headers: headers("Content-Disposition") }],
-    [
-      "a named group in Cc",
-      { "header:Cc:asGroupedAddresses": [{ name: "Team", addresses: [] }] },
-    ],
+    ...["From", "Cc", "Bcc"].map((name): [string, Record<string, unknown>] => [
+      `a named group in ${name}`,
+      { [`header:${name}:asGroupedAddresses`]: [{ name: "Team" }] },
+    ]),
     ["a reply address", { headers: headers("Reply-To") }],
     ["a priority", { headers: headers("X-Priority") }],
   ])("refuses a draft with %s", async (_what, content) => {
     const mail = new Mail({ ...webmailDraft, ...content });
     await start(mail);
-    expect((await update()).error?.code).toBe("DRAFT_CONTENT_REFUSED");
-    expect(sentMethods()).not.toContain("Email/set");
+    for (const more of [
+      { html_body: "<p>v2</p>" },
+      { html_body: null, attachments: [] },
+    ])
+      expect((await update(more)).error?.code).toBe("DRAFT_CONTENT_REFUSED");
+    expect(mail.ids).toEqual(["dd"]);
+  });
+
+  test("replaces a text whose lines may be joined", async () => {
+    const mail = new Mail({
+      ...webmailDraft,
+      bodyStructure: withHeader(
+        "text/plain",
+        "Content-Type",
+        " text/plain; charset=UTF-8; format=flowed; delsp=yes",
+      ),
+    });
+    await start(mail);
+    const { structured } = await update();
+    expect(mail.ids).toEqual([structured?.email_id]);
+  });
+
+  test.each([
+    ["", "one two\n> three four\n-- \nme\n>five"],
+    ["; delsp=yes", "onetwo\n> threefour\n-- \nme\n>five"],
+  ])("keeps the paragraphs of format=flowed%s", async (delsp, value) => {
+    const mail = new Mail({
+      ...webmailDraft,
+      bodyStructure: withHeader(
+        "text/plain",
+        "Content-Type",
+        ` text/plain; charset=UTF-8; format=flowed${delsp}`,
+      ),
+      bodyValues: {
+        "1": {
+          value: "one \ntwo\n> three \n> four\n-- \nme\n >five",
+          isTruncated: false,
+        },
+      },
+    });
+    await start(mail);
+    const { structured } = await env.call("pim_update_draft", {
+      email_id: "dd",
+      subject: "x",
+    });
+    expect(mail.email(structured?.email_id).bodyValues).toEqual({
+      body: { value },
+    });
+  });
+
+  test.each([
+    ["today", "", "Please confirm \nDo not ship yet."],
+    ["ship yet", "wait", "Please confirm today\nDo not wait."],
+    ["confirm today", "answer ", "Please answer \nDo not ship yet."],
+  ])(
+    "an edit of %j joins only what the sender split",
+    async (old, by, value) => {
+      const mail = new Mail({
+        ...webmailDraft,
+        bodyStructure: withHeader(
+          "text/plain",
+          "Content-Type",
+          " text/plain; charset=UTF-8; format=flowed",
+        ),
+        bodyValues: {
+          "1": {
+            value: "Please \nconfirm today\nDo not \nship yet.",
+            isTruncated: false,
+          },
+        },
+      });
+      await start(mail);
+      const { structured } = await env.call("pim_update_draft", {
+        email_id: "dd",
+        edits: [{ old, new: by }],
+      });
+      expect(mail.email(structured?.email_id).bodyValues).toEqual({
+        body: { value },
+      });
+    },
+  );
+
+  test("asks for to when a named group is in it", async () => {
+    const group = { "header:To:asGroupedAddresses": [{ name: "Team" }] };
+    const mail = new Mail({ ...webmailDraft, ...group });
+    await start(mail);
+    const { error } = await env.call("pim_update_draft", {
+      email_id: "dd",
+      subject: "x",
+    });
+    expect(error?.code).toBe("DRAFT_CONTENT_REFUSED");
+    expect((await update()).isError).toBe(false);
   });
 
   test("deletes nothing when the new draft is not stored", async () => {

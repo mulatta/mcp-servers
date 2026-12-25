@@ -17,6 +17,32 @@ the attached email in what that account received. It found none in a
 Not shown: an email above the size limit of Stalwart, how mail clients display an
 attached email of either type, and an account without the permission to upload.
 
+## 2026-12-25: changing drafts of Bulwark
+
+The same check passes with drafts in the shape that Bulwark 1.14.2 writes, stored
+over JMAP. They had HTML, a PDF, a text in EUC-KR with a long Korean name, an inline
+picture and an attached email. `pim_update_draft` asked for the HTML and, because of
+the attached email, for the attachments. It kept the bytes and properties of each
+attachment, except the type of the attached email, removed the HTML for `null`, and
+took a new list of attachments. It also kept a file without a disposition. It refused
+twelve drafts of other shapes and left them as they were: two Cc headers, a named
+group in Cc or From, an attached text without a name, a disposition with a size, a
+description of an attachment, a method in a type, HTML with a parameter other than its
+charset, a picture inside the HTML, only HTML, `Reply-To` and `X-Priority`. A draft
+whose text had `delsp=yes` was changed, and `pim_get_email` had shown the word that
+its line break split as one.
+
+A draft with formatting, a signature, a picture by content ID and one inside the HTML
+kept both bodies and every file when only the subject changed. One edit changed a name
+in the text and in the HTML, a list with an edit that did not fit changed nothing, and
+one edit for each body changed words that formatting split. A text in EUC-KR stayed,
+and one in an unknown charset was refused. A text with `format=flowed` got each
+paragraph as one line, and an edit that left a space at the end of a line joined nothing.
+
+The drafts came from the test and not from a running Bulwark. A change by another
+client between the two requests is covered by the protocol tests with the fake
+server only.
+
 ## 2026-12-25: contents of attachments
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. One email

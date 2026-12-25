@@ -7,7 +7,7 @@ import { entry, expect, getList, header, id, type Header } from "./schema.ts";
 import { created } from "./set.ts";
 import { decodeText } from "./text.ts";
 
-const part = z.object({
+export const part = z.object({
   blobId: z.string().nullable(),
   name: z.string().nullable(),
   type: z.string(),
@@ -21,8 +21,8 @@ type Part = z.infer<typeof part>;
 export const attachments = z.array(
   part.extend({ size: z.number().int().nonnegative() }),
 );
-const storedPart = part.extend({ headers: z.array(header) });
-const partProperties = Object.keys(storedPart.shape);
+export const storedPart = part.extend({ headers: z.array(header) });
+export const partProperties = Object.keys(storedPart.shape);
 
 function attachmentOf<T extends typeof part>(
   shape: T,
@@ -38,7 +38,7 @@ function attachmentOf<T extends typeof part>(
 }
 
 // RFC 2231 also writes a parameter as name*, and a long one in sections as name*0, name*1.
-const parameters = ({ value }: Header) =>
+export const parameters = ({ value }: Header) =>
   value
     .replace(/"(?:[^"\\]|\\.)*"/gs, "")
     .split(";")
@@ -47,8 +47,8 @@ const parameters = ({ value }: Header) =>
     .filter((name) => !/\*[1-9]\d*\*?$/.test(name))
     .map((name) => name.split("*")[0]!);
 
-const isText = (type: string) => /^text\//i.test(type);
-const isEmail = (type: string) => /^message\//i.test(type);
+export const isText = (type: string) => /^text\//i.test(type);
+export const isEmail = (type: string) => /^message\//i.test(type);
 
 // Stalwart writes every part but text in base64, which RFC 2046 forbids for message/rfc822.
 const asFile = ({ name, type }: Pick<Part, "name" | "type">) =>
