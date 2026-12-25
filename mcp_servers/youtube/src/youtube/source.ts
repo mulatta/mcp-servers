@@ -31,6 +31,9 @@ export const commentOrReplyId = z
   .brand<"CommentOrReplyId">();
 export type CommentOrReplyId = z.output<typeof commentOrReplyId>;
 
+export const privacy = z.enum(["private", "unlisted", "public"]);
+export type Privacy = z.output<typeof privacy>;
+
 export const commentSort = z.enum(["top", "newest"]);
 export type CommentSort = z.output<typeof commentSort>;
 

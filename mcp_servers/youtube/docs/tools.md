@@ -168,7 +168,7 @@ whose group is off is neither listed nor callable.
 
 | Group | Tool | Input | Destructive |
 | -------------- | ----------------------------------- | -------------------------------------------------------------------- | ----------- |
-| `playlist` | `youtube_create_playlist` | `title` (1–150), optional `privacy` (`PRIVATE` default, `UNLISTED`, `PUBLIC`), `description` (≤5000) | No |
+| `playlist` | `youtube_create_playlist` | `title` (1–150), optional `privacy` (`private` default, `unlisted`, `public`), `description` (≤5000) | No |
 | `playlist` | `youtube_delete_playlist` | `playlist_id` (`PL…`) | Yes |
 | `playlist` | `youtube_add_to_playlist` | `playlist_id` (`PL…` or `WL`), `video_ids` (1–50, unique) | No |
 | `playlist` | `youtube_remove_from_playlist` | `playlist_id` (`PL…` or `WL`), `video_ids` (1–50, unique) | Yes |

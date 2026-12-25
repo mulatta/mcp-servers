@@ -16,7 +16,7 @@ import {
 import { readTools, type ReadRequest } from "./request.ts";
 import type { WriteGroup } from "./config.ts";
 import { settle, type Writer } from "./writer.ts";
-import { commentId, commentOrReplyId } from "./youtube/source.ts";
+import { commentId, commentOrReplyId, privacy } from "./youtube/source.ts";
 import type { Attempt } from "./youtube/client.ts";
 
 export { readToolNames, toolNames, type ToolName } from "./tools.ts";
@@ -193,7 +193,7 @@ const writeTools: Record<
       "Create an empty playlist on the authenticated account. Private unless privacy is given. Not idempotent: on WRITE_OUTCOME_UNKNOWN, list playlists before retrying, or a second playlist is created. A new playlist appears in reads after a few seconds.",
     input: {
       title: z.string().min(1).max(150),
-      privacy: z.enum(["PRIVATE", "UNLISTED", "PUBLIC"]).default("PRIVATE"),
+      privacy: privacy.default("private"),
       description: z.string().max(5000).optional(),
     },
     destructive: false,
@@ -218,12 +218,12 @@ const writeTools: Record<
   },
   youtube_update_playlist: {
     description:
-      "Change the title, description and/or privacy (PRIVATE, UNLISTED or PUBLIC) of one of the account's PL playlists. Read them back with youtube_get_playlist_details after a few seconds.",
+      "Change the title, description and/or privacy (private, unlisted or public) of one of the account's PL playlists. Read them back with youtube_get_playlist_details after a few seconds.",
     input: {
       playlist_id: z.string().regex(userPlaylistId),
       title: z.string().min(1).max(150).optional(),
       description: z.string().max(5000).optional(),
-      privacy: z.enum(["PRIVATE", "UNLISTED", "PUBLIC"]).optional(),
+      privacy: privacy.optional(),
     },
     destructive: false,
     check: (input) =>

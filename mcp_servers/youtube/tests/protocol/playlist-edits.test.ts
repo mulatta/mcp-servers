@@ -66,7 +66,7 @@ test("update accepts only user playlists and needs a title or description", asyn
     { playlist_id: playlist, title: "x".repeat(151) },
     { playlist_id: playlist, description: "x".repeat(5001) },
     { playlist_id: playlist, privacy: "SECRET" },
-    { playlist_id: playlist, privacy: "public" },
+    { playlist_id: playlist, privacy: "PUBLIC" },
   ])
     expect((await call("youtube_update_playlist", args)).code).toBe("invalid");
   expect(writes).toEqual([]);
@@ -107,12 +107,12 @@ test("update can change privacy alone or with other fields", async () => {
   const { call, writes } = await connect();
   await call("youtube_update_playlist", {
     playlist_id: playlist,
-    privacy: "UNLISTED",
+    privacy: "unlisted",
   });
   await call("youtube_update_playlist", {
     playlist_id: playlist,
     title: "T",
-    privacy: "PRIVATE",
+    privacy: "private",
   });
   expect(writes.map((write) => write.body.actions)).toEqual([
     [{ action: "ACTION_SET_PLAYLIST_PRIVACY", playlistPrivacy: "UNLISTED" }],

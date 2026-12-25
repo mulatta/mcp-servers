@@ -15,6 +15,7 @@ import {
   commentsBody,
   linkedCommentBody,
   videoId,
+  type Privacy,
 } from "./youtube/source.ts";
 
 export type WriteInput = Record<string, unknown>;
@@ -77,7 +78,7 @@ const operations: Record<WriteToolName, Operation> = {
     path: "/playlist/create",
     body: (input) => ({
       title: input.title,
-      privacyStatus: input.privacy,
+      privacyStatus: (input.privacy as Privacy).toUpperCase(),
       videoIds: [],
       ...(input.description ? { description: input.description } : {}),
     }),
@@ -253,7 +254,7 @@ const operations: Record<WriteToolName, Operation> = {
           : [
               {
                 action: "ACTION_SET_PLAYLIST_PRIVACY",
-                playlistPrivacy: input.privacy,
+                playlistPrivacy: (input.privacy as Privacy).toUpperCase(),
               },
             ]),
       ],

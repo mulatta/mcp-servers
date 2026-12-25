@@ -323,7 +323,7 @@ describe.skipIf(!writes)("live end to end", () => {
         playlist_id: playlist,
         title,
         description: "live test",
-        privacy: "UNLISTED",
+        privacy: "unlisted",
       });
       expect(
         await until(async () => {
@@ -337,7 +337,7 @@ describe.skipIf(!writes)("live end to end", () => {
       ).toBe(true);
       await live.ok("youtube_update_playlist", {
         playlist_id: playlist,
-        privacy: "PRIVATE",
+        privacy: "private",
       });
       expect(
         await until(async () => (await details()).privacy === "private"),

@@ -6,6 +6,7 @@ import {
   channelVideosParams,
   type BrowseSource,
   type ChannelSort,
+  type Privacy,
 } from "./source.ts";
 
 const playlistSummary = z.strictObject({
@@ -83,9 +84,9 @@ export type Result = z.infer<typeof resultSchema>;
 export type PlaylistDetails = {
   title: string | null;
   description: string | null;
-  privacy: "private" | "unlisted" | "public" | null;
+  privacy: Privacy | null;
 };
-const privacyLabels: Record<string, PlaylistDetails["privacy"]> = {
+const privacyLabels: Record<string, Privacy> = {
   Private: "private",
   Unlisted: "unlisted",
   Public: "public",
@@ -106,7 +107,7 @@ export function playlistDetails(raw: unknown): PlaylistDetails {
   const rows = object(
     object(object(header).metadata).contentMetadataViewModel,
   ).metadataRows;
-  const labels = new Set<PlaylistDetails["privacy"]>();
+  const labels = new Set<Privacy>();
   for (const row of Array.isArray(rows) ? rows : []) {
     const parts = object(row).metadataParts;
     for (const part of Array.isArray(parts) ? parts : []) {
