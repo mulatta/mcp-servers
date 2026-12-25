@@ -29,6 +29,11 @@ const channelVideo = video.extend({
   channel_name: z.null(),
   published_text: z.string().nullable(),
 });
+const feedVideo = video.extend({
+  published_text: z.string().nullable(),
+  channel_id: channelId.nullable(),
+  is_upcoming: z.boolean(),
+});
 const comment = z.strictObject({
   comment_id: commentOrReplyId.nullable(),
   author_name: z.string().nullable(),
@@ -58,11 +63,8 @@ export const itemSchemas = {
   }),
   channel_videos: channelVideo,
   channel_search: channelVideo,
-  subscription_feed: video.extend({
-    published_text: z.string().nullable(),
-    channel_id: channelId.nullable(),
-    is_upcoming: z.boolean(),
-  }),
+  subscription_feed: feedVideo,
+  home_feed: feedVideo,
   notifications: z.strictObject({
     title: z.string().nullable(),
     message: z.string().nullable(),
@@ -471,6 +473,26 @@ function channelVideoItem(n: Node): Item<"channel_videos"> | null {
   }));
 }
 
+function feedItem(n: Node): Item<"subscription_feed"> | null {
+  return videoItem(n, ({ v, lockup, rows }) => ({
+    published_text: published(v, rows),
+    channel_id: linkedChannel(rows),
+    is_upcoming: badgeTexts(lockup).includes("Upcoming"),
+  }));
+}
+
+// The lockup types that YouTube.js 18.3.0 lists as playlists in its Feed.
+const collections = ["PLAYLIST", "ALBUM", "PODCAST", "SHOW", "COURSE"].map(
+  (type) => `LOCKUP_CONTENT_TYPE_${type}`,
+);
+
+function recommendedItem(n: Node): Item<"home_feed"> | null {
+  const type = object(n.lockupViewModel).contentType;
+  return collections.some((collection) => collection === type)
+    ? null
+    : feedItem(n);
+}
+
 const itemReaders: {
   [K in ListKind]: (n: Node, group: string | null) => Item<K> | null;
 } = {
@@ -480,12 +502,8 @@ const itemReaders: {
   channels: channelItem,
   channel_videos: channelVideoItem,
   channel_search: channelVideoItem,
-  subscription_feed: (n) =>
-    videoItem(n, ({ v, lockup, rows }) => ({
-      published_text: published(v, rows),
-      channel_id: linkedChannel(rows),
-      is_upcoming: badgeTexts(lockup).includes("Upcoming"),
-    })),
+  subscription_feed: feedItem,
+  home_feed: recommendedItem,
 };
 
 export function normalize<K extends ListKind>(
@@ -601,8 +619,12 @@ export function normalize<K extends ListKind>(
     if (n.richItemRenderer)
       return walk(object(n.richItemRenderer).content, group);
     // The feed's sections hold a header-only "Latest" shelf and the "Most
-    // relevant" and Shorts shelves, which reorder or repeat feed items.
-    if (n.richSectionRenderer && kind === "subscription_feed") {
+    // relevant" and Shorts shelves, which reorder or repeat feed items. Those
+    // of the home page are shelves about one topic.
+    if (
+      n.richSectionRenderer &&
+      (kind === "subscription_feed" || kind === "home_feed")
+    ) {
       recognized = true;
       return;
     }

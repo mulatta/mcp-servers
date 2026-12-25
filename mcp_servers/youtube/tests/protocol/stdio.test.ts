@@ -8,6 +8,7 @@ const names = [
   "youtube_get_channel_videos",
   "youtube_get_comment_replies",
   "youtube_get_comments",
+  "youtube_get_home_feed",
   "youtube_get_liked_videos",
   "youtube_get_notifications",
   "youtube_get_playlist",

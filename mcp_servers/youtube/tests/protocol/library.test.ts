@@ -10,6 +10,7 @@ import { resultEnvelope } from "../../src/results.ts";
 import { normalize } from "../../src/youtube/normalize.ts";
 import { YoutubeClient } from "../../src/youtube/client.ts";
 import { commentsPage, requiredArguments } from "../fixtures/comments.ts";
+import { home } from "../fixtures/recommendations.ts";
 import { accountPage } from "../fixtures/account.ts";
 import { toolNames } from "../../src/server.ts";
 import { serve } from "../../src/serve.ts";
@@ -36,11 +37,13 @@ test("library reads select fixed endpoints and emit account-bound envelopes", as
                   ? channelVideos
                   : body.browseId === "FEsubscriptions"
                     ? subscriptionFeed
-                    : body.browseId === "FEnotifications_inbox"
-                      ? notifications
-                      : body.continuation
-                        ? commentsPage
-                        : playlist,
+                    : body.browseId === "FEwhat_to_watch"
+                      ? home
+                      : body.browseId === "FEnotifications_inbox"
+                        ? notifications
+                        : body.continuation
+                          ? commentsPage
+                          : playlist,
       );
     },
   });
@@ -71,6 +74,7 @@ test("library reads select fixed endpoints and emit account-bound envelopes", as
       "FEchannels",
       "UCfixture000000000000001",
       "FEsubscriptions",
+      "FEwhat_to_watch",
       "FEnotifications_inbox",
       "comments",
       "comments",

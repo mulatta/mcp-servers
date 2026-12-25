@@ -6,6 +6,7 @@ import channels from "./library/channels.json" with { type: "json" };
 import channelVideos from "./library/channel-videos.json" with { type: "json" };
 import subscriptionFeed from "./library/subscription-feed.json" with { type: "json" };
 import notifications from "./library/notifications.json" with { type: "json" };
+import { home } from "./recommendations.ts";
 import { cdpFixture, cookie } from "./cdp.ts";
 import { SessionProvider } from "../../src/auth/session.ts";
 import { YoutubeClient } from "../../src/youtube/client.ts";
@@ -78,6 +79,7 @@ export async function libraryServer(
       if (body.browseId === "FEchannels") return Response.json(channels);
       if (body.browseId === "FEsubscriptions")
         return Response.json(subscriptionFeed);
+      if (body.browseId === "FEwhat_to_watch") return Response.json(home);
       if (body.browseId === "FEnotifications_inbox")
         return Response.json(notifications);
       if (options.onChannelSearch && (body.query || body.continuation))

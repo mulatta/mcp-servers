@@ -131,6 +131,15 @@ channel.
 - The channel ID of a feed video is in the first metadata row. A collaboration opens a
   dialog instead and has no channel ID.
 
+### Home feed
+
+- `FEwhat_to_watch` is the home page, a grid of video lockups laid out like the
+  subscription feed. Shelves about one topic, such as "Top news", are sections and are
+  skipped.
+- Advertisements, Shorts, live streams and playlists did not appear in the two pages that
+  were seen. Playlist types are skipped by the list that YouTube.js keeps of them. An
+  advertisement fails with `UPSTREAM_CHANGED` until its layout is known.
+
 ### Notifications
 
 - A browse of `FEnotifications_inbox` is the inbox that the website shows. The older route

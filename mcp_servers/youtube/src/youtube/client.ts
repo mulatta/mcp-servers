@@ -90,6 +90,7 @@ const reads: { [K in Kind]: Read<K> } = {
   },
   channel_search: library("channel_search"),
   subscription_feed: library("subscription_feed"),
+  home_feed: library("home_feed"),
   notifications: { route: "browse", body: browseBody, read: notifications },
   comments: { route: "next", body: commentsBody, read: comments },
   comment_replies: { route: "next", body: commentsBody, read: comments },

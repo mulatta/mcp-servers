@@ -40,6 +40,8 @@ const descriptions: Record<ReadToolName, string> = {
     "Read a channel's uploads by channel ID, newest first. sort picks another order: latest (the default), popular or oldest. query searches the channel's videos instead, in YouTube's relevance order and without playlists. Give sort or query, not both.",
   youtube_get_subscription_feed:
     "Read the newest videos from the channels the account subscribes to, newest first, with each video's channel ID (null for collaborations). Reading it may clear the Subscriptions 'new videos' dot in YouTube.",
+  youtube_get_home_feed:
+    "Read the videos that YouTube recommends on the account's home page, in YouTube's order, with each video's channel ID (null for collaborations). Topic shelves, playlists and mixes are left out.",
   youtube_get_notifications:
     "Read the account's YouTube notification inbox. For an upload, title is the channel name and message says what was uploaded. Notifications that YouTube marks as important come first, then the rest, newest first. Reading it clears the bell's unread count in YouTube, but is_read stays as it was.",
   youtube_get_comments:

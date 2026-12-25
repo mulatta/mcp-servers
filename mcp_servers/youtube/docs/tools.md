@@ -16,6 +16,7 @@ off until you turn on their group.
 | `youtube_get_channel_videos` | A channel's uploads, newest first by default | `channel_id` |
 | `youtube_get_playlist_details` | One playlist's title, description, privacy | `playlist_id` |
 | `youtube_get_subscription_feed` | Newest videos from subscribed channels | None |
+| `youtube_get_home_feed` | Videos recommended on the home page | None |
 | `youtube_get_notifications` | Notification inbox | None |
 | `youtube_get_comments` | A video's comments, top first by default | `video_id` |
 | `youtube_get_comment_replies` | The replies to one comment | `video_id`, `comment_id` |
@@ -77,7 +78,7 @@ list tool.
 | video lists | `video_id`, `title`, `channel_name`, `availability`, `watched_percent`, `duration_seconds` |
 | `youtube_get_watch_history` | video fields plus `group_label` |
 | `youtube_get_channel_videos` | video fields plus `published_text`; `channel_name` is `null` |
-| `youtube_get_subscription_feed` | video fields plus `published_text`, `channel_id`, `is_upcoming` |
+| `youtube_get_subscription_feed`, `youtube_get_home_feed` | video fields plus `published_text`, `channel_id`, `is_upcoming` |
 | `youtube_get_notifications` | `title`, `message`, `sent_text`, `is_read`, `video_id`, `url` |
 | `youtube_get_comments`, `youtube_get_comment_replies` | `comment_id`, `author_name`, `author_channel_id`, `is_channel_owner`, `is_mine`, `is_pinned`, `text`, `published_text`, `like_count_text`, `reply_count_text` |
 | `youtube_list_subscriptions` | `channel_id`, `title`, `handle`, `subscriber_count_text`, `notification` |
@@ -93,7 +94,7 @@ An unknown value is `null`. The server never guesses one from display text.
 - `group_label` in the watch history is YouTube's label, such as `Today`, because the
   history has no exact times.
 - `published_text` is YouTube's relative label, such as `2 days ago`.
-- `channel_id` in the subscription feed is `null` for collaborations, which name
+- `channel_id` of a video is `null` for collaborations, which name
   several channels.
 - `subscriber_count_text` is the text that YouTube shows.
 - `notification` is the bell setting: `all`, `personalized` or `none`.
@@ -120,6 +121,9 @@ labels, such as `1.2K`.
 
 The subscription feed leaves out YouTube's "Most relevant" and Shorts shelves.
 Reading it may clear the "new videos" dot in YouTube.
+
+The home feed leaves out shelves about one topic, such as "Top news", and playlists, mixes
+and courses.
 
 The notification inbox starts with the few entries that YouTube marks as important. The
 rest follow, newest first. Reading it clears the unread count on the bell in YouTube,

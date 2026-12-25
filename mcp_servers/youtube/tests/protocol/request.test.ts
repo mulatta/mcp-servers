@@ -96,6 +96,7 @@ test("a client sees one flat closed object per read tool", async () => {
         ["channel_id"],
       ),
       youtube_get_subscription_feed: flat(paging),
+      youtube_get_home_feed: flat(paging),
       youtube_get_notifications: flat(paging),
       youtube_get_comments: flat(
         {
@@ -284,6 +285,9 @@ test("each list tool browses its own upstream page", () => {
   expect(body("youtube_get_subscription_feed")).toEqual({
     browseId: "FEsubscriptions",
   });
+  expect(body("youtube_get_home_feed")).toEqual({
+    browseId: "FEwhat_to_watch",
+  });
   expect(body("youtube_get_notifications")).toEqual({
     browseId: "FEnotifications_inbox",
   });
@@ -323,6 +327,7 @@ const samples: {
     },
   },
   youtube_get_subscription_feed: { base: {}, changed: { limit: 2 } },
+  youtube_get_home_feed: { base: {}, changed: { limit: 2 } },
   youtube_get_notifications: { base: {}, changed: { limit: 2 } },
   youtube_get_comments: {
     base: { video_id: "v0000000001" },

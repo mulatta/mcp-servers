@@ -484,6 +484,7 @@ test("only a channel search accepts the shapes of a channel search", () => {
     channels: ["search tab", "playlist", "no match"],
     channel_videos: ["search tab", "playlist", "no match"],
     subscription_feed: ["search tab", "playlist", "no match"],
+    home_feed: ["search tab", "playlist", "no match"],
   };
   const refused = (kind: Exclude<BrowseSource["kind"], "notifications">) =>
     shapes

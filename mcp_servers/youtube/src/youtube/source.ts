@@ -51,6 +51,7 @@ export type BrowseSource =
   | { kind: "channel_videos"; channel_id: ChannelId; sort: ChannelSort }
   | { kind: "channel_search"; channel_id: ChannelId; query: QueryText }
   | { kind: "subscription_feed" }
+  | { kind: "home_feed" }
   | { kind: "notifications" };
 export type CommentSource =
   | { kind: "comments"; video_id: VideoId; sort: CommentSort }
@@ -89,6 +90,8 @@ export function browseBody(source: BrowseSource): {
       };
     case "subscription_feed":
       return { browseId: "FEsubscriptions" };
+    case "home_feed":
+      return { browseId: "FEwhat_to_watch" };
     case "notifications":
       return { browseId: "FEnotifications_inbox" };
   }
