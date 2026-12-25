@@ -54,6 +54,7 @@ describe("pim_search_emails", () => {
         queryState: "q",
       },
       "Email/get": { list: [email("e1"), email("e2")], notFound: [] },
+      "Mailbox/get": { list: [{ id: "m1", role: null }], notFound: [] },
     });
     const result = await env.call("pim_search_emails", {
       mailbox_id: "m1",
@@ -118,6 +119,18 @@ describe("pim_search_emails", () => {
         },
       ],
     });
+  });
+
+  test("refuses a mailbox_id that names no mailbox", async () => {
+    env.stalwart.jmap = answer({
+      "Email/query": { ids: ["e1"], position: 0, total: 1, queryState: "q" },
+      "Email/get": { list: [email("e1")], notFound: [] },
+      "Mailbox/get": { list: [{ id: "m1" }, { id: "eaaaaac" }] },
+    });
+    for (const mailbox_id of ["m2", "eaaaaac"])
+      expect(
+        (await env.call("pim_search_emails", { mailbox_id })).error?.code,
+      ).toBe("NOT_FOUND");
   });
 
   test("pages with a cursor tied to the same search", async () => {
@@ -186,6 +199,7 @@ describe("pim_search_emails", () => {
 describe("pim_get_email", () => {
   test("returns headers, plain text body and attachment metadata", async () => {
     env.stalwart.jmap = answer({
+      "Email/query": { ids: ["e1"] },
       "Email/get": {
         notFound: [],
         list: [
@@ -265,7 +279,10 @@ describe("pim_get_email", () => {
       ...more,
     });
   const read = (found: object, args: Record<string, unknown> = {}) => {
-    env.stalwart.jmap = answer({ "Email/get": { list: [found] } });
+    env.stalwart.jmap = answer({
+      "Email/query": { ids: ["e1"] },
+      "Email/get": { list: [found] },
+    });
     return env.call("pim_get_email", { email_id: "e1", ...args });
   };
 
@@ -379,6 +396,7 @@ describe("pim_get_email", () => {
 
   test("an HTML-only body is converted to text", async () => {
     env.stalwart.jmap = answer({
+      "Email/query": { ids: ["e1"] },
       "Email/get": {
         notFound: [],
         list: [
@@ -417,9 +435,22 @@ describe("pim_get_email", () => {
   });
 
   test("an unknown email is NOT_FOUND", async () => {
-    env.stalwart.jmap = answer({ "Email/get": { list: [], notFound: ["zz"] } });
+    env.stalwart.jmap = answer({
+      "Email/query": { ids: [] },
+      "Email/get": { list: [], notFound: ["zz"] },
+    });
     expect(
       (await env.call("pim_get_email", { email_id: "zz" })).error?.code,
+    ).toBe("NOT_FOUND");
+  });
+
+  test("the ID of a thread is NOT_FOUND, though Stalwart answers for it", async () => {
+    env.stalwart.jmap = answer({
+      "Email/query": { ids: ["e1"] },
+      "Email/get": { list: [email("t1")], notFound: [] },
+    });
+    expect(
+      (await env.call("pim_get_email", { email_id: "t1" })).error?.code,
     ).toBe("NOT_FOUND");
   });
 });
@@ -444,6 +475,16 @@ describe("pim_get_thread", () => {
       name: "Thread/get",
       path: "/list/*/emailIds",
     });
+  });
+
+  test("the ID of an email is NOT_FOUND, though Stalwart answers for it", async () => {
+    env.stalwart.jmap = answer({
+      "Thread/get": { list: [{ id: "eaaaaac", emailIds: ["e1"] }] },
+      "Email/get": { list: [email("e1")], notFound: [] },
+    });
+    expect(
+      (await env.call("pim_get_thread", { thread_id: "eaaaaac" })).error?.code,
+    ).toBe("NOT_FOUND");
   });
 
   test("an unknown thread is NOT_FOUND", async () => {

@@ -9,7 +9,8 @@ import {
 } from "../errors.ts";
 import { argsOf, type Call, type Jmap } from "../jmap/client.ts";
 import { tool, type ToolContext } from "./define.ts";
-import { requireRole } from "./mail-write.ts";
+import { findEmails, foundEmails } from "./ids.ts";
+import { findRoles, foundRoles, requireRole } from "./mail-write.ts";
 import {
   deliveriesOf,
   nobodyAccepted,
@@ -42,11 +43,7 @@ const subjectRule = (input: Compose) =>
     ? "Give subject or reply_to_email_id"
     : undefined;
 
-const mailboxes = z.object({
-  list: z.array(
-    z.object({ id: z.string(), role: z.string().nullable().optional() }),
-  ),
-});
+const roles = ["drafts", "sent"];
 const identities = z.object({
   list: z.array(
     z.object({ id: z.string(), name: z.string(), email: z.string() }),
@@ -126,37 +123,42 @@ async function prepare(
   emailIds: string[],
   moreProperties: string[] = [],
 ) {
-  const [boxes, who, emails] = await jmap.call(
+  const reads: Call[] = emailIds.length
+    ? [
+        findEmails(emailIds),
+        [
+          "Email/get",
+          {
+            ids: emailIds,
+            properties: [
+              "subject",
+              "messageId",
+              "inReplyTo",
+              "references",
+              "mailboxIds",
+              "keywords",
+              "from",
+              "to",
+              "cc",
+              "bcc",
+              ...moreProperties,
+            ],
+          },
+        ],
+      ]
+    : [];
+  const [who, ...answers] = await jmap.call(
     ["mail", "submission"],
-    [
-      ["Mailbox/get", { ids: null, properties: ["role"] }],
-      ["Identity/get", { ids: null }],
-      [
-        "Email/get",
-        {
-          ids: emailIds,
-          properties: [
-            "subject",
-            "messageId",
-            "inReplyTo",
-            "references",
-            "mailboxIds",
-            "keywords",
-            "from",
-            "to",
-            "cc",
-            "bcc",
-            ...moreProperties,
-          ],
-        },
-      ],
-    ],
+    [["Identity/get", { ids: null }], ...findRoles(roles), ...reads],
     signal,
   );
-  const roles = new Map<string, string>();
-  for (const box of expect(mailboxes, boxes).list)
-    if (box.role) roles.set(box.role, box.id);
-  const { state, list } = expect(stateList, emails);
+  const byRole = foundRoles(roles, answers);
+  const [real, emails] = answers.slice(roles.length);
+  if (real && foundEmails(real, emailIds).failed.length)
+    throw new SafeError("NOT_FOUND");
+  const { state, list } = emails
+    ? expect(stateList, emails)
+    : { state: "", list: [] };
   const found = (emailId: string) => {
     const email = entry(list, emailId);
     if (!email) throw new SafeError("NOT_FOUND");
@@ -164,8 +166,8 @@ async function prepare(
   };
   return {
     state,
-    drafts: requireRole(roles, "drafts"),
-    sent: requireRole(roles, "sent"),
+    drafts: requireRole(byRole, "drafts"),
+    sent: requireRole(byRole, "sent"),
     identities: expect(identities, who).list,
     email: (emailId: string) => expect(stored, found(emailId)),
     headers: (emailId: string) =>

@@ -632,12 +632,13 @@ async function importMail({
   mailboxes,
   keywords = [],
   received,
+  message_id = crypto.randomUUID(),
   headers,
   body,
 }: Result): Promise<string> {
   const text = [
     ...headers,
-    `Message-ID: <${crypto.randomUUID()}@client.example.org>`,
+    `Message-ID: <${message_id}@client.example.org>`,
     "MIME-Version: 1.0",
     "Content-Type: text/plain; charset=UTF-8",
     "Content-Transfer-Encoding: 8bit",
@@ -842,6 +843,123 @@ await step("mailboxes and filing", async () => {
     mailbox_id: roles.sent,
   });
   await call("pim_delete_mailbox", { mailbox_id });
+});
+
+await step("IDs of something else", async () => {
+  const box = async (name: string) =>
+    (await call("pim_create_mailbox", { name: `${marker} ${name}` }))
+      .mailbox_id as string;
+  const [here, there] = [await box("named"), await box("other")];
+  const mail = {
+    mailboxes: [here],
+    received: "2030-01-01T00:00:00Z",
+    body: "",
+  };
+  const email_id = await importMail({ ...mail, headers: ["Subject: first"] });
+  const { thread_id } = await call("pim_get_email", { email_id });
+  const read = async (id: string) =>
+    (
+      await jmap("Email/get", {
+        ids: [id],
+        properties: ["subject", "mailboxIds", "keywords"],
+      })
+    ).list[0];
+  const { id, subject } = await read(thread_id);
+  check(
+    id === thread_id && subject === "first",
+    "Stalwart 0.15 answers with an email for the ID of a thread",
+  );
+  const acted: string[] = [];
+  const tryEach = async (calls: [string, Result][]) => {
+    for (const [name, args] of calls) {
+      const code = await call(name, args).then(
+        () => "done",
+        (error: unknown) => {
+          if (error instanceof ToolError) return error.code;
+          throw error;
+        },
+      );
+      if (code !== "NOT_FOUND")
+        acted.push(`${name}(${Object.keys(args)}): ${code}`);
+    }
+  };
+  /** An ID whose lower 32 bits are those of the given mailbox. */
+  const like = (mailbox: string) => `b${mailbox.padStart(7, "a")}`;
+  const before = JSON.stringify(await read(email_id));
+  const letter = { to: [{ email: friend }], text_body: "x" };
+  await tryEach([
+    ["pim_get_email", { email_id: thread_id }],
+    ["pim_get_thread", { thread_id: email_id }],
+    ["pim_search_emails", { mailbox_id: like(here) }],
+    ["pim_set_email_flags", { email_ids: [thread_id], flagged: true }],
+    [
+      "pim_add_emails_to_mailbox",
+      { email_ids: [thread_id], mailbox_id: there },
+    ],
+    [
+      "pim_remove_emails_from_mailbox",
+      { email_ids: [thread_id], mailbox_id: there },
+    ],
+    ["pim_move_emails", { email_ids: [thread_id], mailbox_id: there }],
+    ["pim_trash_emails", { email_ids: [thread_id] }],
+    ["pim_create_draft", { ...letter, reply_to_email_id: thread_id }],
+    ["pim_send_email", { ...letter, reply_to_email_id: thread_id }],
+    ["pim_update_draft", { ...letter, email_id: thread_id, subject: "x" }],
+    ["pim_delete_draft", { email_id: thread_id }],
+    ["pim_send_draft", { email_id: thread_id }],
+    [
+      "pim_add_emails_to_mailbox",
+      { mailbox_id: like(there), email_ids: [email_id] },
+    ],
+    [
+      "pim_remove_emails_from_mailbox",
+      { mailbox_id: like(there), email_ids: [email_id] },
+    ],
+    ["pim_move_emails", { mailbox_id: like(there), email_ids: [email_id] }],
+    ["pim_create_mailbox", { parent_id: like(here), name: "child" }],
+    ["pim_update_mailbox", { parent_id: like(here), mailbox_id: there }],
+    ["pim_update_mailbox", { mailbox_id: like(there), name: "other" }],
+    ["pim_delete_mailbox", { mailbox_id: like(there) }],
+  ]);
+  if (JSON.stringify(await read(email_id)) !== before)
+    acted.push("the email changed");
+  await refused("INVALID_REQUEST", "pim_create_mailbox", {
+    parent_id: "zzzz",
+    name: "child",
+  });
+  await call("pim_trash_emails", { email_ids: [email_id] });
+  await tryEach([["pim_destroy_emails", { email_ids: [thread_id] }]]);
+  check(acted.length === 0, `acted on something else: ${acted.join("; ")}`);
+  const destroyed = await call("pim_destroy_emails", {
+    email_ids: [thread_id, email_id],
+  });
+  check(
+    destroyed.destroyed.join() === email_id &&
+      destroyed.failed[0].id === thread_id,
+    "only the named email is destroyed",
+  );
+
+  const joined = (name: string, ...headers: string[]) =>
+    importMail({
+      ...mail,
+      message_id: `${marker}-${name}`,
+      headers: ["Subject: joined", ...headers],
+    });
+  const roots = [await joined("one"), await joined("two")];
+  const references = ["one", "two"]
+    .map((name) => `<${marker}-${name}@client.example.org>`)
+    .join(" ");
+  await joined("three", `References: ${references}`);
+  const ids = await until("the conversations to be joined", async () => {
+    const { ids } = await jmap("Email/query", { filter: { inMailbox: here } });
+    return roots.some((root) => !ids.includes(root)) ? ids : undefined;
+  });
+  const old = roots.find((root) => !ids.includes(root))!;
+  await refused("NOT_FOUND", "pim_trash_emails", { email_ids: [old] });
+  await call("pim_trash_emails", { email_ids: ids });
+  await call("pim_destroy_emails", { email_ids: ids });
+  for (const mailbox_id of [here, there])
+    await call("pim_delete_mailbox", { mailbox_id });
 });
 
 await step("trash and destroy", async () => {

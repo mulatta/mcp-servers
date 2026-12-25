@@ -4,7 +4,7 @@ const messages = {
   AUTH_REQUIRED:
     "The mail server refused this server's password; it may have been revoked. The operator must issue a new one and restart the server.",
   NOT_FOUND:
-    "The requested item does not exist or is not visible to this account.",
+    "The requested item does not exist or is not visible to this account. The ID of another kind of item, such as a thread_id for an email, does not count. The server gives an email a new ID when it joins two conversations, so search again if the ID is from an earlier result.",
   RESULT_TOO_LARGE:
     "The result would have details.size bytes, and clients take at most details.limit in one answer, so nothing of it is returned. For pim_get_email, leave include_html out or give max_body_bytes. For another tool, ask for less. What does not fit has to be opened in another client.",
   INVALID_REQUEST: "The mail server rejected the request as invalid.",

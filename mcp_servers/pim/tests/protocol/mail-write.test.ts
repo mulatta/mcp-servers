@@ -7,6 +7,12 @@ import { Mail } from "../fixtures/mail.ts";
 let env: Connected;
 afterEach(() => env.stop());
 const writes = (index: number) => env.stalwart.jmapRequests[index]!.calls;
+const sent = (method: string) =>
+  env.stalwart.jmapRequests
+    .flatMap(({ calls }) => calls)
+    .filter(([name]) => name === method)
+    .map(([, args]) => args);
+const known = (...ids: string[]) => ({ "Email/query": { ids } });
 
 const mailboxes = {
   "Mailbox/get": {
@@ -19,12 +25,16 @@ const mailboxes = {
       { id: "sent", role: "sent", name: "Sent" },
     ],
   },
+  "Mailbox/query": ({ filter }: Record<string, any>) => ({
+    ids: [filter.role],
+  }),
 };
 
 describe("flag", () => {
   test("patches only the requested keywords and reports confirmed IDs", async () => {
     env = await connected({ tools: ["pim_set_email_flags"] });
     env.stalwart.jmap = answer({
+      ...known("e1", "e2"),
       "Email/set": { updated: { e1: null, e2: null } },
     });
     const result = await env.call("pim_set_email_flags", {
@@ -35,26 +45,29 @@ describe("flag", () => {
       remove_tags: ["later"],
     });
     expect(result.structured).toEqual({ updated: ["e1", "e2"], failed: [] });
-    const [method, args] = writes(0)[0]!;
-    expect(method).toBe("Email/set");
     const patch = {
       "keywords/$seen": true,
       "keywords/$flagged": null,
       "keywords/$label:work": true,
       "keywords/$label:later": null,
     };
-    expect(args.update).toEqual({ e1: patch, e2: patch });
+    expect(sent("Email/set")).toEqual([
+      expect.objectContaining({ update: { e1: patch, e2: patch } }),
+    ]);
   });
 
   test("a slash in a tag is part of its name", async () => {
     env = await connected({ tools: ["pim_set_email_flags"] });
-    env.stalwart.jmap = answer({ "Email/set": { updated: { e1: null } } });
+    env.stalwart.jmap = answer({
+      ...known("e1"),
+      "Email/set": { updated: { e1: null } },
+    });
     await env.call("pim_set_email_flags", {
       email_ids: ["e1"],
       add_tags: ["work/urgent"],
       remove_tags: ["work/later"],
     });
-    expect(writes(0)[0]![1].update).toEqual({
+    expect(sent("Email/set")[0]!.update).toEqual({
       e1: {
         "keywords/$label:work~1urgent": true,
         "keywords/$label:work~1later": null,
@@ -65,6 +78,7 @@ describe("flag", () => {
   test("partial failures are listed; total failure is an error", async () => {
     env = await connected({ tools: ["pim_set_email_flags"] });
     env.stalwart.jmap = answer({
+      ...known("e1", "e2"),
       "Email/set": {
         updated: { e1: null },
         notUpdated: { e2: { type: "notFound" } },
@@ -82,6 +96,7 @@ describe("flag", () => {
       failed: [{ id: "e2", code: "NOT_FOUND" }],
     });
     env.stalwart.jmap = answer({
+      ...known("e2"),
       "Email/set": { notUpdated: { e2: { type: "notFound" } } },
     });
     expect(
@@ -92,7 +107,7 @@ describe("flag", () => {
 
   test("an answer that confirms nothing is an unknown outcome", async () => {
     env = await connected({ tools: ["pim_set_email_flags"] });
-    env.stalwart.jmap = answer({ "Email/set": {} });
+    env.stalwart.jmap = answer({ ...known("e1"), "Email/set": {} });
     expect(
       (await env.call("pim_set_email_flags", { email_ids: ["e1"], seen: true }))
         .error?.code,
@@ -120,8 +135,11 @@ describe("flag", () => {
   test("a timeout after sending is an unknown outcome", async () => {
     env = await connected({ tools: ["pim_set_email_flags"], timeoutMs: 50 });
     env.stalwart.jmap = async (calls) => {
-      await sleep(200);
-      return answer({ "Email/set": { updated: { e1: null } } })(calls);
+      if (calls[0]![0] === "Email/set") await sleep(200);
+      return answer({
+        ...known("e1"),
+        "Email/set": { updated: { e1: null } },
+      })(calls);
     };
     expect(
       (await env.call("pim_set_email_flags", { email_ids: ["e1"], seen: true }))
@@ -141,9 +159,10 @@ describe("organize", () => {
     });
     env.stalwart.jmap = answer({
       ...mailboxes,
+      ...known("e1"),
       "Email/set": { updated: { e1: null } },
     });
-    await env.call("pim_move_emails", { email_ids: ["e1"], mailbox_id: "m2" });
+    await env.call("pim_move_emails", { email_ids: ["e1"], mailbox_id: "m3" });
     await env.call("pim_add_emails_to_mailbox", {
       email_ids: ["e1"],
       mailbox_id: "m3",
@@ -152,12 +171,8 @@ describe("organize", () => {
       email_ids: ["e1"],
       mailbox_id: "m3",
     });
-    const updates = env.stalwart.jmapRequests
-      .flatMap((request) => request.calls)
-      .filter(([name]) => name === "Email/set")
-      .map(([, args]) => args.update);
-    expect(updates).toEqual([
-      { e1: { mailboxIds: { m2: true } } },
+    expect(sent("Email/set").map(({ update }) => update)).toEqual([
+      { e1: { mailboxIds: { m3: true } } },
       { e1: { "mailboxIds/m3": true } },
       { e1: { "mailboxIds/m3": null } },
     ]);
@@ -169,6 +184,7 @@ describe("organize", () => {
       env = await connected({ tools: ["pim_add_emails_to_mailbox"] });
       env.stalwart.jmap = answer({
         ...mailboxes,
+        ...known("e1"),
         "Email/set": { updated: { e1: null } },
       });
       const { error } = await env.call("pim_add_emails_to_mailbox", {
@@ -177,11 +193,7 @@ describe("organize", () => {
       });
       expect(error?.code).toBe("TRASH_REFUSED");
       expect(error?.message).toContain("pim_trash_emails");
-      expect(
-        env.stalwart.jmapRequests.flatMap((request) =>
-          request.calls.map(([name]) => name),
-        ),
-      ).not.toContain("Email/set");
+      expect(sent("Email/set")).toEqual([]);
     },
   );
 
@@ -200,7 +212,7 @@ describe("organize", () => {
               },
               id,
             ]
-          : [name, { updated: { e1: null } }, id],
+          : [name, { ids: ["e1"], updated: { e1: null } }, id],
       );
     const add = async (mailbox_id: string) =>
       (
@@ -210,7 +222,7 @@ describe("organize", () => {
         })
       ).error?.code;
     expect(await add("trash")).toBe("TRASH_REFUSED");
-    expect(await add("atrash")).toBe("NOT_FOUND");
+    expect(await add("m9")).toBe("NOT_FOUND");
   });
 
   test("mailboxes are created, renamed and deleted only when empty", async () => {
@@ -276,11 +288,180 @@ test("a create whose answer cannot be read is an unknown outcome", async () => {
   expect(writes(0)).toHaveLength(1);
 });
 
+test.each(["pim_trash_emails", "pim_destroy_emails"])(
+  "%s works when the first 500 mailboxes have no role",
+  async (tool) => {
+    env = await connected({ tools: [tool] });
+    env.stalwart.jmap = answer({
+      ...mailboxes,
+      ...known("e1"),
+      "Mailbox/get": { list: [{ id: "m3", role: null, name: "Bills" }] },
+      "Email/get": {
+        state: "m1",
+        list: [{ id: "e1", mailboxIds: { trash: true } }],
+      },
+      "Email/set": { updated: { e1: null }, destroyed: ["e1"] },
+    });
+    const { structured } = await env.call(tool, { email_ids: ["e1"] });
+    expect(structured?.failed).toEqual([]);
+  },
+);
+
+test("a draft is saved when the first 500 mailboxes have no role", async () => {
+  env = await connected({ tools: ["pim_create_draft"] });
+  const mail = new Mail();
+  env.stalwart.jmap = (calls) =>
+    mail
+      .handle(calls)
+      .map(([name, args, id]) => [
+        name,
+        name === "Mailbox/get" ? { list: [{ id: "m3", role: null }] } : args,
+        id,
+      ]);
+  const { structured } = await env.call("pim_create_draft", {
+    to: [{ email: "a@example.test" }],
+    subject: "Lunch",
+    text_body: "Hi",
+  });
+  expect(mail.ids).toEqual([structured?.email_id]);
+});
+
+describe("IDs of something else", () => {
+  const onEmails: [string, Record<string, unknown>][] = [
+    ["pim_set_email_flags", { seen: true }],
+    ["pim_move_emails", { mailbox_id: "m3" }],
+    ["pim_add_emails_to_mailbox", { mailbox_id: "m3" }],
+    ["pim_remove_emails_from_mailbox", { mailbox_id: "m3" }],
+    ["pim_trash_emails", {}],
+    ["pim_destroy_emails", {}],
+  ];
+  // Stalwart answers for an email under the ID of its thread, except in Email/query.
+  const start = async (tool: string) => {
+    env = await connected({ tools: [tool] });
+    const both = { t1: null, e1: null };
+    env.stalwart.jmap = answer({
+      ...mailboxes,
+      ...known("e1"),
+      "Email/get": {
+        state: "m1",
+        list: Object.keys(both).map((id) => ({
+          id,
+          mailboxIds: { trash: true },
+        })),
+      },
+      "Email/set": { updated: both, destroyed: Object.keys(both) },
+      "Mailbox/set": {
+        created: { new: { id: "m9" } },
+        updated: { eaaaaac: null, m3: null },
+        destroyed: ["eaaaaac"],
+      },
+    });
+  };
+
+  test.each(onEmails)("%s changes no email under them", async (tool, input) => {
+    await start(tool);
+    const only = await env.call(tool, { ...input, email_ids: ["t1"] });
+    expect(only.error?.code).toBe("NOT_FOUND");
+    expect(sent("Email/set")).toEqual([]);
+
+    const { structured } = await env.call(tool, {
+      ...input,
+      email_ids: ["t1", "e-1", "e1"],
+    });
+    expect(structured!.failed).toEqual([
+      { id: "t1", code: "NOT_FOUND" },
+      { id: "e-1", code: "NOT_FOUND" },
+    ]);
+    const [write] = sent("Email/set");
+    expect(write!.destroy ?? Object.keys(write!.update as object)).toEqual([
+      "e1",
+    ]);
+    // Stalwart refuses a whole request with an ID that it cannot read.
+    expect(sent("Email/query")[1]!.filter).toEqual({ id: ["t1", "e1"] });
+  });
+
+  const letter = { to: [{ email: "a@example.test" }], text_body: "Hi" };
+  test.each<[string, Record<string, unknown>]>([
+    ["pim_create_draft", { ...letter, reply_to_email_id: "t1" }],
+    ["pim_send_email", { ...letter, reply_to_email_id: "t1" }],
+    ["pim_update_draft", { ...letter, email_id: "t1", subject: "x" }],
+    [
+      "pim_update_draft",
+      { ...letter, email_id: "e1", reply_to_email_id: "t1" },
+    ],
+    ["pim_delete_draft", { email_id: "t1" }],
+    ["pim_send_draft", { email_id: "t1" }],
+  ])("%s with %j takes no email under them", async (tool, input) => {
+    env = await connected({ tools: [tool] });
+    const draft = {
+      id: "e1",
+      subject: "Lunch",
+      messageId: ["e1@example.test"],
+      mailboxIds: { drafts: true },
+      keywords: { $draft: true },
+      to: letter.to,
+    };
+    const mail = new Mail(draft);
+    env.stalwart.jmap = (calls) =>
+      mail
+        .handle(calls)
+        .map(([name, args, id]) =>
+          name === "Email/get"
+            ? [name, { ...args, list: [draft, { ...draft, id: "t1" }] }, id]
+            : [name, args, id],
+        );
+    expect((await env.call(tool, input)).error?.code).toBe("NOT_FOUND");
+    expect([...sent("Email/set"), ...sent("EmailSubmission/set")]).toEqual([]);
+  });
+
+  test("a draft that names no email asks for none", async () => {
+    env = await connected({ tools: ["pim_create_draft"] });
+    env.stalwart.jmap = new Mail().handle;
+    const { isError } = await env.call("pim_create_draft", {
+      ...letter,
+      subject: "x",
+    });
+    expect(isError).toBe(false);
+    expect([...sent("Email/query"), ...sent("Email/get")]).toEqual([]);
+  });
+
+  test.each<[string, Record<string, unknown>]>([
+    ["pim_move_emails", { email_ids: ["e1"], mailbox_id: "eaaaaac" }],
+    ["pim_add_emails_to_mailbox", { email_ids: ["e1"], mailbox_id: "eaaaaac" }],
+    [
+      "pim_remove_emails_from_mailbox",
+      { email_ids: ["e1"], mailbox_id: "eaaaaac" },
+    ],
+    ["pim_create_mailbox", { name: "Bills", parent_id: "eaaaaac" }],
+    ["pim_update_mailbox", { mailbox_id: "eaaaaac", name: "Bills" }],
+    ["pim_update_mailbox", { mailbox_id: "m3", parent_id: "eaaaaac" }],
+    ["pim_delete_mailbox", { mailbox_id: "eaaaaac" }],
+  ])("%s with %j changes no mailbox", async (tool, input) => {
+    await start(tool);
+    expect((await env.call(tool, input)).error?.code).toBe("NOT_FOUND");
+    expect([...sent("Email/set"), ...sent("Mailbox/set")]).toEqual([]);
+  });
+
+  test.each(["m1", "am3", "M3", "eaaaaaa", "m9"])(
+    "an email is not moved to %s, which names no mailbox",
+    async (mailbox_id) => {
+      await start("pim_move_emails");
+      const { error } = await env.call("pim_move_emails", {
+        email_ids: ["e1"],
+        mailbox_id,
+      });
+      expect(error?.code).toBe("NOT_FOUND");
+      expect(sent("Email/set")).toEqual([]);
+    },
+  );
+});
+
 describe("delete", () => {
   test("trash moves emails into the trash mailbox", async () => {
     env = await connected({ tools: ["pim_trash_emails"] });
     env.stalwart.jmap = answer({
       ...mailboxes,
+      ...known("e1"),
       "Email/set": { updated: { e1: null } },
     });
     expect(
@@ -322,17 +503,34 @@ describe("delete", () => {
     expect(mail.ids).toEqual(["e3"]);
   });
 
-  test("destroy refuses an ID that Stalwart answers under another spelling", async () => {
+  test("destroy leaves an email that Stalwart finds under the ID of something else", async () => {
     const mail = await start();
     env.stalwart.jmap = (calls) =>
       mail.handle(
         calls.map(([name, args, id]) => [
           name,
-          name === "Email/get" ? { ...args, ids: ["e1", "e3"] } : args,
+          name === "Email/get" ? { ...args, ids: ["e1", "e2"] } : args,
           id,
         ]),
       );
-    expect((await destroy("e1", "ae3")).error?.code).toBe("NOT_IN_TRASH");
+    expect((await destroy("e1", "t2")).structured).toEqual({
+      destroyed: ["e1"],
+      failed: [{ id: "t2", code: "NOT_FOUND" }],
+    });
+    expect(mail.ids).toEqual(["e2", "e3"]);
+  });
+
+  test("destroy deletes nothing when Stalwart confirms only some of the IDs", async () => {
+    const mail = await start();
+    env.stalwart.jmap = (calls) =>
+      mail
+        .handle(calls)
+        .map(([name, args, id]) =>
+          name === "Email/query"
+            ? [name, { ids: ["e1"], limit: 1 }, id]
+            : [name, args, id],
+        );
+    expect((await destroy("e1", "e3")).error?.code).toBe("UPSTREAM_CHANGED");
     expect(mail.ids).toEqual(["e1", "e2", "e3"]);
   });
 

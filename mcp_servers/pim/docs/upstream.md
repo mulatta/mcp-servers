@@ -87,6 +87,41 @@ them.
 | A reply that is turned on before it has any content is an empty script, and Stalwart stops delivering the account's mail | `pim_set_vacation` always sends the bodies and refuses to turn the reply on without one | 0.16.26, which sends a default text |
 | `VacationResponse/set` refuses a subject of 512 bytes or more and a body of 2048 bytes or more (exact limits: source only, `crates/jmap/src/vacation/set.rs`) | The input schema has the same limits | Not in 1.3.2 |
 
+## IDs
+
+Shown by the VM test, except where the source of 0.15.5 is named.
+
+- An ID is a number of 64 bits, written with 5 bits per character in the letters
+  `a` to `z` and the digits `792013` (`crates/types/src/id.rs`). The upper 32 bits
+  of an email ID are the ID of its thread. The IDs of threads and mailboxes have
+  nothing there.
+- Stalwart finds an object by the lower 32 bits alone and answers with the ID that
+  it was given. `Email/get`, `Email/set`, `Mailbox/get`, `Mailbox/set`,
+  `Thread/get` and the mailbox filters of `Email/query` all do. A thread has the
+  number of its first email, so a thread ID changes that email when it is given as
+  an email ID, and `Email/set` confirms the thread ID. The source of 1.3.2 still
+  does this for emails and mailboxes.
+- `Email/get` takes `threadId` from the ID that it was given too, so it cannot
+  tell a real ID. `Email/query` answers with real IDs. Its filter `id`, a list,
+  is not in RFC 8621, and the source of 1.3.2 still has it. The filter reads the
+  cached mailbox and not the search index, so it finds an email that has just
+  arrived. This server asks it which emails exist.
+- An answer of `Email/query` stops at `jmap.protocol.query.max-results`, 5000 by
+  default, and then has the field `limit` (`crates/jmap/src/api/query.rs`, source
+  only). The tools take up to 100 IDs. When an operator sets the limit below the
+  number of IDs in a call, this server answers `UPSTREAM_CHANGED` and changes
+  nothing.
+- This server tells the ID of a mailbox or a thread by its form, one that stands
+  for a number below 2^32.
+- A character outside the alphabet makes `Email/query` refuse the whole request
+  (source only), so this server leaves such an ID out of the question.
+- An email gets a new ID when Stalwart joins its thread with another one, which it
+  does when an email arrives that refers to both. This server then answers
+  `NOT_FOUND` for the old ID.
+- Stalwart counts the numbers of emails up and never gives one again
+  (`crates/email/src/message/ingest.rs`, source only). An ID that was real in the
+  check cannot mean another email in the write after it.
+
 ## Words in emails
 
 Shown by the VM test for PostgreSQL, except where the source of 0.15.5 is named.
@@ -117,6 +152,15 @@ Shown by the VM test for PostgreSQL, except where the source of 0.15.5 is named.
   two parts (`crates/jmap/src/email/mod.rs`). `keywords/$label:work/urgent`
   therefore changes the keyword `$label:work`, without an error. This server
   writes the slash in a tag as `~1`, which the VM test covers.
+
+## Mailboxes
+
+- `Mailbox/get` without IDs stops at `jmap.protocol.get.max-objects`, 500 by
+  default, and does not say so (`crates/jmap/src/mailbox/get.rs`, source only). An
+  account holds at most `object-quota.mailbox` mailboxes, 250 by default, so this
+  matters only after an operator changed one of the two. `Mailbox/query` with the
+  filter `role` has no such limit, and every tool that needs the mailbox of a role
+  uses it. `pim_list_mailboxes` still reads the list.
 
 ## Trash and Junk
 
@@ -157,9 +201,6 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   the last Bcc header, so the others show a hidden recipient
   (`crates/jmap/src/submission/set.rs`). This server refuses to change or send
   such a draft.
-- Stalwart reads an ID with leading `a` as the same object but answers with the
-  short form (`crates/types/src/id.rs`). `pim_destroy_emails` deletes only IDs
-  that the answer to its check names.
 - `Email/set` compares `ifInState` once, before it reads the emails to delete
   (`crates/jmap/src/email/set.rs`), so a change after that moment goes
   unnoticed.

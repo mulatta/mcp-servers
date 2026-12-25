@@ -113,6 +113,12 @@ the blob, no client lists it, and it expires after
    a later one failed, the error says which steps applied and names the IDs. A
    call on a list of emails succeeds when at least one changed, and the result
    names the ones that did not.
+1. **A write touches only what the caller named.** Stalwart finds an object by a
+   part of its ID and confirms the ID that it was given, so an ID of something
+   else can change an email or a mailbox that nobody named. A tool asks which IDs
+   are real first. One that is not is `NOT_FOUND`, in the list of failures where
+   the tool has one. A parent mailbox that is gone is `INVALID_REQUEST`, because
+   Stalwart refuses it in the write itself.
 1. **Nothing disappears silently.** When a write would drop content or switch
    something off that the caller did not name, the tool refuses or reports it.
    **Not built yet** for the parts of a contact that the tools do not take, such
@@ -257,6 +263,8 @@ Stalwart has no JMAP interface for tasks. A task is a calendar entry of type
 - Filters are named inputs that all have to match. There is no input for a raw
   JMAP filter, because a wrong one fails in ways that an agent cannot correct.
   Some combinations also give different results on different search stores.
+- A filter that names a mailbox that does not exist is an error, because Stalwart
+  can take the ID of something else for a mailbox.
 - A filter that gives wrong answers is not offered. Stalwart 0.15 does not count
   a PDF or an image as an attachment in searches, so there is no
   `has_attachment` input until the server runs a version that does. The result
