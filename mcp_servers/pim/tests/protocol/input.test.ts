@@ -144,6 +144,13 @@ test.each<[string, Record<string, unknown>, string]>([
     },
     "unknown IANA time zone",
   ],
+  ["pim_list_tasks", { due_after: "2026-01-01T00:00:00Z" }, "PIM_TIME_ZONE"],
+  ["pim_list_tasks", { due_before: "2026-01-01T00:00:00Z" }, "PIM_TIME_ZONE"],
+  [
+    "pim_create_task",
+    { calendar_id: "c1", title: "x", due: "2030-03-08T10:00:00" },
+    "PIM_TIME_ZONE",
+  ],
   ...["PT0S", "PT0H0M", "P0D"].flatMap(
     (duration): [string, Record<string, unknown>, string][] => [
       [
@@ -246,6 +253,16 @@ test.each<[string, Record<string, unknown>, string]>([
         { event_id: "ev1", time_zone },
         "unknown IANA time zone",
       ],
+      [
+        "pim_create_task",
+        {
+          calendar_id: "c1",
+          title: "x",
+          due: "2030-03-08T10:00:00",
+          time_zone,
+        },
+        "unknown IANA time zone",
+      ],
     ],
   ),
   [
@@ -277,6 +294,24 @@ test.each<[string, Record<string, unknown>, string]>([
   ["pim_create_calendar", { name: "가".repeat(86) }, "shorter than 256 bytes"],
   ["pim_create_calendar", { name: "x", color: "red" }, "#RRGGBB"],
   ["pim_update_calendar", { calendar_id: "c1" }, "Give at least one field"],
+  ...(
+    [
+      [{ due: "2030-03-08T10:00:00" }, "Give time_zone"],
+      [{ due: "2030-03-08", time_zone: "Asia/Seoul" }, "only with a time"],
+      [{ time_zone: "Asia/Seoul" }, "only with a time"],
+      [
+        { due: "2030-11-03T01:30:00", time_zone: "America/New_York" },
+        "Etc/UTC",
+      ],
+      [{ due: "2030-02-30" }, "no such date"],
+      [{ due: "2030-03-08T10:00:00Z" }, "YYYY-MM-DD"],
+    ] as const
+  ).flatMap(([input, rule]): [string, Record<string, unknown>, string][] => [
+    ["pim_create_task", { calendar_id: "c1", title: "x", ...input }, rule],
+    ["pim_update_task", { task_id: "t1", ...input }, rule],
+  ]),
+  ["pim_update_task", { task_id: "t1" }, "Give at least one field"],
+  ["pim_update_task", { task_id: "t1", progress: "completed" }, "in-process"],
   ["pim_create_contact", { address_book_id: "b1" }, "Give name, given_name, "],
   ["pim_update_contact", { contact_id: "k1" }, "Give at least one field"],
   [

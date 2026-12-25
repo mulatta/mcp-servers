@@ -264,7 +264,7 @@ const roles: Record<string, string> = {};
 
 await step("tools listed", async () => {
   const { tools } = await rpc("tools/list", {});
-  check(tools.length === 50, "every tool allowed");
+  check(tools.length === 56, "every tool allowed");
 });
 
 await step("mailboxes and identities", async () => {
@@ -3672,6 +3672,7 @@ async function startsOf(seriesId: string, after: string, before: string) {
     .filter((event: Result) => event.base_event_id === seriesId)
     .map((event: Result) => event.start.slice(0, 16));
 }
+
 const minutes = (event: Result) =>
   event.reminders.map((one: Result) => [one.action, one.minutes_before_start]);
 
@@ -4517,6 +4518,470 @@ await step("events of other clients", async () => {
   for (const name of stored) await caldav(name);
 });
 
+await step("tasks", async () => {
+  const calendar_id = (await call("pim_list_calendars")).items[0].calendar_id;
+  const make = async (name: string, fields: Result = {}) => {
+    const made = await call("pim_create_task", {
+      calendar_id,
+      title: `${marker} ${name}`,
+      ...fields,
+    });
+    check(!made.incomplete_file, "the file is complete");
+    return made;
+  };
+  const queried = async (uid: string, ...lines: string[]) => {
+    const file = (await calendarQuery("VTODO"))
+      .find((text) => text.includes(`UID:${uid}\n`))
+      ?.split("\n");
+    check(file, "the task in a calendar query");
+    for (const line of ["VERSION:2.0", ...lines])
+      check(file.includes(line), `${line} in ${JSON.stringify(file)}`);
+    return file;
+  };
+  const names = async (input: Result = {}) => {
+    const { items, complete } = await call("pim_list_tasks", {
+      limit: 100,
+      time_zone: "Etc/UTC",
+      ...input,
+    });
+    check(complete, "every task was read");
+    return items
+      .filter((task: Result) => task.title.startsWith(marker))
+      .map((task: Result) => task.title.slice(marker.length + 1))
+      .join();
+  };
+
+  const timed = await make("timed", {
+    due: "2030-03-08T10:00:00",
+    description: "Form 12",
+    priority: 1,
+  });
+  const dated = await make("dated", { due: "2030-03-07" });
+  const undated = await make("undated");
+  await queried(
+    timed.uid,
+    "DUE;TZID=Asia/Seoul:20300308T100000",
+    "STATUS:NEEDS-ACTION",
+    "DESCRIPTION:Form 12",
+    "PRIORITY:1",
+  );
+  await queried(dated.uid, "DUE;VALUE=DATE:20300307");
+  await queried(undated.uid);
+
+  const stored: string[] = [];
+  const phone = async (name: string, ...lines: string[]) => {
+    const uid = `${marker}-${name}`;
+    stored.push(uid);
+    await caldav(
+      uid,
+      [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//phone//EN",
+        "BEGIN:VTODO",
+        `UID:${uid}`,
+        "DTSTAMP:20300101T000000Z",
+        `SUMMARY:${marker} ${name}`,
+        ...lines,
+        "END:VTODO",
+        "END:VCALENDAR",
+        "",
+      ].join("\r\n"),
+    );
+    const { items } = await call("pim_list_tasks", { limit: 100 });
+    const { task_id } = items.find(
+      (task: Result) => task.title === `${marker} ${name}`,
+    );
+    return { uid, task_id };
+  };
+  const others = [
+    "CATEGORIES:home,tax",
+    "RELATED-TO:parent",
+    "X-APPLE-SORT-ORDER:12",
+  ];
+  const alarm = (action: string) => [
+    "BEGIN:VALARM",
+    `ACTION:${action}`,
+    "DESCRIPTION:Now",
+    "TRIGGER:-PT15M",
+    "END:VALARM",
+  ];
+  const reminder = await phone(
+    "phone",
+    "DTSTART;TZID=Asia/Seoul:20300309T090000",
+    "DUE;TZID=Asia/Seoul:20300309T090000",
+    "STATUS:NEEDS-ACTION",
+    ...others,
+    ...alarm("DISPLAY"),
+  );
+  const done = await phone(
+    "done",
+    "STATUS:COMPLETED",
+    "COMPLETED:20300102T030000Z",
+    "PERCENT-COMPLETE:100",
+  );
+  await phone("dropped", "DUE;VALUE=DATE:20300301", "STATUS:CANCELLED");
+  check(
+    /^dropped,dated,timed,phone,(undated,done|done,undated)$/.test(
+      await names(),
+    ),
+    `by due: ${await names()}`,
+  );
+  check(
+    (await names({ sort: "progress" })) ===
+      "dated,timed,phone,undated,dropped,done",
+    `by progress: ${await names({ sort: "progress" })}`,
+  );
+  check(
+    (await names({ calendar_id, progress: ["needs-action", "in-process"] })) ===
+      "dated,timed,phone,undated",
+    "open tasks",
+  );
+  check(
+    (await names({
+      due_after: "2030-03-07T00:00:00Z",
+      due_before: "2030-03-08T01:00:01Z",
+    })) === "dated,timed",
+    "tasks due in a range",
+  );
+  for (const [time_zone, expected] of [
+    // The time zone of the setting.
+    [undefined, "dropped,dated"],
+    ["Asia/Seoul", "dropped,dated"],
+    ["Etc/UTC", "dropped"],
+  ] as const)
+    check(
+      (await names({
+        due_before: "2030-03-07T08:00:00+09:00",
+        time_zone,
+      })) === expected,
+      `a date begins at midnight in ${time_zone}`,
+    );
+  const read = async (task_id: string) => call("pim_get_task", { task_id });
+  const first = await read(done.task_id);
+  check(
+    first.progress === "completed" &&
+      first.completed_at === "2030-01-02T03:00:00Z",
+    "completed on the phone",
+  );
+
+  for (const { task_id, uid } of [timed, dated, undated, reminder]) {
+    const { completed_at } = await call("pim_complete_task", { task_id });
+    const file = await queried(
+      uid,
+      "STATUS:COMPLETED",
+      "PERCENT-COMPLETE:100",
+      `COMPLETED:${completed_at.replaceAll(/[-:]/g, "")}`,
+    );
+    if (uid === reminder.uid)
+      for (const line of [...others, ...alarm("DISPLAY")])
+        check(file.includes(line), `${line} in ${JSON.stringify(file)}`);
+    check((await read(task_id)).completed_at === completed_at, "completed");
+    check(
+      (await call("pim_complete_task", { task_id })).completed_at ===
+        completed_at,
+      "completed once",
+    );
+    await call("pim_update_task", { task_id, progress: "in-process" });
+    const opened = await queried(uid, "STATUS:IN-PROCESS");
+    check(
+      !opened.some((line) => /^(COMPLETED|PERCENT-COMPLETE)/.test(line)),
+      `opened again: ${JSON.stringify(opened)}`,
+    );
+  }
+
+  await call("pim_update_task", {
+    task_id: reminder.task_id,
+    title: `${marker} moved`,
+    due: "2030-03-10",
+    progress: "needs-action",
+  });
+  const moved = await queried(
+    reminder.uid,
+    "DTSTART;VALUE=DATE:20300310",
+    "DUE;VALUE=DATE:20300310",
+    "STATUS:NEEDS-ACTION",
+    ...others,
+    ...alarm("DISPLAY"),
+  );
+  check(!moved.some((line) => line.includes("SHOW-WITHOUT")), "only dates");
+  check((await read(reminder.task_id)).due === "2030-03-10", "due on a date");
+  for (const { task_id, uid } of [dated, reminder, undated]) {
+    await call("pim_update_task", {
+      task_id,
+      due: "2030-03-11T18:30:00",
+      time_zone: "Europe/Paris",
+    });
+    await queried(uid, "DUE;TZID=Europe/Paris:20300311T183000");
+    const { due, utc_due } = await read(task_id);
+    check(
+      due === "2030-03-11T18:30:00" && utc_due === "2030-03-11T17:30:00Z",
+      `due at a time: ${due} ${utc_due}`,
+    );
+  }
+  await queried(reminder.uid, "DTSTART;TZID=Europe/Paris:20300311T183000");
+  await call("pim_update_task", {
+    task_id: reminder.task_id,
+    due: "2030-03-12T18:30:00",
+  });
+  await queried(reminder.uid, "DUE;TZID=Asia/Seoul:20300312T183000");
+  await call("pim_update_task", {
+    task_id: reminder.task_id,
+    due: null,
+    priority: null,
+  });
+  const cleared = await queried(reminder.uid, ...others);
+  check(
+    !cleared.some((line) => /^(DUE|DTSTART)/.test(line)),
+    `no due: ${JSON.stringify(cleared)}`,
+  );
+
+  for (const [time_zone, line] of [
+    ["UTC", "DUE:20300309T110000Z"],
+    ["asia/seoul", "DUE;TZID=Asia/Seoul:20300309T110000"],
+    ["Asia/Kolkata", "DUE;TZID=Asia/Calcutta:20300309T110000"],
+  ] as const) {
+    const fields = { due: "2030-03-09T11:00:00", time_zone };
+    const zoned = await make("zoned", fields);
+    await queried(zoned.uid, line);
+    await call("pim_delete_task", { task_id: zoned.task_id });
+  }
+  const inUtc = await phone(
+    "utc",
+    "DTSTART:20300308T090000Z",
+    "DUE:20300308T100000Z",
+  );
+  await call("pim_update_task", {
+    task_id: inUtc.task_id,
+    due: "2030-03-08T11:00:00",
+    time_zone: "UTC",
+  });
+  await queried(inUtc.uid, "DTSTART:20300308T090000Z", "DUE:20300308T110000Z");
+  await jmap("CalendarEvent/set", {
+    update: { [inUtc.task_id]: { timeZone: "+09:00" } },
+  });
+  await queried(inUtc.uid, "DUE:20300308T110000");
+
+  const started = await phone(
+    "started",
+    "DTSTART;VALUE=DATE:20300301",
+    "DUE;VALUE=DATE:20300305",
+  );
+  await refused("START_REFUSED", "pim_update_task", {
+    task_id: started.task_id,
+    due: "2030-02-28",
+  });
+  await call("pim_update_task", {
+    task_id: started.task_id,
+    due: "2030-03-06",
+  });
+  await queried(
+    started.uid,
+    "DTSTART;VALUE=DATE:20300301",
+    "DUE;VALUE=DATE:20300306",
+  );
+
+  const weekly = await phone(
+    "weekly",
+    "DTSTART:20300401T010000Z",
+    "DUE:20300401T010000Z",
+    "RRULE:FREQ=WEEKLY;COUNT=3",
+  );
+  check((await read(weekly.task_id)).repeats, "a task that repeats");
+  const mailed = await phone(
+    "mailed",
+    "DUE:20300402T010000Z",
+    ...alarm("EMAIL"),
+  );
+  const people = await phone(
+    "people",
+    "ORGANIZER:mailto:boss@example.com",
+    "ATTENDEE:mailto:ada@example.com",
+  );
+  for (const [code, { task_id }] of [
+    ["REPEATING_TASK_REFUSED", weekly],
+    ["EMAIL_REMINDER_REFUSED", mailed],
+    ["PARTICIPANTS_REFUSED", people],
+  ] as const)
+    await refused(code, "pim_update_task", { task_id, due: null });
+  await refused("REPEATING_TASK_REFUSED", "pim_complete_task", {
+    task_id: weekly.task_id,
+  });
+  await refused("PARTICIPANTS_REFUSED", "pim_delete_task", {
+    task_id: people.task_id,
+  });
+
+  const daily = `${marker}-daily`;
+  const { task_id: shared } = await phone(
+    "daily",
+    "DTSTART;VALUE=DATE:20300404",
+    "DUE;VALUE=DATE:20300404",
+    "RRULE:FREQ=DAILY;COUNT=3",
+    "END:VTODO",
+    "BEGIN:VTODO",
+    `UID:${daily}`,
+    "DTSTAMP:20300101T000000Z",
+    `SUMMARY:${marker} daily`,
+    "RECURRENCE-ID;VALUE=DATE:20300405",
+    "DTSTART;VALUE=DATE:20300405",
+    "DUE;VALUE=DATE:20300405",
+    "ORGANIZER:mailto:boss@example.com",
+  );
+  check(!(await read(shared)).has_participants, "Stalwart shows no guest");
+  await refused("PARTICIPANTS_REFUSED", "pim_update_task", {
+    task_id: shared,
+    title: "x",
+  });
+  await refused("PARTICIPANTS_REFUSED", "pim_delete_task", { task_id: shared });
+  await caldav(daily);
+
+  await phone("percent", "DUE:20300501T010000Z", "PERCENT-COMPLETE:100");
+  await phone("half", "DUE:20300501T020000Z", "PERCENT-COMPLETE:50");
+  const may = { due_after: "2030-05-01T00:00:00Z" };
+  for (const [progress, name] of [
+    ["completed", "percent"],
+    ["in-process", "half"],
+    ["needs-action", ""],
+  ] as const)
+    check(
+      (await names({ ...may, progress: [progress] })) === name,
+      `only a percentage: ${progress}`,
+    );
+
+  const inNewYork = "TZID=America/New_York:";
+  for (const [name, due, utc_due, ...lines] of [
+    [
+      "length",
+      "2030-06-08T11:00:00",
+      "2030-06-08T11:00:00Z",
+      "DTSTART:20300608T090000Z",
+      "DURATION:PT2H",
+    ],
+    ["days", "2030-06-12", null, "DTSTART;VALUE=DATE:20300610", "DURATION:P2D"],
+    [
+      "twice",
+      "2030-11-03T01:30:00",
+      "2030-11-03T05:30:00Z",
+      `DUE;${inNewYork}20301103T013000`,
+    ],
+    [
+      "never",
+      "2030-03-10T03:30:00",
+      "2030-03-10T07:30:00Z",
+      `DUE;${inNewYork}20300310T023000`,
+    ],
+    ["words", "tomorrow", null, "DUE:tomorrow"],
+  ] as const) {
+    const { uid, task_id } = await phone(name, ...lines);
+    const task = await read(task_id);
+    check(
+      task.due === due && task.utc_due === utc_due,
+      `the due of ${name}: ${task.due} ${task.utc_due}`,
+    );
+    if (utc_due)
+      check(
+        (
+          await names({
+            due_after: utc_due,
+            due_before: utc_due.replace("0Z", "1Z"),
+          })
+        ).includes(name),
+        `${name} by date`,
+      );
+    await call("pim_update_task", { task_id, priority: 1 });
+    await queried(uid, "PRIORITY:1", ...lines);
+    check((await read(task_id)).due === due, `the due of ${name} stays`);
+    if (name === "length")
+      await refused("START_REFUSED", "pim_update_task", { task_id, due: null });
+  }
+  await call("pim_update_task", {
+    task_id: (await phone("twice", `DUE;${inNewYork}20301103T013000`)).task_id,
+    due: "2030-11-04",
+  });
+  const later = await queried(`${marker}-twice`, "DUE;VALUE=DATE:20301104");
+  check(later.filter((line) => line.startsWith("DUE")).length === 1, "one due");
+
+  const second = [
+    `DTSTART;${inNewYork}20301102T090000`,
+    "DUE:20301103T063000Z",
+  ];
+  const { uid, task_id } = await phone("second", ...second);
+  await refused("DUE_REFUSED", "pim_update_task", { task_id, priority: 1 });
+  await refused("DUE_REFUSED", "pim_complete_task", { task_id });
+  await queried(uid, ...second);
+  await call("pim_update_task", {
+    task_id,
+    priority: 1,
+    due: "2030-11-03T02:30:00",
+    time_zone: "America/New_York",
+  });
+  await queried(uid, "PRIORITY:1", `DUE;${inNewYork}20301103T023000`);
+  const chore = await phone("chore", ...second, "RRULE:FREQ=WEEKLY;COUNT=2");
+  await refused("DUE_REFUSED", "pim_update_task", {
+    task_id: chore.task_id,
+    priority: 1,
+  });
+  const again = await phone("second", ...second);
+  await jmap("CalendarEvent/set", {
+    update: { [again.task_id]: { priority: 2 } },
+  });
+  check(
+    !(await queried(uid, "PRIORITY:2")).some((line) => line.startsWith("DUE")),
+    "Stalwart 0.15 drops a due that comes twice",
+  );
+
+  const { created } = await jmap("CalendarEvent/set", {
+    create: {
+      other: {
+        "@type": "Task",
+        uid: `${marker}-jmap`,
+        calendarIds: { [calendar_id]: true },
+        title: `${marker} jmap`,
+      },
+    },
+  });
+  check(
+    (await calendarQuery("VTODO")).includes(""),
+    "Stalwart 0.15 returns a task of another JMAP client empty",
+  );
+  check((await names()).includes("jmap"), "that task in the list");
+  await refused("NOT_FOUND", "pim_get_event", { event_id: created.other.id });
+  const many = Array.from({ length: 101 }, (_, index) => `many-${index}`);
+  const { created: more } = await jmap("CalendarEvent/set", {
+    create: Object.fromEntries(
+      many.map((name) => [
+        name,
+        {
+          "@type": "Task",
+          uid: `${marker}-${name}`,
+          calendarIds: { [calendar_id]: true },
+          title: `${marker} many`,
+        },
+      ]),
+    ),
+  });
+  const all = await call("pim_list_tasks", { limit: 1 });
+  check(
+    all.complete && all.total > many.length,
+    `more tasks than one request reads: ${all.total}`,
+  );
+  await jmap("CalendarEvent/set", {
+    destroy: many.map((name) => more[name].id),
+  });
+  for (const { task_id } of [
+    timed,
+    dated,
+    undated,
+    weekly,
+    { task_id: created.other.id },
+  ]) {
+    await call("pim_delete_task", { task_id });
+    await refused("NOT_FOUND", "pim_get_task", { task_id });
+  }
+  for (const name of stored) await caldav(name);
+  check((await names()) === "", "nothing left behind");
+});
+
 // Stalwart 0.15 adds isOrdered to a name or an address that it writes anew.
 const unordered = (value: unknown): unknown =>
   JSON.parse(
@@ -5271,6 +5736,10 @@ await step("the ID of an occurrence elsewhere", async () => {
     `the form of an occurrence ID: ${JSON.stringify(found)}`,
   );
   const wrong = occurrence(calendar_id);
+  const { task_id } = await call("pim_create_task", {
+    calendar_id,
+    title: `${marker} named`,
+  });
   const { list } = await jmap("Calendar/get", { ids: [wrong] });
   check(
     list[0]?.id === wrong && list[0].name === `${marker} named`,
@@ -5311,6 +5780,9 @@ await step("the ID of an occurrence elsewhere", async () => {
     ["pim_create_event", { calendar_id: wrong, ...event }],
     ["pim_update_event", { calendar_id: wrong, event_id }],
     ["pim_search_events", { calendar_id: wrong, ...range }],
+    ["pim_create_task", { calendar_id: wrong, title: name }],
+    ["pim_update_task", { calendar_id: wrong, task_id }],
+    ["pim_list_tasks", { calendar_id: wrong }],
     ["pim_update_address_book", { address_book_id: book, name }],
     ["pim_create_contact", { address_book_id: book, name }],
     ["pim_search_contacts", { address_book_id: book }],
@@ -5381,6 +5853,7 @@ await step("the ID of an occurrence elsewhere", async () => {
     "event tools take the ID of an occurrence",
   );
   await call("pim_delete_event", { event_id: found.event_id });
+  await call("pim_delete_task", { task_id });
   await call("pim_delete_sieve_script", { script_id });
   for (const one of [group_id, contact_id])
     await call("pim_delete_contact", { contact_id: one });

@@ -14,9 +14,9 @@ const messages = {
   INVALID_REQUEST: "The mail server rejected the request as invalid.",
   CURSOR_INVALID: "Cursor does not match this request.",
   PARTICIPANTS_REFUSED:
-    "Events with participants are not changed or deleted: this server sends no scheduling messages, so the other people would keep the old version. Nothing was changed.",
+    "Events and tasks with participants are not changed or deleted: this server sends no scheduling messages, so the other people would keep the old version. Nothing was changed.",
   OCCURRENCE_REFUSED:
-    "The ID names one occurrence of a recurring event, which cannot be written alone. Pass its base_event_id to change or delete the whole series. Nothing was changed.",
+    "The ID names one occurrence of a recurring event or task, which cannot be written alone. Pass the ID of the whole series instead: the base_event_id of an event, or the task_id from pim_get_task. Nothing was changed.",
   ALL_DAY_REFUSED:
     "An all-day event starts at T00:00:00, lasts whole days and has no time_zone, and this change would break that. Give a start and a duration that fit, or set all_day to false together with a time_zone. Nothing was changed.",
   TIME_REFUSED:
@@ -24,7 +24,7 @@ const messages = {
   LOCATION_REFUSED:
     "The event has several locations, or one with more than a name, and a new location would drop them. Leave location out. Nothing was changed.",
   EXCEPTIONS_REFUSED:
-    "Single dates of this recurring event were cancelled, changed or added. They would stay at the old time while the series moves, so a cancelled date would come back. For an all-day series only its calendar file shows them, and this error also means that the file could not be read or begins with such a date. Leave start, time_zone, all_day and recurrence out. If the call has none of them, call again once, and otherwise the person can change the event in a calendar app. Nothing was changed.",
+    "Single dates of this recurring event or task were cancelled, changed or added. They would stay at the old time while the series moves, so a cancelled date would come back. For an all-day series only its calendar file shows them, and this error also means that the file could not be read or begins with such a date. Leave start, time_zone, all_day and recurrence out. If the call has none of them, call again once, and otherwise the person can change it in a calendar app. Nothing was changed.",
   CONTACT_ENTRY_REFUSED:
     "replaces has to equal one current value of its field exactly, as pim_get_contact shows it, and a value cannot be in the field twice. Read the contact again. If the card already holds the same value twice, change it in another client. Nothing was changed.",
   CONTACT_NAME_REFUSED:
@@ -48,7 +48,13 @@ const messages = {
   CLOCK_CHANGE_REFUSED:
     "On details.date this series would start or end at a local time that the clocks of its time zone skip or repeat. The mail server would then show none of its dates, or that one at a wrong time. Give another start or duration, or end the series before that date. Nothing was changed.",
   EMAIL_REMINDER_REFUSED:
-    "The event has a reminder by email, which the mail server would send at the new time. Its start, duration, time_zone, all_day, recurrence and reminders therefore stay. The person can remove that reminder in the calendar app that set it. Nothing was changed.",
+    "The entry has a reminder by email, which the mail server would send at another time after this change. Its times, recurrence and reminders therefore stay, and so does the progress of a task without a date. The person can remove that reminder in the calendar app that set it. Nothing was changed.",
+  REPEATING_TASK_REFUSED:
+    "The task repeats, and its due and progress belong to single dates, which this server cannot write alone. The person can complete or move a date in the app that wrote the task. Its title, description, priority and calendar can change here. Nothing was changed.",
+  DUE_REFUSED:
+    "The due of this task is at a local time that comes twice when the clocks of its time_zone change, and the mail server would drop it with any change. Give pim_update_task a due at another time in the same time_zone, or null, before or together with this change. If the task repeats or has a reminder by email, it takes no new due either, and only the person can change it, in the app that wrote it. Nothing was changed.",
+  START_REFUSED:
+    "The task has a start or a duration of its own, which this change would contradict. Give a due after the start, in the same time_zone and as a time or a date like the start, or null. If the task has a duration, only the app that wrote it can change its due. Nothing was changed.",
   NOT_A_DRAFT:
     "The email is not a draft in the Drafts mailbox. Nothing was changed.",
   SEND_UNFINISHED:

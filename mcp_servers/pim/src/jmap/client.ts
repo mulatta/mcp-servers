@@ -36,6 +36,9 @@ export function argsOf(answer: Answer | undefined): Args {
 
 const sessionSchema = z.object({
   apiUrl: z.string(),
+  capabilities: z.object({
+    [using.core]: z.object({ maxObjectsInGet: z.number().int().positive() }),
+  }),
   primaryAccounts: z.record(z.string(), z.string()),
   username: z.string(),
   state: z.string().optional(),
@@ -88,6 +91,7 @@ interface Session {
   apiUrl: string;
   accountId: string;
   username: string;
+  maxObjectsInGet: number;
 }
 
 /**
@@ -125,6 +129,10 @@ export class Jmap {
   /** The signed-in account's login name, for checks that pin an account. */
   async username(signal: AbortSignal) {
     return (await this.currentSession(signal)).username;
+  }
+
+  async maxObjectsInGet(signal: AbortSignal) {
+    return (await this.currentSession(signal)).maxObjectsInGet;
   }
 
   /** Makes a change after all those that were asked for before it have ended. */
@@ -356,7 +364,8 @@ export class Jmap {
       await response.json().catch(() => undefined),
     );
     if (!parsed.success) throw new SafeError("UPSTREAM_CHANGED");
-    const { apiUrl, primaryAccounts, username, state } = parsed.data;
+    const { apiUrl, capabilities, primaryAccounts, username, state } =
+      parsed.data;
     let api: URL;
     try {
       api = new URL(apiUrl);
@@ -368,6 +377,7 @@ export class Jmap {
     const accountId = primaryAccounts[using.mail];
     if (!accountId) throw new SafeError("UPSTREAM_CHANGED");
     this.sessionState = state;
-    return { apiUrl: api.href, accountId, username };
+    const { maxObjectsInGet } = capabilities[using.core];
+    return { apiUrl: api.href, accountId, username, maxObjectsInGet };
   }
 }

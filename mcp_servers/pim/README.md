@@ -1,7 +1,7 @@
 # PIM MCP
 
 MCP server for one Stalwart account, written in TypeScript for Node.js. It reads
-the account's mail, calendars, contacts, vacation reply and Sieve filters over
+the account's mail, calendars, tasks, contacts, vacation reply and Sieve filters over
 JMAP, and changes them with the tools that the operator allows. It signs in with
 a password issued for it alone, which the account's owner can revoke without
 touching any other client. The server speaks MCP over stdio or authenticated
@@ -11,8 +11,8 @@ HTTP.
   `PIM_TOOLS` replaces that default with the tools it names, one by one.
 - The password can do whatever the account can, so the list of allowed tools is
   the only restriction this server adds.
-- [DESIGN.md](DESIGN.md) describes the target: scope, the rules of the tools and
-  what is left out. It marks what is not built yet.
+- [DESIGN.md](DESIGN.md) describes the scope, the rules of the tools and what is
+  left out.
 - [docs/upstream.md](docs/upstream.md) records the Stalwart behaviour the server depends
   on, including where Stalwart 0.15 departs from the JMAP specifications.
 - [docs/development.md](docs/development.md) covers the development shell, the protocol
@@ -119,6 +119,8 @@ in front.
 | `pim_list_calendars` | Calendars and the default one | None |
 | `pim_search_events` | Event occurrences in a time range | `after`, `before`, and `time_zone` without `PIM_TIME_ZONE` |
 | `pim_get_event` | One event with description, recurrence rule, reminders, organizer and participants | `event_id` |
+| `pim_list_tasks` | Tasks by due date or progress | None |
+| `pim_get_task` | One task with description, recurrence rule and reminders | `task_id` |
 | `pim_list_address_books` | Address books and the default one | None |
 | `pim_search_contacts` | Contact summaries, newest created first unless `sort` and `order` say otherwise | None |
 | `pim_get_contact` | One contact with titles, notes, addresses, birthday, the members of a group, and the whole JSContact card | `contact_id` |
@@ -204,6 +206,13 @@ is the next position bound to the inputs, not a snapshot.
   `pim_search_events` can therefore hold fewer events than `limit`, or none, and
   `total` is the number before that. Follow `next_cursor` to the end. Each page is
   sorted by start, but the pages can overlap by some hours.
+- `pim_list_tasks` lists every task, also undated and completed ones. It filters by
+  `calendar_id`, `progress`, `due_after` and `due_before`, and sorts by `due` or
+  `progress`. The two limits need the time zone of the person, from `time_zone` or
+  `PIM_TIME_ZONE`, because a due that is a date begins at midnight there. Without both,
+  dates are sorted as if in UTC. `due` is a date, or a local time in `time_zone`, with
+  `utc_due` beside it. The server reads all calendar entries for each call, at most 500
+  in a request, and stops after 5000. `complete: false` says that tasks can be missing.
 - Contact search matches whole words; name search covers given names, middle
   names and surnames, not display names. `kind` `group` lists the group cards.
   `sort` takes `created` or `updated`, and `order` takes `desc`, the default, or
@@ -270,6 +279,10 @@ tools under [Read tools](#read-tools) have the effect `read`. The others are:
 | `pim_create_event` | `change` | Reminders appear on the screen, never as mail |
 | `pim_update_event` | `change` | Never moves an event that has a reminder by email |
 | `pim_delete_event` | `destroy` | |
+| `pim_create_task` | `change` | |
+| `pim_update_task` | `change` | Also opens a completed task again |
+| `pim_complete_task` | `change` | |
+| `pim_delete_task` | `destroy` | |
 | `pim_create_address_book` | `change` | |
 | `pim_update_address_book` | `change` | Name only |
 | `pim_create_contact` | `change` | |
@@ -413,12 +426,12 @@ pass only descriptions and error messages to the model.
   hear of leaves them with an old copy. No tool accepts participants, and a
   write to an event that has them is refused with `PARTICIPANTS_REFUSED` before
   anything is sent.
-- **A new event needs a second step.** Stalwart 0.15 stores an event from JMAP in
-  a file that some CalDAV queries return empty. `pim_create_event` completes the
-  file over CalDAV with the same password, so the reverse proxy has to pass
-  `/dav/` too. When this step fails, the event is stored and the result has
-  `incomplete_file: true`. Do not create it again. Events that another JMAP
-  client made, such as a webmail client, stay empty in those queries. See
+- **A new event or task needs a second step.** Stalwart 0.15 stores an entry from
+  JMAP in a file that some CalDAV queries return empty. `pim_create_event` and
+  `pim_create_task` complete the file over CalDAV with the same password, so the
+  reverse proxy has to pass `/dav/` too. When this step fails, the entry is stored and
+  the result has `incomplete_file: true`. Do not create it again. Entries that another
+  JMAP client made, such as a webmail client, stay empty in those queries. See
   [docs/upstream.md](docs/upstream.md#calendars-and-scheduling).
 - **Whole events only.** A single occurrence of a recurring event is not changed
   (`OCCURRENCE_REFUSED`). Its `base_event_id` changes or deletes the series. A
@@ -436,9 +449,9 @@ pass only descriptions and error messages to the model.
   of its day.
 - **Time zones.** `time_zone` is a region and a city, such as `Asia/Seoul`, or
   `Etc/UTC`. Offsets and abbreviations are refused, because Stalwart drops them. An
-  older name of the same zone can come back, such as `Asia/Calcutta` for
-  `Asia/Kolkata`. A new event without `time_zone` is in `PIM_TIME_ZONE`. A change
-  without it keeps the zone that the event has.
+  older name of the same zone can come back, such as `Asia/Calcutta` for `Asia/Kolkata`.
+  A new event, and a new time for the due of a task, is in `PIM_TIME_ZONE` when the call
+  gives no `time_zone`. A change of an event without it keeps the zone of the event.
 - **Recurring events.** `recurrence` takes `frequency` (`daily`, `weekly`,
   `monthly`, `yearly`), `interval`, `by_day` (`mo`, and for `monthly` also `1mo`
   to `5mo` and `-1mo` to `-4mo`), `by_month_day` (`15`, or `-1` for the last day),
@@ -466,10 +479,22 @@ pass only descriptions and error messages to the model.
   In `pim_update_event`, the list replaces the reminders of this kind. The others,
   such as one with a sound, at a fixed time, before the end or with a repetition,
   stay, and the result returns them as `other_reminders`.
+- **Tasks.** `due` is a date (`2030-03-08`), or a local time in `time_zone`. A start
+  that is equal to the due, as phones store it, moves with it. With another start, only
+  a later due in the same form and time zone is taken (`START_REFUSED`). A due that a
+  phone stored as a start and a duration is shown and stays. When a due comes twice and
+  Stalwart would drop it, every change needs a new one (`DUE_REFUSED`). Only the app
+  that wrote such a task can change it when it repeats or has a reminder by email.
+  `pim_complete_task` sets the progress, 100 percent and the time, and `pim_update_task`
+  with `progress` removes the last two. A task that repeats keeps its due and its
+  progress (`REPEATING_TASK_REFUSED`). Tasks with participants and single occurrences
+  are refused like events, and the calendar file of a task that repeats by date is read
+  like that of an all-day series.
 - **Reminders by email.** Stalwart sends these as mail, and only other clients set
   them. `pim_get_event` shows them with the action `email`. An event that has one
   keeps its start, duration, time zone, `all_day`, rule and reminders
   (`EMAIL_REMINDER_REFUSED`), because Stalwart would send the mail at the new time.
+  A task that has one keeps its due, and its progress too when it has no date.
 - **Checked before sending.** `pim_destroy_emails` reads every email first and
   refuses the whole batch with `NOT_IN_TRASH` unless each is solely in Trash or
   Junk. `pim_delete_mailbox` never deletes the mail in it.
@@ -501,8 +526,9 @@ pass only descriptions and error messages to the model.
   `pim_delete_sieve_script` change nothing and check once more. A second change
   returns `STATE_CHANGED`. New mail counts as a change of the mail. Stalwart 0.15
   offers no such check for events and contacts. The server therefore makes its own
-  changes of contacts one after the other, and all of them stay. A phone that changes
-  the same contact between the check and the write can still lose its change.
+  changes of contacts, and of the due and the progress of tasks, one after the other, and
+  all of them stay. A phone that changes the same contact or task between the check and
+  the write can still lose its change.
 - **A contact keeps what the call does not name.** `pim_update_contact` takes
   changes, not new lists. `{ "value": "new@example.org" }` adds an email,
   `{ "replaces": "old@example.org", "value": "new@example.org" }` changes one and
@@ -551,8 +577,8 @@ draft may still have the keyword. After a failed `delete_old_draft`,
 | `INVALID_REQUEST` | Stalwart rejected the input. |
 | `RESULT_TOO_LARGE` | The result of a read would make a response above 16 MiB, and nothing of it is returned. `details` has the `size` and the `limit` in bytes. For `pim_get_email`, leave `include_html` out or give `max_body_bytes`. |
 | `CURSOR_INVALID` | The cursor does not belong to these inputs. Start without a cursor. |
-| `PARTICIPANTS_REFUSED` | The event has participants, and this server does not change such events. Nothing was changed. |
-| `OCCURRENCE_REFUSED` | The ID names one occurrence of a recurring event. Pass its `base_event_id` for the whole series. Nothing was changed. |
+| `PARTICIPANTS_REFUSED` | The event or task has participants, and this server does not change such entries. Nothing was changed. |
+| `OCCURRENCE_REFUSED` | The ID names one occurrence of a recurring event or task. Pass the `base_event_id`, or the `task_id` from `pim_get_task`, for the whole series. Nothing was changed. |
 | `ALL_DAY_REFUSED` | The event is all-day, or would become so, but its start is not midnight, its duration is missing or not whole days, or the call gives a `time_zone`. Nothing was changed. |
 | `TIME_REFUSED` | The event would start or end at a local time that comes twice or never because the clocks change, or it has such a start already. Give the time in UTC. Nothing was changed. |
 | `LOCATION_REFUSED` | The event has several locations, or one with more than a name, which a new one would drop. Nothing was changed. |
@@ -560,7 +586,10 @@ draft may still have the keyword. After a failed `delete_old_draft`,
 | `RECURRENCE_REFUSED` | The start and the rule of the series would not fit each other, the stored rule does not move or take a new duration, or the event ends in another time zone than it starts in. In the first two cases, give `recurrence` in the same call. Nothing was changed. |
 | `RECURRENCE_TOO_LONG` | The series would have more than 3000 dates, or one later than 130 years after the start. Nothing was changed. |
 | `CLOCK_CHANGE_REFUSED` | One date of the series would start or end at a local time that a clock change skips or repeats. `details.date` names it. Nothing was changed. |
-| `EMAIL_REMINDER_REFUSED` | The event has a reminder by email, which Stalwart would send at the new time. Nothing was changed. |
+| `EMAIL_REMINDER_REFUSED` | The event or task has a reminder by email, which Stalwart would send at another time after the change. Nothing was changed. |
+| `REPEATING_TASK_REFUSED` | The task repeats, so its due and its progress stay. Nothing was changed. |
+| `DUE_REFUSED` | The due of the task is at a local time that comes twice, and Stalwart would drop it with any change. Give another due with `pim_update_task`. A task that repeats or has a reminder by email changes only in the app that wrote it. Nothing was changed. |
+| `START_REFUSED` | The task has a start or a duration of its own, which the new due would contradict. A due that is a start plus a duration changes only in the app that wrote it. Nothing was changed. |
 | `CONTACT_ENTRY_REFUSED` | `replaces` equals no value of the field, or several, or the new value is already there. Read the contact again. Nothing was changed. |
 | `CONTACT_NAME_REFUSED` | The display name is not just the parts of the name, or nothing would be left of it. Pass `name` too. Nothing was changed. |
 | `CONTACT_VALUE_REPEATED` | The card also holds the value as a translation or as a second display name, or a postal label on a line of its own (`LABEL`) can belong to the address. The old value would stay there. Change it in another client. Nothing was changed. |

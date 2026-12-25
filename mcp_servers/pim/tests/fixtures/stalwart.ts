@@ -18,6 +18,8 @@ export interface FakeStalwart {
   refused: number;
   jmapRequests: { calls: MethodCall[]; using: string[]; user: string }[];
   sessionRequests: number;
+  /** The most objects that one get returns, as the session says. */
+  maxObjectsInGet: number;
   sessionReady: Promise<void>;
   jmap: JmapHandler;
   dav: (request: Request, path: string) => Response | Promise<Response>;
@@ -28,7 +30,8 @@ export const accountId = "a1";
 export const username = "tester";
 export const password = "app-password-synthetic";
 
-export const session = (origin: string) => ({
+export const session = (origin: string, maxObjectsInGet = 500) => ({
+  capabilities: { "urn:ietf:params:jmap:core": { maxObjectsInGet } },
   primaryAccounts: Object.fromEntries(
     [
       "mail",
@@ -51,6 +54,7 @@ export async function startStalwart(): Promise<FakeStalwart> {
     refused: 0,
     jmapRequests: [],
     sessionRequests: 0,
+    maxObjectsInGet: 500,
     sessionReady: Promise.resolve(),
     jmap: () => new Response(null, { status: 500 }),
     dav: () => new Response(null, { status: 404 }),
@@ -77,7 +81,7 @@ export async function startStalwart(): Promise<FakeStalwart> {
         fake.sessionRequests++;
         await fake.sessionReady;
         if (!user(request)) return refuse();
-        return Response.json(session(origin));
+        return Response.json(session(origin, fake.maxObjectsInGet));
       }
       if (url.pathname === "/jmap/" && request.method === "POST") {
         const name = user(request);

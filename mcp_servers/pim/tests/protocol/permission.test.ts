@@ -15,6 +15,7 @@ test("without a setting, exactly the tools that change nothing are listed", asyn
     "pim_get_email",
     "pim_get_event",
     "pim_get_sieve_script",
+    "pim_get_task",
     "pim_get_thread",
     "pim_get_vacation",
     "pim_list_address_books",
@@ -22,6 +23,7 @@ test("without a setting, exactly the tools that change nothing are listed", asyn
     "pim_list_identities",
     "pim_list_mailboxes",
     "pim_list_sieve_scripts",
+    "pim_list_tasks",
     "pim_search_contacts",
     "pim_search_emails",
     "pim_search_events",
@@ -55,6 +57,7 @@ test("annotations tell reads and permanent deletions apart", async () => {
     "pim_delete_event",
     "pim_delete_mailbox",
     "pim_delete_sieve_script",
+    "pim_delete_task",
     "pim_destroy_emails",
   ]);
   const hints = (name: string) =>

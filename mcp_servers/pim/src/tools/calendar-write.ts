@@ -1,15 +1,18 @@
 import { z } from "zod";
 import { SafeError } from "../errors.ts";
-import type { Jmap } from "../jmap/client.ts";
 import { loadEvent } from "./calendar.ts";
-import { findFiles } from "./calendar-entry.ts";
-import { createEntry, incompleteFile } from "./calendar-entry.ts";
-import { type Settings, tool } from "./define.ts";
+import {
+  beginsWithDate,
+  createEntry,
+  incompleteFile,
+  writable,
+  writeEntry,
+} from "./calendar-entry.ts";
+import { type Settings, type ToolContext, tool } from "./define.ts";
 import {
   type EventFields,
   isAllDay,
   isDate,
-  untranslated,
   writeAsDates,
 } from "./event-properties.ts";
 import { requireShortId } from "./ids.ts";
@@ -32,7 +35,7 @@ import {
   sendsEmail,
 } from "./reminders.ts";
 import { changesSomething, id } from "./schema.ts";
-import { afterWrite, single } from "./set.ts";
+import { afterWrite } from "./set.ts";
 
 const duration = z
   .string()
@@ -107,6 +110,7 @@ export const createEvent = tool({
       input.recurrence && plannedStarts(input.recurrence, { ...input, zone });
     return createEntry(
       context,
+      "event_id",
       {
         "@type": "Event",
         calendarIds: { [input.calendar_id]: true },
@@ -130,56 +134,12 @@ export const createEvent = tool({
   },
 });
 
-const nobody = z.record(z.string(), z.never()).nullable().optional();
-
-type Stored = Awaited<ReturnType<typeof loadEvent>>["stored"];
-
-// Stalwart 0.15.5 leaves a RECURRENCE-ID without a time out of recurrenceOverrides, so only the calendar file shows a date of an all-day series that was changed alone.
-const beginsWithDate = ({ iCalendar }: Stored) =>
-  !!untranslated(iCalendar, "recurrence-id");
-const repeats = (stored: Stored) =>
-  !!stored.recurrenceRule ||
-  Object.keys(stored.recurrenceOverrides ?? {}).length > 0;
-const hidesDates = (stored: Stored) =>
-  beginsWithDate(stored) || (repeats(stored) && isAllDay(stored));
-
-/** The files that can hold the event, because JMAP does not say which calendar file is its own. */
-async function readFiles(
-  jmap: Jmap,
-  signal: AbortSignal,
-  { uid }: Stored,
-): Promise<string[]> {
-  const texts: string[] = [];
-  try {
-    if (uid)
-      for await (const { text } of findFiles(jmap, signal, "VEVENT", uid))
-        texts.push(text);
-  } catch {
-    throw new SafeError("EXCEPTIONS_REFUSED");
-  }
-  if (!texts.length) throw new SafeError("EXCEPTIONS_REFUSED");
-  return texts;
-}
-
-const hasChangedDate = (file: string) => /^RECURRENCE-ID/m.test(file);
-
-// An alarm that sends mail has attendees too, and they are not invited.
-const hasGuests = (file: string) =>
-  file
-    .split(/^BEGIN:VALARM/m)
-    .map((part, index) => (index ? part.split(/^END:VALARM/m)[1] : part))
-    .some((part) => /^(?:ATTENDEE|ORGANIZER)/m.test(part ?? ""));
-
-async function loadWritable(jmap: Jmap, signal: AbortSignal, eventId: string) {
-  const { stored, isOccurrence } = await loadEvent(jmap, signal, eventId);
-  const versions = [stored, ...Object.values(stored.recurrenceOverrides ?? {})];
-  if (versions.some((one) => !nobody.safeParse(one.participants).success))
-    throw new SafeError("PARTICIPANTS_REFUSED");
-  if (isOccurrence) throw new SafeError("OCCURRENCE_REFUSED");
-  const files = hidesDates(stored) ? await readFiles(jmap, signal, stored) : [];
-  if (files.some(hasGuests)) throw new SafeError("PARTICIPANTS_REFUSED");
-  return { stored, hidesChangedDate: files.some(hasChangedDate) };
-}
+const loadWritable = async (context: ToolContext, eventId: string) =>
+  writable(
+    context,
+    "VEVENT",
+    await loadEvent(context.jmap, context.signal, eventId),
+  );
 
 const isOnlyName = (place: Record<string, unknown>) =>
   Object.keys(place).every((key) => key === "@type" || key === "name");
@@ -212,10 +172,9 @@ export const updateEvent = tool({
   idempotent: true,
   async run(input, context) {
     if (input.calendar_id !== undefined) requireShortId(input.calendar_id);
-    const { jmap, signal, attempt } = context;
+    const { jmap } = context;
     const { stored, hidesChangedDate } = await loadWritable(
-      jmap,
-      signal,
+      context,
       input.event_id,
     );
     const given = (...changes: unknown[]) =>
@@ -326,21 +285,7 @@ export const updateEvent = tool({
         input.recurrence && starts
           ? toRule(input.recurrence, starts, rule?.firstDayOfWeek)
           : null;
-    const [result] = await jmap.call(
-      ["calendars"],
-      [
-        [
-          "CalendarEvent/set",
-          {
-            update: { [stored.id]: patch },
-            sendSchedulingMessages: false,
-          },
-        ],
-      ],
-      signal,
-      { attempt },
-    );
-    single(result, "updated", stored.id);
+    await writeEntry(context, stored.id, patch);
     return afterWrite(
       context,
       {
@@ -367,20 +312,9 @@ export const deleteEvent = tool({
   description: `Delete a calendar event, including every occurrence if it recurs. ${limits}`,
   input: { event_id: id },
   idempotent: true,
-  async run(input, { jmap, signal, attempt }) {
-    const { stored } = await loadWritable(jmap, signal, input.event_id);
-    const [result] = await jmap.call(
-      ["calendars"],
-      [
-        [
-          "CalendarEvent/set",
-          { destroy: [stored.id], sendSchedulingMessages: false },
-        ],
-      ],
-      signal,
-      { attempt },
-    );
-    single(result, "destroyed", stored.id);
+  async run(input, context) {
+    const { stored } = await loadWritable(context, input.event_id);
+    await writeEntry(context, stored.id, null);
     return { deleted: input.event_id };
   },
 });

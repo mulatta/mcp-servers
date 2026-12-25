@@ -1,12 +1,8 @@
 # PIM MCP design
 
-This file describes the PIM server as it should be: what it covers, the rules
-its tools keep, and what it leaves out and why. [README.md](README.md) describes
-how to run and call the server as it is today. [docs/upstream.md](docs/upstream.md)
-records how Stalwart behaves.
-
-**Not built yet** marks a behaviour that the code does not have. The change that
-builds the behaviour removes the mark.
+This file describes the PIM server: what it covers, the rules its tools keep, and
+what it leaves out and why. [README.md](README.md) describes how to run and call
+the server. [docs/upstream.md](docs/upstream.md) records how Stalwart behaves.
 
 ## Purpose
 
@@ -96,7 +92,7 @@ the blob, no client lists it, and it expires after
 | Mail | Search, one email, the contents of an attachment, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, reporting spam and taking a report back, trash, permanent deletion, drafts, replies to one person or to all, forwards, and sending with HTML and attachments |
 | Calendar | Calendars, events in a time range, one event with its reminders | Create, change and delete events without participants, also recurring ones, set reminders on the screen, create, rename and colour a calendar |
 | Contacts | Address books, search, one card, the members of a group | Create, change, move and delete a card, create a group, add and remove members, create and rename an address book |
-| Tasks, **not built yet** | List by due date and progress, one task | Create, change, complete and delete a task |
+| Tasks | List by due date and progress, one task | Create, change, complete and delete a task without participants |
 | Filters | Sieve scripts, checking a script, the vacation reply | Save, activate and delete scripts, set the vacation reply |
 
 ## Rules for every write
@@ -132,9 +128,9 @@ the blob, no client lists it, and it expires after
    error that says to call again. New mail changes the state of emails too, so a
    busy account can cause that error. Stalwart 0.15 ignores `ifInState` for
    events, contacts and submissions, so a change made between the check and the
-   write goes unnoticed there. A change of a contact writes back entries that it
-   read, so the server makes its own ones in turn. Stalwart compares the state once,
-   when it starts the write, so a change during the write itself can go unnoticed
+   write goes unnoticed there. A change of a contact or a task writes back
+   what it read, so the server makes its own ones in turn. Stalwart compares the state
+   once, when it starts the write, so a change during the write itself can go unnoticed
    too. Sending a draft closes both gaps with a mark, see [Sending](#sending).
 
 ## Rules by area
@@ -380,11 +376,11 @@ deletes the old one, and three rules follow.
   participants of a single occurrence. JMAP does not show those of an all-day
   series, so before any write to it the server reads its calendar file, and
   refuses when it cannot.
-- **A new event reaches every client.** Stalwart 0.15 stores an event that is
+- **A new event or task reaches every client.** Stalwart 0.15 stores an entry that is
   made over JMAP without `VERSION` and `PRODID`, and a CalDAV `calendar-query` then
-  returns it empty. JMAP cannot set the two. After it creates an event, the server
+  returns it empty. JMAP cannot set the two. After it creates an entry, the server
   therefore writes them into the calendar file over CalDAV, provided that nobody
-  changed the file in between. When that fails, the event exists and the result
+  changed the file in between. When that fails, the entry exists and the result
   says `incomplete_file`. This step can go when the server runs Stalwart 0.16.14
   or later.
 - **A change fits the stored event.** Making an event all-day is refused when it
@@ -419,7 +415,7 @@ deletes the old one, and three rules follow.
   each one from the stored event and drops those outside. A date that was changed alone
   has the length that Stalwart shows for it.
 - **A time zone is one that Stalwart stores.** Stalwart drops a zone that it does
-  not know, and the event then has no zone at all. The event tools take a name with
+  not know, and the entry then has no zone at all. Events and tasks take a name with
   a region, or UTC, and send the one spelling that Node.js has for it. `Asia/Kolkata`
   becomes `Asia/Calcutta`, which is the same zone. An offset does not say when the
   clocks change, and an abbreviation such as `CST` names several zones, so both are
@@ -475,9 +471,30 @@ Stalwart has no JMAP interface for tasks. A task is a calendar entry of type
 - Event tools neither return nor change tasks. An ID of a task is `NOT_FOUND`
   there.
 - Tasks have tools of their own, so they are allowed apart from events.
-  **Not built yet.**
 - Stalwart cannot filter or sort by type, due date or progress, so the server
-  does both after it reads the entries. **Not built yet.**
+  does both after it reads the entries. It reads 500 in a request, or fewer when
+  Stalwart allows fewer, and 5000 at most. The result says when it is not complete.
+- **A due is a date or a time.** One input takes both, so a date with a time zone
+  cannot be given. Phones show a date without an hour only when the file says so,
+  and Stalwart drops the hour of a time that is stored as a date. The tools
+  therefore write both forms. A limit on the due and a new due with a time need the
+  time zone of the person, as events do, and take it from the same setting.
+- **A due of another client is always shown.** It can be a start and a duration. It
+  can also be a local time that the clocks skip or repeat, which Stalwart does not
+  read. RFC 5545 gives such a time the offset before the change, and the tools do the
+  same. Text that is no date is shown as it is and counts as no due. Stalwart drops
+  some of these times with any change, and the tools then ask for a new due first.
+- **Completing writes what a phone writes:** the progress, 100 percent and the time.
+  Opening the task again removes the last two.
+- **One sign of progress is enough.** Another client may store only a percentage
+  or only the time of completion. The tools then read the progress from it.
+- **A start moves with the due when the two are equal,** as phones store them. Any
+  other start stays, and a due that contradicts it is refused.
+- **A task that repeats keeps its due and its progress.** Both belong to single
+  dates, which Stalwart 0.15 does not write alone. Completing the whole series would
+  remove the dates to come.
+- **The rules for people, occurrences and reminders by email are those of events.**
+  A new task gets no reminder. The person sets one in the app that shows the task.
 
 ### Calendars and address books
 
@@ -591,7 +608,7 @@ does not know. A wrong name reads as a missing value. Types cannot find a wrong
 belief about the server, so knowledge of Stalwart has one direction:
 
 1. The VM test runs each behaviour that a tool depends on against the real
-   server. **Not built yet** for the behaviours that this file marks.
+   server.
 1. [docs/upstream.md](docs/upstream.md) records each departure, with the version that has
    it and the version that fixes it.
 1. The fake server in the protocol tests answers with shapes that the VM test

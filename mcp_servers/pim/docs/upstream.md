@@ -99,7 +99,7 @@ them.
 | `Email/query` with `inMailboxOtherThan` leaves out an email that is in the named mailbox and in another one too, while RFC 8621 keeps it | `not_in_mailbox_id` sends `NOT` with `inMailbox`, which means the same everywhere | Not checked |
 | `Email/query` finds a message by `hasAttachment` only when Stalwart indexed the text of an attachment, so it misses a PDF or an image (the image: source only, `crates/email/src/message/index/search.rs`). `Email/get` reports `hasAttachment` correctly | `pim_search_emails` has no such filter | 0.16.0 |
 | `CalendarEvent/set`, `ContactCard/set` and `EmailSubmission/set` ignore `ifInState` without an error (submissions: source only, `crates/jmap/src/submission/set.rs`) | A change between the check of an event and the write goes unnoticed | 0.16.14 for events and contacts, 1.2.0 for submissions |
-| A CalDAV `calendar-query` returns `calendar-data` empty for an entry that was created over JMAP, because its file has no `VERSION` and `PRODID` (`serialize_ical` in `crates/dav/src/calendar/query.rs` skips a component without properties, together with its children) | New events are completed over CalDAV, see [below](#calendars-and-scheduling) | 0.16.14 |
+| A CalDAV `calendar-query` returns `calendar-data` empty for an entry that was created over JMAP, because its file has no `VERSION` and `PRODID` (`serialize_ical` in `crates/dav/src/calendar/query.rs` skips a component without properties, together with its children) | New events and tasks are completed over CalDAV, see [below](#calendars-and-scheduling) | 0.16.14 |
 | Missing calendar properties are omitted rather than null | Event schemas treat them as optional | Not in 1.3.2 |
 | `VacationResponse/get` reports the singleton in `notFound` until the account first sets one; `VacationResponse/set` updates it anyway, creating it | An absent singleton reads as the reply being off | 0.16.0 |
 | `VacationResponse/set` without `isEnabled` turns the reply off | `pim_set_vacation` always sends `isEnabled` | 0.16.13 |
@@ -409,15 +409,15 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   and the event has participants. This server always sends `false` and refuses
   events with participants regardless, since other clients (CalDAV) may still
   schedule.
-- An event that is created over JMAP has a file without `VERSION` and `PRODID`. A
+- An event or a task that is created over JMAP has a file without `VERSION` and `PRODID`. A
   `calendar-query` returns that file empty. A `GET`, a listing with `PROPFIND` and,
   in the source, a `calendar-multiget` return it with its content. The VM test shows:
-  - The property `prodId` does not help. calcard writes it into the event as
+  - The property `prodId` does not help. calcard writes it into the entry as
     `JSPROP`, not into the `VCALENDAR` around it.
   - Once a client has written the two lines over CalDAV, later changes over JMAP
     keep them.
-  - An event that another JMAP client created stays empty in the query, also after a
-    change over JMAP. The same holds for events that this server created before it
+  - An entry that another JMAP client created stays empty in the query, also after a
+    change over JMAP. The same holds for entries that this server created before it
     completed the file. They appear when a CalDAV client saves them, or when the
     server runs 0.16.14, which corrects the query and not the file.
 - `CalendarEvent/set` refuses the IDs of an expanded query
@@ -517,7 +517,7 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   start. Stalwart 1.0.0 refuses a range longer than `maxExpandedQueryDuration`, which
   is 365 days, so the limit of the tool has to be 41 hours shorter there.
 - A `timeZone` that calcard 0.3.2 does not know is dropped without an error, and
-  the event then floats. Such are an offset (`+09:00`), an abbreviation (`PST`),
+  the entry then floats. Such are an offset (`+09:00`), an abbreviation (`PST`),
   `SystemV/PST8PDT` and a name in small letters (`asia/seoul`). Node.js accepts all
   of them. The VM test shows it for an offset.
 - The VM test shows these faults of recurrence rules in 0.15.5:
@@ -601,6 +601,30 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   of its own, which `Calendar/get` does not return.
 - Tasks are calendar entries with `@type` `Task`. `CalendarEvent/query` returns
   them among the events and cannot filter by type.
+- Runs in the VM, and of calcard 0.3.2 alone, show these facts about tasks:
+  - `progress` is the `STATUS` of the calendar file. `CANCELLED` has no name in
+    JSCalendar and reads as `CANCELLED`. JMAP has no property for `COMPLETED`, which
+    is in the `iCalendar` property of the task and stays when only the progress
+    changes. This server writes it there and removes it.
+  - A due can be a start and a `DURATION`. `due` is then missing.
+  - A due at a local time that comes twice or never is missing too. The file keeps
+    it, and the `iCalendar` property of the task shows it. The same holds for a due
+    that is no date at all, such as `DUE:tomorrow`, which Stalwart stores.
+  - Such a due does have a `due` when the file gives it in UTC beside a start in
+    another time zone. The tools read the first of the two moments, although the file
+    can mean the second. Any JMAP change then drops the due, so the tools refuse every
+    change that does not set a new one.
+  - Not handled: a due in the file with a zone name of Outlook, such as `Eastern Standard Time`, at a local time that comes twice or never is compared as UTC, so
+    a search by date can miss it by some hours.
+  - A task with `PERCENT-COMPLETE` alone has no `progress`, also at 100.
+  - A due without an hour (`DUE;VALUE=DATE`) reads as midnight without a time zone.
+    Only `iCalendar/convertedProperties/due` says that it is a date. While that entry
+    stands, a new time loses its hour in the file. This server sets and removes it.
+  - Stalwart mails an alarm with `ACTION:EMAIL` of a task too. It counts from the
+    start, or else from the due, and else from `COMPLETED` (the last: source only,
+    `src/icalendar/dates.rs` in calcard 0.3.2).
+  - Without a filter, `CalendarEvent/query` lists the entries in the order of their
+    IDs, undated tasks included.
 
 ## Calendars and address books
 

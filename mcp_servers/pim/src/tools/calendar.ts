@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { SafeError } from "../errors.ts";
 import type { Jmap } from "../jmap/client.ts";
+import { loadEntry } from "./calendar-entry.ts";
 import { decodeCursor, nextCursor } from "./cursor.ts";
 import { tool } from "./define.ts";
 import { dates, type EventShape } from "./event-properties.ts";
@@ -271,57 +271,8 @@ const storedEvent = z.object({
     .optional(),
 } satisfies EventShape);
 
-const namedEvent = z.object({
-  baseEventId: z.string(),
-  recurrenceId: z.string().nullable().optional(),
-} satisfies EventShape);
-
-// Stalwart refuses writes to the IDs of an expanded query; only baseEventId is writable.
-export async function loadEvent(
-  jmap: Jmap,
-  signal: AbortSignal,
-  eventId: string,
-) {
-  const [named, base] = await jmap.call(
-    ["calendars"],
-    [
-      [
-        "CalendarEvent/get",
-        {
-          ids: [eventId],
-          properties: Object.keys({
-            ...eventDetail.shape,
-            ...namedEvent.shape,
-          }),
-        },
-      ],
-      [
-        "CalendarEvent/get",
-        {
-          "#ids": {
-            resultOf: "c0",
-            name: "CalendarEvent/get",
-            path: "/list/*/baseEventId",
-          },
-          properties: Object.keys(storedEvent.shape),
-        },
-      ],
-    ],
-    signal,
-  );
-  const event = entry(expect(getList, named).list, eventId);
-  if (!event) throw new SafeError("NOT_FOUND");
-  const { baseEventId, recurrenceId } = expect(namedEvent, event);
-  const found = entry(expect(getList, base).list, baseEventId);
-  if (!found) throw new SafeError("NOT_FOUND");
-  const stored = expect(storedEvent, found);
-  if (stored["@type"] !== "Event") throw new SafeError("NOT_FOUND");
-  return {
-    event,
-    stored,
-    isOccurrence: baseEventId !== eventId && !!recurrenceId,
-  };
-}
+export const loadEvent = (jmap: Jmap, signal: AbortSignal, eventId: string) =>
+  loadEntry(jmap, signal, eventId, "Event", eventDetail, storedEvent);
 
 const address = (person: z.infer<typeof participant>) =>
   (person.email ?? person.calendarAddress)?.replace(/^mailto:/i, "") ?? null;
@@ -332,12 +283,12 @@ export const getEvent = tool({
   description: `Read one calendar event by ID (an occurrence ID from pim_search_events also works): summary fields plus UID, description, the recurrence rule of its series, the reminders, the organizer and the participants. A reminder has an action (display, email or another one), minutes_before_start, and the stored trigger, which also shows one that is not whole minutes before the start. other_properties lists what else it has: repeat: 2 and duration: PT5M bring it back twice, 5 minutes apart. The mail server sends an email reminder as mail. An all-day event starts at T00:00:00, lasts whole days and has time_zone, utc_start and utc_end null, because each time zone has that day at another moment. A task is NOT_FOUND.`,
   input: { event_id: id },
   async run(input, { jmap, signal }) {
-    const { event, stored, isOccurrence } = await loadEvent(
+    const { found, stored, isOccurrence } = await loadEvent(
       jmap,
       signal,
       input.event_id,
     );
-    const detail = expect(eventDetail, event);
+    const detail = expect(eventDetail, found);
     const people = Object.values(detail.participants ?? {});
     const host = detail.organizerCalendarAddress;
     const organizer =

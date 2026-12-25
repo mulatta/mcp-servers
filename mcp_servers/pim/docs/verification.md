@@ -1,5 +1,29 @@
 # Verification record
 
+## 2026-12-25: VM test of tasks
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes with
+Stalwart 0.15.5. Its `jmap.protocol.get.max-objects` is 100. New checks:
+
+- a CalDAV `calendar-query` returns new tasks with their content, and a task of
+  another JMAP client empty;
+- tasks of this server and of a phone are listed by due date and progress, undated
+  ones included;
+- a task with a percentage and no status is listed by the progress that follows from
+  it;
+- a due that is a start and a duration, a time that the clocks skip or repeat, or
+  text that is no date is shown, and the first three are found by date;
+- no change drops a due that comes twice, and Stalwart drops it when another JMAP
+  client changes the task;
+- completing, reopening and moving a task writes what the phone reads, and its
+  other properties and its reminder stay;
+- tasks with participants, a recurrence rule or a reminder by email are refused as
+  documented, also when only one date of a task that repeats has a guest;
+- a task with a date is due from midnight in the time zone of the person;
+- 101 tasks are listed although one request reads only 100 entries.
+
+Not tested: how phones and task apps show the result.
+
 ## 2026-12-25: VM test of new events in a calendar file
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes with
