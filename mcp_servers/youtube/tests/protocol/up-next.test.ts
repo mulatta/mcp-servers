@@ -159,6 +159,11 @@ test("a later page that repeats the watch page gives only the added videos", () 
   expect(upNext(raw, true).items).toMatchObject([{ video_id: "v0000000052" }]);
 });
 
+test("the same continuation in both forms is one continuation", () => {
+  const raw = column({ results: [watchNext], ...oldNext("fixture-next") });
+  expect(upNext(raw).continuation).toBe("fixture-next");
+});
+
 test("two different continuations fail", () => {
   expect(() =>
     upNext(column({ results: [watchNext], ...oldNext("fixture-other") })),
@@ -168,6 +173,7 @@ test("two different continuations fail", () => {
 test.each([
   ["an empty answer", {}],
   ["an unknown action", { onResponseReceivedEndpoints: [{ fixture: {} }] }],
+  ["no action", { onResponseReceivedEndpoints: [] }],
   ["an unknown older answer", { continuationContents: { fixture: {} } }],
 ])("a later page with %s fails instead of ending the list", (_, raw) => {
   expect(() => upNext(raw, true)).toThrow(

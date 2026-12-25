@@ -855,11 +855,14 @@ export function upNext(raw: unknown, continued = false): Page<"up_next"> {
     readAll(
       old.watchNextSecondaryResultsContinuation ?? old.itemSectionContinuation,
     );
-  } else
-    for (const action of list(onResponseReceivedEndpoints))
+  } else {
+    const actions = list(onResponseReceivedEndpoints);
+    if (!actions.length) throw new SafeError("UPSTREAM_CHANGED");
+    for (const action of actions)
       list(
         object(object(action).appendContinuationItemsAction).continuationItems,
       ).forEach(read);
+  }
   return page;
 }
 
