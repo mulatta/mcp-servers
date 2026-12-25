@@ -61,7 +61,8 @@ const messages = {
     "No identity of this account has the From address of this draft, so the mail server would send it under another address without saying so. Choose one from pim_list_identities: give it as identity_id to send with From as it is, or to pim_update_draft to change From as well. Nothing was changed.",
   DRAFT_CONTENT_REFUSED:
     "The draft has an attachment, more than one part, an HTML part, a named group of recipients, several To, Cc or Bcc headers, or a header that this tool would lose, such as Reply-To or a priority. Change it in the mail client that wrote it, or write a new draft with pim_create_draft. Nothing was changed.",
-  WRITE_REJECTED: "The mail server refused the change. Nothing was changed.",
+  WRITE_REJECTED:
+    "The mail server refused the change. When details has a size, the request had that many bytes, more than the mail server takes in one, which is 10 MB by default. Nothing was changed.",
   RATE_LIMITED: "The mail server rate limited this request. Try again later.",
   UPSTREAM_CHANGED: "The mail server returned an unsupported response.",
   UPSTREAM_UNAVAILABLE: "The mail server is currently unavailable.",

@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import { withDeadline } from "../deadline.ts";
 import { SafeError, type ErrorCode, type WriteDetails } from "../errors.ts";
@@ -66,6 +67,20 @@ const methodErrors: Record<string, ErrorCode> = {
   serverUnavailable: "UPSTREAM_UNAVAILABLE",
   serverPartialFail: "UPSTREAM_UNAVAILABLE",
 };
+
+const overLimit = z.object({
+  type: z.literal("urn:ietf:params:jmap:error:limit"),
+  limit: z.string(),
+});
+// Stalwart refuses a request above one of its limits before any method runs.
+async function limitOf(response: Response) {
+  if (response.status !== 400) return undefined;
+  const problem = await response
+    .clone()
+    .json()
+    .catch(() => undefined);
+  return overLimit.safeParse(problem).data?.limit;
+}
 
 interface Session {
   apiUrl: string;
@@ -161,18 +176,34 @@ export class Jmap {
         `c${index}`,
       ]),
     });
-    if (write) write.dispatched = true;
-    let response: Response;
-    try {
-      response = await this.fetch(session.apiUrl, {
-        method: "POST",
-        headers: { authorization, "content-type": "application/json" },
-        body,
-        redirect: "error",
-        signal,
+    const send = async () => {
+      if (write) write.dispatched = true;
+      try {
+        return await this.fetch(session.apiUrl, {
+          method: "POST",
+          headers: { authorization, "content-type": "application/json" },
+          body,
+          redirect: "error",
+          signal,
+        });
+      } catch {
+        throw this.failed(calls, write, "UPSTREAM_UNAVAILABLE");
+      }
+    };
+    let response = await send();
+    let limit = await limitOf(response);
+    while (limit === "maxConcurrentRequests") {
+      if (write) write.dispatched = false;
+      await sleep(200, undefined, { signal }).catch(() => {
+        throw new SafeError("UPSTREAM_UNAVAILABLE");
       });
-    } catch {
-      throw this.failed(calls, write, "UPSTREAM_UNAVAILABLE");
+      response = await send();
+      limit = await limitOf(response);
+    }
+    if (write && limit === "maxSizeRequest") {
+      write.dispatched = false;
+      this.record(calls, write, false, response.status);
+      throw new SafeError("WRITE_REJECTED", { size: Buffer.byteLength(body) });
     }
     // Stalwart checks credentials before running any method.
     if (response.status === 401) {

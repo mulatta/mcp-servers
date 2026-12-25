@@ -204,6 +204,67 @@ test("reads and writes fail differently once a request may have run", async () =
   ).toBe("WRITE_OUTCOME_UNKNOWN");
 });
 
+describe("too many requests at once", () => {
+  const busy = () =>
+    Response.json(
+      {
+        type: "urn:ietf:params:jmap:error:limit",
+        status: 400,
+        detail:
+          "The request exceeds the maximum number of concurrent requests.",
+        limit: "maxConcurrentRequests",
+      },
+      { status: 400 },
+    );
+  const write = (signal: AbortSignal, attempt: Attempt) =>
+    env.jmap.call(["mail"], [["Email/set", {}]], signal, { attempt });
+
+  test("a request waits until Stalwart takes it", async () => {
+    env.stalwart.jmap = (calls) =>
+      env.stalwart.jmapRequests.length < 3
+        ? busy()
+        : calls.map(([name, , id]) => [name, {}, id]);
+    expect(await codeOf(write(signal(), fresh()))).toBe("none");
+    expect(env.stalwart.jmapRequests).toHaveLength(3);
+  });
+
+  test("a write that is cancelled while it waits was not sent", async () => {
+    env.stalwart.jmap = busy;
+    const cancel = new AbortController();
+    const attempt = fresh();
+    const cancelled = codeOf(write(cancel.signal, attempt));
+    await expect.poll(() => env.stalwart.jmapRequests.length).toBe(1);
+    await expect.poll(() => attempt.dispatched).toBe(false);
+    cancel.abort();
+    expect(await cancelled).toBe("UPSTREAM_UNAVAILABLE");
+    expect(attempt.dispatched).toBe(false);
+  });
+});
+
+test("a write that is too large for one request did not run", async () => {
+  env.stalwart.jmap = () =>
+    Response.json(
+      {
+        type: "urn:ietf:params:jmap:error:limit",
+        status: 400,
+        detail: "The request is larger than the server is willing to process.",
+        limit: "maxSizeRequest",
+      },
+      { status: 400 },
+    );
+  const attempt = fresh();
+  const text = "가".repeat(1000);
+  const error = await env.jmap
+    .call(["mail"], [["Email/set", { text }]], signal(), { attempt })
+    .catch((error: unknown) => error);
+  expect(error).toMatchObject({ code: "WRITE_REJECTED" });
+  const { size } = (error as SafeError).details as { size: number };
+  expect(size).toBeGreaterThan(3000);
+  expect(size).toBeLessThan(3300);
+  expect(attempt.dispatched).toBe(false);
+  expect(env.stalwart.jmapRequests).toHaveLength(1);
+});
+
 test("a write records its methods and whether it was answered, nothing else", async () => {
   const { logger, records, flush } = captureLogs();
   env.stop();
