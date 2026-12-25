@@ -5,6 +5,8 @@ const messages = {
     "The mail server refused this server's password; it may have been revoked. The operator must issue a new one and restart the server.",
   NOT_FOUND:
     "The requested item does not exist or is not visible to this account.",
+  RESULT_TOO_LARGE:
+    "The result would have details.size bytes, and clients take at most details.limit in one answer, so nothing of it is returned. For pim_get_email, leave include_html out or give max_body_bytes. For another tool, ask for less. What does not fit has to be opened in another client.",
   INVALID_REQUEST: "The mail server rejected the request as invalid.",
   CURSOR_INVALID: "Cursor does not match this request.",
   PARTICIPANTS_REFUSED:
@@ -39,6 +41,8 @@ const messages = {
     "The mail server refused every recipient, so nobody gets this email. It is in Drafts as details.email_id: correct that draft instead of writing a new one.",
   PARTLY_APPLIED:
     "Part of this change applied before a later step failed. Do not repeat the call. details names the steps that applied, the step that failed and the IDs.",
+  IDENTITY_REQUIRED:
+    "No identity of this account has the From address of this draft, so the mail server would send it under another address without saying so. Choose one from pim_list_identities: give it as identity_id to send with From as it is, or to pim_update_draft to change From as well. Nothing was changed.",
   DRAFT_CONTENT_REFUSED:
     "The draft has an attachment, more than one part, an HTML part, a named group of recipients, several To, Cc or Bcc headers, or a header that this tool would lose, such as Reply-To or a priority. Change it in the mail client that wrote it, or write a new draft with pim_create_draft. Nothing was changed.",
   WRITE_REJECTED: "The mail server refused the change. Nothing was changed.",
@@ -71,10 +75,17 @@ export interface WriteDetails {
   [id: `${string}_id`]: string;
 }
 
+export interface SizeDetails {
+  size: number;
+  limit?: number;
+}
+
+type Details = WriteDetails | SizeDetails;
+
 export class SafeError extends Error {
   readonly code: ErrorCode;
-  readonly details: WriteDetails | undefined;
-  constructor(code: ErrorCode, details?: WriteDetails) {
+  readonly details: Details | undefined;
+  constructor(code: ErrorCode, details?: Details) {
     super(messages[code]);
     this.code = code;
     this.details = details;

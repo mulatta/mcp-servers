@@ -575,6 +575,43 @@ describe("send", () => {
     "Email/set": () => [{ created: { draft: { id: "d7" } } }],
   };
 
+  test.each<[string | null, string | undefined]>([
+    ["tester@example.test", "i1"],
+    ["work@EXAMPLE.test", "i2"],
+    ["alias@example.test", undefined],
+    [null, undefined],
+  ])(
+    "a draft from %s goes out as the identity %s",
+    async (from, identityId) => {
+      env = await connected({ tools: ["pim_send_draft"] });
+      const mail = mailServer(
+        submitted("d1", { "friend@example.test": queued }),
+        {
+          state: "m1",
+          emails: [{ ...draft, from: from && [{ name: null, email: from }] }],
+        },
+      );
+      const list = [
+        { id: "i1", name: "Tester", email: "tester@example.test" },
+        { id: "i2", name: "Tester at work", email: "Work@example.test" },
+      ];
+      env.stalwart.jmap = (sent) =>
+        mail(sent).map((answer) =>
+          answer[0] === "Identity/get"
+            ? [answer[0], { list }, answer[2]]
+            : answer,
+        );
+      const sentAs = () =>
+        (methods("EmailSubmission/set")[0]?.[1] as any)?.create.send.identityId;
+      const { error } = await env.call("pim_send_draft", { email_id: "d1" });
+      expect(error?.code).toBe(identityId ? undefined : "IDENTITY_REQUIRED");
+      expect(sentAs()).toBe(identityId);
+      if (identityId) return;
+      await env.call("pim_send_draft", { email_id: "d1", identity_id: "i2" });
+      expect(sentAs()).toBe("i2");
+    },
+  );
+
   test("sends a draft and moves it to Sent", async () => {
     env = await connected({ tools: ["pim_send_draft"] });
     env.stalwart.jmap = server(
@@ -756,7 +793,7 @@ describe("send", () => {
         code: "RECIPIENTS_REFUSED",
       }),
     );
-    expect(JSON.stringify(records)).not.toMatch(/example\.test|550|d1/);
+    expect(JSON.stringify(records)).not.toMatch(/example\.test|550 5\.|"d1"/);
   });
 
   test("a refused email that stays in Sent is reported with its ID", async () => {

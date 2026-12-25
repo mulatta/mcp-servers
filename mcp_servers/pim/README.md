@@ -110,7 +110,7 @@ in front.
 | ------------------------ | ----------------------------------------------------- | -------------- |
 | `pim_list_mailboxes` | Mailboxes with role, parent and counts | None |
 | `pim_search_emails` | Email summaries, newest first | None |
-| `pim_get_email` | One email: headers, readable body, attachment metadata | `email_id` |
+| `pim_get_email` | One email: headers, readable body, attachment metadata, and its HTML on request | `email_id` |
 | `pim_get_thread` | A conversation's summaries, oldest first | `thread_id` |
 | `pim_list_identities` | Addresses the account may send as | None |
 | `pim_list_calendars` | Calendars and the default one | None |
@@ -135,9 +135,20 @@ is the next position bound to the inputs, not a snapshot.
   0.15 does not find a PDF by it.
 - **Tags** are Bulwark webmail labels, stored as the keyword `$label:<id>`. Only
   the ID is shown; tag names and colours live in Bulwark's own settings.
-- `pim_get_email` returns the text body cut at `max_body_bytes` (default 20000).
-  An HTML-only body is converted to plain text; attachment contents are not
-  returned.
+- `pim_get_email` returns the whole text of the body. An HTML-only body is converted
+  to plain text; attachment contents are not returned. `include_html` adds the HTML
+  as it is stored in `body.html`, or null when there is none. It is off by default,
+  because HTML is often many times longer than its text. `undecoded` says that Stalwart
+  could not read the charset or the encoding of a part. The signs U+FFFD in it stand for
+  letters that are missing and are no content. HTML that names a charset other than UTF-8
+  while its header names none counts too, because Stalwart can show wrong letters for it.
+- Nothing that a tool reads is cut. Claude Code, Hermes and Pi move a long result into
+  a file, and the model reads on from there. For a client that does not,
+  `max_body_bytes` cuts each part of the body, so an email with several can return
+  more than that, and `truncated` says that one was cut. A result above 16 MiB is
+  refused with `RESULT_TOO_LARGE`, because Claude Code takes no larger HTTP response.
+  A result is in the response twice, as an object and as text, so a body can have about
+  8 million characters.
 - `pim_search_events` needs both ends of a range at most 365 days apart and
   lists each occurrence of a recurring event with its own `event_id`; the
   series is `base_event_id`. `utc_start` and `utc_end` are computed by Stalwart.
@@ -297,6 +308,7 @@ steps are `store_draft`, `submit`, `file_in_sent`, `check_recipients`,
 | ----------------------- | --------------------------------------------------------------------------- |
 | `AUTH_REQUIRED` | Stalwart refused the password, which may be revoked. Issue a new one and restart. |
 | `NOT_FOUND` | The item does not exist or this account cannot see it. |
+| `RESULT_TOO_LARGE` | The result of a read would make a response above 16 MiB, and nothing of it is returned. `details` has the `size` and the `limit` in bytes. For `pim_get_email`, leave `include_html` out or give `max_body_bytes`. |
 | `INVALID_REQUEST` | Stalwart rejected the input. |
 | `CURSOR_INVALID` | The cursor does not belong to these inputs. Start without a cursor. |
 | `PARTICIPANTS_REFUSED` | The event has participants, and this server does not change such events. Nothing was changed. |
@@ -305,6 +317,7 @@ steps are `store_draft`, `submit`, `file_in_sent`, `check_recipients`,
 | `LOCATION_REFUSED` | The event has several locations, or one with more than a name, which a new one would drop. Nothing was changed. |
 | `EXCEPTIONS_REFUSED` | Single dates of the series were cancelled, changed or added, and would not move with it. Leave `start`, `time_zone` and `all_day` out. Nothing was changed. |
 | `NOT_A_DRAFT` | The email is not a draft in Drafts. Nothing was changed. |
+| `IDENTITY_REQUIRED` | No identity has the From address of the draft. Pass `identity_id`, whose address the mail servers then see and to which bounces go. Nothing was changed. |
 | `DRAFT_CONTENT_REFUSED` | The draft has an attachment, an HTML part, a named group of recipients, several To, Cc or Bcc headers, or a header that the tool would lose. Nothing was changed. |
 | `NOT_IN_TRASH` | An email to destroy is not solely in Trash or Junk. Nothing was changed. |
 | `TRASH_REFUSED` | Mail is not filed in Trash or Junk while it stays elsewhere, because Stalwart later deletes it everywhere. Nothing was changed. |
@@ -345,5 +358,4 @@ addresses, IDs, subjects and bodies have no field and are never logged.
 ## Verification status
 
 [docs/verification.md](docs/verification.md) records each run. Every tool has been checked
-against a real Stalwart 0.15.5 in the NixOS VM test; on the production server,
-only the read tools have been checked, without `pim_validate_sieve_script`.
+against a real Stalwart 0.15.5 in the NixOS VM test.

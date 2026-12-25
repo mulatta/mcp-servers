@@ -1,6 +1,6 @@
 # Runs the flakelet artifact against a real Stalwart 0.15 on one VM, with
 # accounts in a Kanidm LDAP directory that accepts only per-application
-# passwords, as planned for the cask host: every tool over HTTP on a
+# passwords: every tool over HTTP on a
 # throwaway account signed in with its own application password, then
 # revoking that password while the account's other clients keep working.
 {
@@ -59,7 +59,6 @@ in
     services.kanidm = {
       server.enable = true;
       client.enable = true;
-      # The cask host's version; move with it.
       package = pkgs.kanidmWithSecretProvisioning_1_12;
       client.settings.uri = "https://${idmDomain}";
       server.settings = {
@@ -108,7 +107,6 @@ in
         email.auto-expunge = "1s";
         # Stalwart 0.15.5 asks the directory again only while a cached sign-in is younger than this.
         oauth.expiry.token = "5s";
-        # PostgreSQL for everything, as on the cask host.
         store.postgresql = {
           type = "postgresql";
           host = "/run/postgresql";
@@ -126,7 +124,7 @@ in
           lookup = "postgresql";
           directory = "kanidm";
         };
-        # The cask host's directory, binding through the Kanidm application
+        # A directory that binds through the Kanidm application
         # "mail": Kanidm then accepts only that application's passwords,
         # which each person issues per client and can revoke one by one.
         # The entry UUID stands in for the account secret since Kanidm does
@@ -310,7 +308,7 @@ in
             f"-H 'Content-Type: application/json' -d '{json.dumps(principal)}'"
         )
 
-    with subtest("domain as provisioned on cask"):
+    with subtest("the domain"):
         manage({"type": "domain", "name": "example.org"})
 
     with subtest("the server signs in with its application password"):

@@ -158,6 +158,24 @@ only its text changes, and it stops delivering mail when a reply is turned on
 before it has any content. Another client can write an HTML body, which counts
 as text. A new text removes the HTML body, and the result says so.
 
+### Reading
+
+- **A read is not cut.** An email comes with its whole text. Clients such as Claude
+  Code and Pi move a long result into a file, and the model reads on from there. What
+  the server had cut before would be missing in that file. `max_body_bytes` stays for
+  clients that cannot do this.
+- **The HTML of an email comes on request.** It would push an ordinary email over the
+  length at which clients move a result into a file. An agent asks for it when the
+  formatting or the links matter.
+- **A result that a client would not take is refused.** Claude Code takes an HTTP
+  response of at most 16 MiB, and a result is in it twice, as an object and as text.
+  A larger one is `RESULT_TOO_LARGE` with its size, for every tool that reads.
+- **A body that Stalwart could not read is marked, not guessed.** Old mail can name its
+  charset only inside the HTML, where Stalwart does not look. A wrong guess would show
+  other words without a sign, so `undecoded` says that letters are missing. It also says
+  so when only the HTML names another charset than UTF-8, because some bytes of the one
+  are letters of the other.
+
 ### Sending
 
 Stalwart accepts a submission even when it refuses every recipient, so an
@@ -167,8 +185,13 @@ accepted submission is not a sent mail.
   reply for a refusal. Queued is not delivered: another mail server can still
   refuse the message later, and the tool description says so.
 - When every recipient is refused, the call is an error and the message is back
-  in Drafts.
+  in Drafts. The error names the refused addresses, also those in Bcc: the caller
+  owns the draft and can read them there, and without them nobody could correct it.
 - When some are refused, the call succeeds and names them.
+- A stored draft is sent under the identity that has its From address, whatever the
+  case of the letters. When there is none, the call is refused and asks for
+  `identity_id`. Another identity would show its address to the mail servers and get
+  the bounces, and nobody would have chosen that.
 - Stalwart files the message in Sent as part of the submission. Filing it
   afterwards would leave a sent message in Drafts if the server stopped in
   between, and the agent could then send it twice.
@@ -270,8 +293,8 @@ belief about the server, so knowledge of Stalwart has one direction:
 1. The fake server in the protocol tests answers with shapes that the VM test
    has seen, never with shapes taken from a specification.
 
-Names of event properties are one list, copied from the parser that the deployed
-version uses. Requests and answers both use that list.
+Names of event properties are one list, copied from the parser that Stalwart
+0.15.5 uses. Requests and answers both use that list.
 
 A type is worth its lines when it makes a known fault impossible to write. The
 vacation reply is one: a reply that is on always has its text. Separate types

@@ -4,7 +4,7 @@ Behaviour of Stalwart that this server depends on. Source statements were
 checked against Stalwart 0.15.5 (`stalwart_0_15` in the pinned nixpkgs);
 behaviour statements come from the NixOS VM test, which runs that version with
 PostgreSQL storage and a Kanidm 1.12 LDAP directory that binds through a Kanidm
-application, as planned for the production host.
+application.
 
 ## Authentication
 
@@ -44,9 +44,9 @@ application, as planned for the production host.
   sending a refused password.
 - OAuth (not used): tokens are signed, not stored, and nothing lists or revokes
   them one by one; refresh grants do not check the client's registration.
-  Without a fixed `oauth.key`, and with `oauth.*` in `config.local-keys` as on
-  the production host, Stalwart generates a new signing key at every start
-  and every token stops working.
+  Without a fixed `oauth.key`, and with `oauth.*` in `config.local-keys`,
+  Stalwart generates a new signing key at every start and every token stops
+  working.
 
 ## Session
 
@@ -59,8 +59,8 @@ application, as planned for the production host.
 
 ## Where Stalwart 0.15 departs from the specifications
 
-The VM test or the live read check found each of these, except where a row says
-"source only", and a protocol test covers the effect on this server.
+The VM test found each of these, except where a row says "source only", and a
+protocol test covers the effect on this server.
 
 **Fixed in** is the first release whose source no longer has the behaviour. It
 comes from reading the release tags up to 1.3.2, not from running them. The

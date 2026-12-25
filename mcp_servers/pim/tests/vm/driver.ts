@@ -1,5 +1,5 @@
 // Drives a running pim-mcp over HTTP against a real Stalwart: in the NixOS
-// VM test, and on the live server's test account (tests/live/run.ts).
+// VM test, and on a test account of a live server (tests/live/run.ts).
 // It exercises every tool, read and write, removes what it made, and
 // prints step names and codes only.
 import { setTimeout as sleep } from "node:timers/promises";
@@ -124,6 +124,25 @@ async function jmap(method: string, args: Result): Promise<Result> {
   });
   return ((await response.json()) as Result).methodResponses[0][1];
 }
+async function importEmail(
+  message: string,
+  mailbox: string,
+  keywords: Record<string, boolean> = {},
+): Promise<string> {
+  const { created } = await jmap("Blob/upload", {
+    create: { mail: { data: [{ "data:asText": message }] } },
+  });
+  const imported = await jmap("Email/import", {
+    emails: {
+      mail: {
+        blobId: created.mail.id,
+        mailboxIds: { [mailbox]: true },
+        keywords,
+      },
+    },
+  });
+  return imported.created.mail.id;
+}
 
 const marker = `pim-vm-${crypto.randomUUID().slice(0, 8)}`;
 const word = marker.replaceAll("-", "");
@@ -229,6 +248,72 @@ await step("send", async () => {
   );
 });
 
+await step("a whole email", async () => {
+  const lines = (count: number) =>
+    Array.from({ length: count }, (_, n) => `line ${n} `.padEnd(70, "x"));
+  const text = lines(4000);
+  const html = [
+    '<html><body style="color: #123456">',
+    ...text.map((line) => `<p>${line} 가</p>`),
+    "</body></html>",
+  ].join("\n");
+  const email_id = await importEmail(
+    [
+      `From: ${friend}`,
+      `To: ${self}`,
+      `Subject: ${marker} whole`,
+      "MIME-Version: 1.0",
+      "Content-Type: multipart/alternative; boundary=cut",
+      "",
+      "--cut",
+      "Content-Type: text/plain",
+      "",
+      ...text,
+      "--cut",
+      "Content-Type: text/html; charset=utf-8",
+      "",
+      ...html.split("\n"),
+      "--cut--",
+      "",
+    ].join("\r\n"),
+    roles.inbox!,
+  );
+  const { body } = await call("pim_get_email", { email_id });
+  check(
+    body.text === text.join("\n") && !body.truncated && !("html" in body),
+    `the whole text: ${body.text.length} characters`,
+  );
+  const both = await call("pim_get_email", { email_id, include_html: true });
+  check(
+    both.body.html === html && both.body.text === body.text,
+    `the HTML as it is stored: ${both.body.html.length} characters`,
+  );
+  const limit = { max_body_bytes: 1000 };
+  const cut = await call("pim_get_email", { email_id, ...limit });
+  check(
+    cut.body.truncated && cut.body.text.length <= 1000,
+    "a limit cuts the text",
+  );
+
+  const huge = await importEmail(
+    [
+      `From: ${friend}`,
+      `To: ${self}`,
+      `Subject: ${marker} huge`,
+      "",
+      ...lines(118_000),
+    ].join("\r\n"),
+    roles.inbox!,
+  );
+  const { size, limit: most } = await refused(
+    "RESULT_TOO_LARGE",
+    "pim_get_email",
+    { email_id: huge },
+  );
+  check(size > most && most < 16 * 1024 * 1024, `the size: ${size}`);
+  await call("pim_get_email", { email_id: huge, ...limit });
+});
+
 await step("reply and send a draft", async () => {
   const reply = await call("pim_create_draft", {
     to: [{ email: friend }],
@@ -332,6 +417,15 @@ await step("drafts of other clients", async () => {
     last.cc.length === 0 && last.bcc[0]?.email === hidden.email,
     "an empty cc removes it",
   );
+  await refused("IDENTITY_REQUIRED", "pim_send_draft", {
+    email_id: cleared.email_id,
+  });
+  const loud = await store({
+    from: [{ name: "Tester", email: self.toUpperCase() }],
+    subject: `${marker} capitals`,
+  });
+  const sent = await call("pim_send_draft", { email_id: loud.email_id });
+  check(sent.recipients[0].status === "queued", "sent without identity_id");
 
   const file = await upload("application/pdf", "%PDF-1.4 synthetic");
   const raw = await upload(

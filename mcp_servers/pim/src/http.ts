@@ -94,8 +94,8 @@ export async function startHttp(jmap: Jmap, options: HttpOptions) {
   const server = await serve({
     hostname: options.hostname,
     port: options.port,
-    // A client that never closes half-closed keep-alive sockets exhausted
-    // the relay in front of this server, and stateless JSON answers gain
+    // A client that never closes half-closed keep-alive sockets can exhaust
+    // a relay in front of this server, and stateless JSON answers gain
     // nothing from reuse, so every response, including rejections, ends its
     // connection.
     async fetch(request) {

@@ -187,13 +187,42 @@ export const searchEmails = tool({
   },
 });
 
-const bodyPart = z.object({ partId: z.string().nullable(), type: z.string() });
+const bodyPart = z.object({
+  partId: z.string().nullable(),
+  type: z.string(),
+  charset: z.string().nullish(),
+});
 const attachment = z.object({
   blobId: z.string().nullable(),
   name: z.string().nullable(),
   type: z.string(),
   size: z.number().int().nonnegative(),
 });
+const bodyValue = z.object({
+  value: z.string(),
+  isTruncated: z.boolean(),
+  isEncodingProblem: z.boolean().optional(),
+});
+const namesOtherCharset = (html: string) =>
+  /<meta\b[^<>]*\bcharset\s*=\s*["']?\s*(?!utf-?8\b)[\w-]/i.test(html);
+/**
+ * Stalwart does not report an unknown charset, but its characters become
+ * U+FFFD. It reports us-ascii for a part whose header names no charset, reads
+ * it as UTF-8 and does not look for a charset in the HTML.
+ */
+export const isUndecoded = (
+  {
+    type,
+    charset,
+  }: { type: string | null; charset?: string | null | undefined },
+  { value, isEncodingProblem }: z.infer<typeof bodyValue>,
+) =>
+  isEncodingProblem === true ||
+  value.includes("\uFFFD") ||
+  (type === "text/html" &&
+    (!charset || charset === "us-ascii") &&
+    /[^\x00-\x7f]|\x1b/.test(value) &&
+    namesOtherCharset(value));
 const fullEmail = z.object({
   cc: addresses,
   bcc: addresses,
@@ -203,10 +232,8 @@ const fullEmail = z.object({
   inReplyTo: z.array(z.string()).nullable(),
   references: z.array(z.string()).nullable(),
   textBody: z.array(bodyPart),
-  bodyValues: z.record(
-    z.string(),
-    z.object({ value: z.string(), isTruncated: z.boolean() }),
-  ),
+  htmlBody: z.array(bodyPart).optional(),
+  bodyValues: z.record(z.string(), bodyValue),
   attachments: z.array(attachment),
 });
 
@@ -214,10 +241,11 @@ export const getEmail = tool({
   name: "pim_get_email",
   effect: "read",
   description:
-    "Read one email by ID: summary fields plus cc, bcc, reply-to, message headers, the readable body and attachment metadata (attachment contents are not returned). An HTML-only body is converted to plain text. The body is cut at max_body_bytes (default 20000) and marked truncated.",
+    "Read one email by ID: summary fields plus cc, bcc, reply-to, message headers, the readable body and attachment metadata (attachment contents are not returned). An HTML-only body is converted to plain text. The body comes whole. include_html adds body.html, the HTML as it is stored, or null when the email has none; it is often many times longer than the text, so ask for it only when you need the formatting or the links. max_body_bytes is for a client that cannot take a long result: it cuts each part of the body there, so a body of several can be longer, and truncated says that one was cut. undecoded says that the mail server could not read the charset or the encoding of a part, so signs such as U+FFFD, or wrong letters, stand in place of the right ones. Do not take them for content. An email whose result would be larger than 16 MiB is refused with RESULT_TOO_LARGE.",
   input: {
     email_id: id,
-    max_body_bytes: z.number().int().min(1000).max(200_000).default(20_000),
+    include_html: z.boolean().default(false),
+    max_body_bytes: z.number().int().min(1000).optional(),
   },
   async run(input, { jmap, signal }) {
     const [result] = await jmap.call(
@@ -237,10 +265,12 @@ export const getEmail = tool({
               "inReplyTo",
               "references",
               "textBody",
+              ...(input.include_html ? ["htmlBody"] : []),
               "attachments",
               "bodyValues",
             ],
             fetchTextBodyValues: true,
+            ...(input.include_html ? { fetchHTMLBodyValues: true } : {}),
             maxBodyValueBytes: input.max_body_bytes,
           },
         ],
@@ -251,8 +281,11 @@ export const getEmail = tool({
     const value = entry(list, input.email_id);
     if (!value) throw new SafeError("NOT_FOUND");
     const email = expect(fullEmail, value);
-    const parts = email.textBody.filter(
-      (part) => part.partId && email.bodyValues[part.partId],
+    const hasValue = (part: z.infer<typeof bodyPart>) =>
+      !!part.partId && !!email.bodyValues[part.partId];
+    const parts = email.textBody.filter(hasValue);
+    const pages = (email.htmlBody ?? []).filter(
+      (part) => part.type === "text/html" && hasValue(part),
     );
     const html = parts.some((part) => part.type === "text/html");
     const text = parts
@@ -273,9 +306,21 @@ export const getEmail = tool({
       body: {
         text,
         format: html ? "html_converted" : "text",
-        truncated: parts.some(
+        truncated: [...parts, ...pages].some(
           (part) => email.bodyValues[part.partId!]!.isTruncated,
         ),
+        undecoded: [...parts, ...pages].some((part) =>
+          isUndecoded(part, email.bodyValues[part.partId!]!),
+        ),
+        ...(input.include_html
+          ? {
+              html: pages.length
+                ? pages
+                    .map((part) => email.bodyValues[part.partId!]!.value)
+                    .join("\n")
+                : null,
+            }
+          : {}),
       },
       attachments: email.attachments.map(({ blobId, name, type, size }) => ({
         blob_id: blobId,
