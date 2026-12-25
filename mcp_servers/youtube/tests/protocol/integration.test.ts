@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { requiredArguments } from "../fixtures/comments.ts";
 import { libraryServer } from "../fixtures/library-server.ts";
-import { resultSchema } from "../../src/youtube/normalize.ts";
+import { resultSchemas } from "../../src/results.ts";
 import { readToolNames, toolNames } from "../../src/server.ts";
 import { validDiagnostic } from "../../src/observability/logger.ts";
 
@@ -80,7 +80,7 @@ for (const level of ["info", "debug"] as const)
         });
         responses.push(result);
         expect(result.isError).not.toBe(true);
-        const output = resultSchema.parse(result.structuredContent);
+        const output = resultSchemas[name].parse(result.structuredContent);
         expect(output.account_id).toBe("UCaaaaaaaaaaaaaaaaaaaaaa");
         expect(output.items).toHaveLength(1);
         expect(result.content).toEqual([

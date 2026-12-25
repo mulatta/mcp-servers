@@ -45,13 +45,13 @@ test("a comment carries its text, author and counts", () => {
 test("comments keep the page's order, not the order of their data", () => {
   const page = comments(
     firstPage(
-      [thread("Uga"), thread("Ugb"), more("fixture-next")],
-      [entity("Ugb"), entity("Uga")],
+      [thread("UgaFixture01"), thread("UgbFixture01"), more("fixture-next")],
+      [entity("UgbFixture01"), entity("UgaFixture01")],
     ),
   );
   expect(page.items).toMatchObject([
-    { comment_id: "Uga" },
-    { comment_id: "Ugb" },
+    { comment_id: "UgaFixture01" },
+    { comment_id: "UgbFixture01" },
   ]);
   expect(page.continuation).toBe("fixture-next");
 });
@@ -60,9 +60,9 @@ test("pinned, owner and own comments are marked, and blank counts are zero", () 
   expect(
     comments(
       firstPage(
-        [thread("Uga", { pinnedText: "Pinned by @fixture" })],
+        [thread("UgaFixture01", { pinnedText: "Pinned by @fixture" })],
         [
-          entity("Uga", {
+          entity("UgaFixture01", {
             author: { isCreator: true, isCurrentUser: true },
             toolbar: { likeCountNotliked: " ", replyCount: "" },
           }),
@@ -82,9 +82,12 @@ test("pinned, owner and own comments are marked, and blank counts are zero", () 
 
 test("replies continue behind a button", () => {
   const page = comments(
-    appended([reply("Uga.b"), moreButton("fixture-next")], [entity("Uga.b")]),
+    appended(
+      [reply("UgaFixture01.bFixture01"), moreButton("fixture-next")],
+      [entity("UgaFixture01.bFixture01")],
+    ),
   );
-  expect(page.items).toMatchObject([{ comment_id: "Uga.b" }]);
+  expect(page.items).toMatchObject([{ comment_id: "UgaFixture01.bFixture01" }]);
   expect(page.continuation).toBe("fixture-next");
 });
 
@@ -92,8 +95,8 @@ test("a later page may hold a filter entry, which is skipped", () => {
   expect(
     comments(
       appended(
-        [thread("Uga"), { commentFilterContextViewModel: {} }],
-        [entity("Uga")],
+        [thread("UgaFixture01"), { commentFilterContextViewModel: {} }],
+        [entity("UgaFixture01")],
       ),
     ).items,
   ).toHaveLength(1);
@@ -117,15 +120,15 @@ const otherData = [
 ];
 test.each([
   ["an unknown entry", [{ fixture: {} }]],
-  ["a second continuation", [thread("Uga"), more("a"), more("b")]],
+  ["a second continuation", [thread("UgaFixture01"), more("a"), more("b")]],
 ])("%s is refused beside data of other kinds", (_, items) => {
   expect(() =>
-    comments(firstPage(items, [entity("Uga"), ...otherData])),
+    comments(firstPage(items, [entity("UgaFixture01"), ...otherData])),
   ).toThrow(expect.objectContaining({ code: "UPSTREAM_CHANGED" }));
 });
 
 test.each([
-  ["a comment without its data", firstPage([thread("Uga")])],
+  ["a comment without its data", firstPage([thread("UgaFixture01")])],
   ["an unknown entry", firstPage([{ fixture: {} }])],
   ["an unknown action", { onResponseReceivedEndpoints: [{ fixture: {} }] }],
   ["an empty action list", { onResponseReceivedEndpoints: [] }],
@@ -197,8 +200,11 @@ test("comments are read from /next only, page by page", async () => {
         continuation === undefined
           ? accountPage("UCaaaaaaaaaaaaaaaaaaaaaa")
           : continuation === "fixture-next"
-            ? appended([thread("Ugb")], [entity("Ugb")])
-            : firstPage([thread("Uga"), more("fixture-next")], [entity("Uga")]),
+            ? appended([thread("UgbFixture01")], [entity("UgbFixture01")])
+            : firstPage(
+                [thread("UgaFixture01"), more("fixture-next")],
+                [entity("UgaFixture01")],
+              ),
       );
     },
   );
@@ -206,8 +212,8 @@ test("comments are read from /next only, page by page", async () => {
   const first = await value.page(source, signal);
   const second = await value.page(source, signal, first.continuation!);
   expect([...first.items, ...second.items]).toMatchObject([
-    { comment_id: "Uga" },
-    { comment_id: "Ugb" },
+    { comment_id: "UgaFixture01" },
+    { comment_id: "UgbFixture01" },
   ]);
   expect(requests.slice(1)).toEqual([
     ["/youtubei/v1/next", commentsBody(source).continuation],

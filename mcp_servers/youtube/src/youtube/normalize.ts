@@ -1,21 +1,21 @@
 import { z } from "zod";
 import { SafeError } from "../errors.ts";
-import type { Cursor } from "../request.ts";
 import {
   actsOn,
+  channelId,
   channelVideosParams,
+  commentOrReplyId,
+  playlistId,
+  videoId,
   type BrowseSource,
+  type ChannelId,
   type ChannelSort,
+  type Kind,
   type Privacy,
 } from "./source.ts";
 
-const playlistSummary = z.strictObject({
-  playlist_id: z.string().nullable(),
-  title: z.string().nullable(),
-  video_count: z.number().int().nonnegative().nullable(),
-});
-const videoSummary = z.strictObject({
-  video_id: z.string().nullable(),
+const video = z.strictObject({
+  video_id: videoId.nullable(),
   title: z.string().nullable(),
   channel_name: z.string().nullable(),
   availability: z
@@ -24,30 +24,15 @@ const videoSummary = z.strictObject({
   // Null means YouTube showed no progress, which covers both unwatched and unknown.
   watched_percent: z.number().int().min(0).max(100).nullable(),
   duration_seconds: z.number().int().nonnegative().nullable(),
-  group_label: z.string().nullable().optional(),
-  published_text: z.string().nullable().optional(),
-  channel_id: z.string().nullable().optional(),
-  is_upcoming: z.boolean().optional(),
 });
-const channelSummary = z.strictObject({
-  channel_id: z.string().nullable(),
-  title: z.string().nullable(),
-  handle: z.string().nullable(),
-  subscriber_count_text: z.string().nullable(),
-  notification: z.enum(["all", "personalized", "none"]).nullable(),
+const channelVideo = video.extend({
+  channel_name: z.null(),
+  published_text: z.string().nullable(),
 });
-const notificationSummary = z.strictObject({
-  title: z.string().nullable(),
-  message: z.string().nullable(),
-  sent_text: z.string().nullable(),
-  is_read: z.boolean().nullable(),
-  video_id: z.string().nullable(),
-  url: z.string().nullable(),
-});
-const commentSummary = z.strictObject({
-  comment_id: z.string().nullable(),
+const comment = z.strictObject({
+  comment_id: commentOrReplyId.nullable(),
   author_name: z.string().nullable(),
-  author_channel_id: z.string().nullable(),
+  author_channel_id: channelId.nullable(),
   is_channel_owner: z.boolean().nullable(),
   is_mine: z.boolean().nullable(),
   is_pinned: z.boolean(),
@@ -56,30 +41,46 @@ const commentSummary = z.strictObject({
   like_count_text: z.string().nullable(),
   reply_count_text: z.string().nullable(),
 });
-export const resultSchema = z.strictObject({
-  account_id: z.string().min(1),
-  items: z.array(
-    z.union([
-      playlistSummary,
-      videoSummary,
-      channelSummary,
-      notificationSummary,
-      commentSummary,
-    ]),
-  ),
-  next_cursor: z.string().nullable(),
-  has_more: z.boolean(),
-});
-export type Item =
-  | z.infer<typeof playlistSummary>
-  | z.infer<typeof videoSummary>
-  | z.infer<typeof channelSummary>
-  | z.infer<typeof notificationSummary>
-  | z.infer<typeof commentSummary>;
+export const itemSchemas = {
+  playlists: z.strictObject({
+    playlist_id: playlistId.nullable(),
+    title: z.string().nullable(),
+    video_count: z.number().int().nonnegative().nullable(),
+  }),
+  videos: video,
+  history: video.extend({ group_label: z.string().nullable() }),
+  channels: z.strictObject({
+    channel_id: channelId.nullable(),
+    title: z.string().nullable(),
+    handle: z.string().nullable(),
+    subscriber_count_text: z.string().nullable(),
+    notification: z.enum(["all", "personalized", "none"]).nullable(),
+  }),
+  channel_videos: channelVideo,
+  channel_search: channelVideo,
+  subscription_feed: video.extend({
+    published_text: z.string().nullable(),
+    channel_id: channelId.nullable(),
+    is_upcoming: z.boolean(),
+  }),
+  notifications: z.strictObject({
+    title: z.string().nullable(),
+    message: z.string().nullable(),
+    sent_text: z.string().nullable(),
+    is_read: z.boolean().nullable(),
+    video_id: videoId.nullable(),
+    url: z.string().nullable(),
+  }),
+  comments: comment,
+  comment_replies: comment,
+} satisfies Record<Kind, z.ZodObject>;
+export type Item<K extends Kind = Kind> = z.output<(typeof itemSchemas)[K]>;
 const tokenSchema = z.string().min(1).brand<"ContinuationToken">();
 export type ContinuationToken = z.output<typeof tokenSchema>;
-export type Page = { items: Item[]; continuation: ContinuationToken | null };
-export type Result = z.infer<typeof resultSchema>;
+export type Page<K extends Kind = Kind> = {
+  items: Item<K>[];
+  continuation: ContinuationToken | null;
+};
 
 export type PlaylistDetails = {
   title: string | null;
@@ -122,19 +123,6 @@ export function playlistDetails(raw: unknown): PlaylistDetails {
       typeof metadata.description === "string" ? metadata.description : null,
     privacy: labels.size === 1 ? [...labels][0]! : null,
   };
-}
-
-export function resultEnvelope(
-  accountId: string,
-  items: Item[],
-  cursor: Cursor | null,
-): Result {
-  return resultSchema.parse({
-    account_id: accountId,
-    items,
-    next_cursor: cursor,
-    has_more: cursor !== null,
-  });
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -296,15 +284,15 @@ function published(
 }
 // Feed lockups link the channel name in their first metadata row; a
 // collaboration opens a dialog instead and has no single channel.
-function linkedChannel(rows: unknown[]): string | null {
+function linkedChannel(rows: unknown[]): ChannelId | null {
   const part = object(first(object(first(rows)).metadataParts));
   const runs = object(part.text).commandRuns;
-  const ids = new Set<string>();
+  const ids = new Set<ChannelId>();
   for (const run of Array.isArray(runs) ? runs : []) {
     const browseId = object(
       object(object(object(run).onTap).innertubeCommand).browseEndpoint,
     ).browseId;
-    const channel = id(browseId, /^UC[A-Za-z0-9_-]{22}$/);
+    const channel = id(channelId, browseId);
     if (channel) ids.add(channel);
   }
   return ids.size === 1 ? [...ids][0]! : null;
@@ -326,8 +314,11 @@ function badgeTexts(lockup: Record<string, unknown>): string[] {
   }
   return texts;
 }
-function id(value: unknown, pattern: RegExp): string | null {
-  return typeof value === "string" && pattern.test(value) ? value : null;
+function id<S extends z.ZodType>(
+  schema: S,
+  value: unknown,
+): z.output<S> | null {
+  return schema.safeParse(value).data ?? null;
 }
 function list(value: unknown): unknown[] {
   if (!Array.isArray(value)) throw new SafeError("UPSTREAM_CHANGED");
@@ -365,15 +356,144 @@ function continuationToken(
   return tokenSchema.parse([...tokens][0]);
 }
 
-export function normalize(
+type Node = Record<string, unknown>;
+type ListKind = Exclude<BrowseSource["kind"], "notifications">;
+
+function channelItem(n: Node): Item<"channels"> {
+  if (!n.channelRenderer) throw new SafeError("UPSTREAM_CHANGED");
+  const c = object(n.channelRenderer);
+  // YouTube now puts the handle in subscriberCountText and the size in videoCountText.
+  const handle = text(c.subscriberCountText);
+  const size = text(c.videoCountText);
+  return {
+    channel_id: id(channelId, c.channelId),
+    title: text(c.title),
+    handle: handle?.startsWith("@") ? handle : null,
+    subscriber_count_text: size && / subscribers?$/.test(size) ? size : null,
+    notification: notification(c),
+  };
+}
+
+function lockupMetadata(lockup: Node): Node {
+  return object(object(lockup.metadata).lockupMetadataViewModel);
+}
+
+function playlistItem(n: Node): Item<"playlists"> {
+  const lockup = object(n.lockupViewModel);
+  const p = object(n.gridPlaylistRenderer ?? n.playlistRenderer);
+  // Saved courses are listed beside playlists and are addressed by a playlist ID.
+  if (
+    !Object.keys(p).length &&
+    lockup.contentType !== "LOCKUP_CONTENT_TYPE_PLAYLIST" &&
+    lockup.contentType !== "LOCKUP_CONTENT_TYPE_COURSE"
+  )
+    throw new SafeError("UPSTREAM_CHANGED");
+  const count =
+    typeof p.videoCount === "string" && /^\d+$/.test(p.videoCount)
+      ? Number(p.videoCount)
+      : badgeCount(lockup);
+  return {
+    playlist_id: id(playlistId, p.playlistId ?? lockup.contentId),
+    title: text(p.title ?? lockupMetadata(lockup).title),
+    video_count: count,
+  };
+}
+
+type VideoSource = { v: Node; lockup: Node; rows: unknown[] };
+
+/** Null for a recommendation, which is not part of the list. */
+function videoItem<T extends object>(
+  n: Node,
+  more: (source: VideoSource) => T,
+): (Item<"videos"> & T) | null {
+  const v = object(
+    n.playlistVideoRenderer ?? n.videoRenderer ?? n.gridVideoRenderer,
+  );
+  const lockup = object(n.lockupViewModel);
+  const metadata = lockupMetadata(lockup);
+  const short = object(n.shortsLockupViewModel);
+  const { metadataRows } = object(
+    object(metadata.metadata).contentMetadataViewModel,
+  );
+  const rows = Array.isArray(metadataRows) ? metadataRows : [];
+  if (
+    !Object.keys(v).length &&
+    !n.shortsLockupViewModel &&
+    lockup.contentType !== "LOCKUP_CONTENT_TYPE_VIDEO" &&
+    lockup.contentType !== "LOCKUP_CONTENT_TYPE_SHORT"
+  )
+    throw new SafeError("UPSTREAM_CHANGED");
+  if (v.style === "PLAYLIST_VIDEO_RENDERER_STYLE_RECOMMENDED_VIDEO")
+    return null;
+  const title = text(
+    v.title ?? metadata.title ?? object(short.overlayMetadata).primaryText,
+  );
+  const shortEndpoint = object(object(short.onTap).innertubeCommand);
+  const vid = id(
+    videoId,
+    v.videoId ??
+      lockup.contentId ??
+      object(shortEndpoint.reelWatchEndpoint).videoId,
+  );
+  const availability =
+    title === "[Private video]"
+      ? "private"
+      : title === "[Deleted video]"
+        ? "deleted"
+        : v.isPlayable === false
+          ? "unavailable"
+          : vid
+            ? "available"
+            : null;
+  return {
+    video_id: vid,
+    title,
+    channel_name: text(
+      v.shortBylineText ??
+        v.ownerText ??
+        v.longBylineText ??
+        // Video lockups put the channel first in their metadata rows.
+        object(first(object(first(rows)).metadataParts)).text,
+    ),
+    availability,
+    watched_percent: watchedPercent(v, lockup),
+    duration_seconds: duration(v, lockup),
+    ...more({ v, lockup, rows }),
+  };
+}
+
+function channelVideoItem(n: Node): Item<"channel_videos"> | null {
+  return videoItem(n, ({ v, rows }) => ({
+    // On a channel's own tab the first lockup row holds views, not the channel.
+    channel_name: null,
+    published_text: published(v, rows),
+  }));
+}
+
+const itemReaders: {
+  [K in ListKind]: (n: Node, group: string | null) => Item<K> | null;
+} = {
+  playlists: playlistItem,
+  videos: (n) => videoItem(n, () => ({})),
+  history: (n, group) => videoItem(n, () => ({ group_label: group })),
+  channels: channelItem,
+  channel_videos: channelVideoItem,
+  channel_search: channelVideoItem,
+  subscription_feed: (n) =>
+    videoItem(n, ({ v, lockup, rows }) => ({
+      published_text: published(v, rows),
+      channel_id: linkedChannel(rows),
+      is_upcoming: badgeTexts(lockup).includes("Upcoming"),
+    })),
+};
+
+export function normalize<K extends ListKind>(
   raw: unknown,
-  kind: Exclude<BrowseSource["kind"], "notifications">,
+  kind: K,
   options: { continuation?: boolean } = {},
-): Page {
-  const page: Page = { items: [], continuation: null };
+): Page<K> {
+  const page: Page<K> = { items: [], continuation: null };
   let recognized = false;
-  const videoId = /^[A-Za-z0-9_-]{11}$/;
-  const playlistId = /^[A-Za-z0-9_-]{2,150}$/;
   function walk(node: unknown, group: string | null = null): void {
     const n = object(node);
     if (
@@ -533,110 +653,9 @@ export function normalize(
       recognized = true;
       return;
     }
-    const lockup = object(n.lockupViewModel);
-    const lockupMetadata = object(
-      object(lockup.metadata).lockupMetadataViewModel,
-    );
-    const lockupTitle = lockupMetadata.title;
-    if (kind === "channels") {
-      if (!n.channelRenderer) throw new SafeError("UPSTREAM_CHANGED");
-      const c = object(n.channelRenderer);
-      // YouTube now puts the handle in subscriberCountText and the size in videoCountText.
-      const handle = text(c.subscriberCountText);
-      const size = text(c.videoCountText);
-      page.items.push({
-        channel_id: id(c.channelId, /^UC[A-Za-z0-9_-]{22}$/),
-        title: text(c.title),
-        handle: handle?.startsWith("@") ? handle : null,
-        subscriber_count_text:
-          size && / subscribers?$/.test(size) ? size : null,
-        notification: notification(c),
-      });
-    } else if (kind === "playlists") {
-      const p = object(n.gridPlaylistRenderer ?? n.playlistRenderer);
-      // Saved courses are listed beside playlists and are addressed by a playlist ID.
-      if (
-        !Object.keys(p).length &&
-        lockup.contentType !== "LOCKUP_CONTENT_TYPE_PLAYLIST" &&
-        lockup.contentType !== "LOCKUP_CONTENT_TYPE_COURSE"
-      )
-        throw new SafeError("UPSTREAM_CHANGED");
-      const count =
-        typeof p.videoCount === "string" && /^\d+$/.test(p.videoCount)
-          ? Number(p.videoCount)
-          : badgeCount(lockup);
-      page.items.push({
-        playlist_id: id(p.playlistId ?? lockup.contentId, playlistId),
-        title: text(p.title ?? lockupTitle),
-        video_count: count,
-      });
-    } else {
-      const v = object(
-        n.playlistVideoRenderer ?? n.videoRenderer ?? n.gridVideoRenderer,
-      );
-      const short = object(n.shortsLockupViewModel);
-      const metadataRows = object(
-        object(lockupMetadata.metadata).contentMetadataViewModel,
-      ).metadataRows;
-      const rows = Array.isArray(metadataRows) ? metadataRows : [];
-      if (
-        !Object.keys(v).length &&
-        !n.shortsLockupViewModel &&
-        lockup.contentType !== "LOCKUP_CONTENT_TYPE_VIDEO" &&
-        lockup.contentType !== "LOCKUP_CONTENT_TYPE_SHORT"
-      )
-        throw new SafeError("UPSTREAM_CHANGED");
-      if (v.style === "PLAYLIST_VIDEO_RENDERER_STYLE_RECOMMENDED_VIDEO") return;
-      const title = text(
-        v.title ?? lockupTitle ?? object(short.overlayMetadata).primaryText,
-      );
-      const shortEndpoint = object(object(short.onTap).innertubeCommand);
-      const vid = id(
-        v.videoId ??
-          lockup.contentId ??
-          object(shortEndpoint.reelWatchEndpoint).videoId,
-        videoId,
-      );
-      const availability =
-        title === "[Private video]"
-          ? "private"
-          : title === "[Deleted video]"
-            ? "deleted"
-            : v.isPlayable === false
-              ? "unavailable"
-              : vid
-                ? "available"
-                : null;
-      page.items.push({
-        video_id: vid,
-        title,
-        // On a channel's own tab the first lockup row holds views, not the channel.
-        channel_name:
-          kind === "channel_videos" || kind === "channel_search"
-            ? null
-            : text(
-                v.shortBylineText ??
-                  v.ownerText ??
-                  v.longBylineText ??
-                  // Video lockups put the channel first in their metadata rows.
-                  object(first(object(first(rows)).metadataParts)).text,
-              ),
-        availability,
-        watched_percent: watchedPercent(v, lockup),
-        duration_seconds: duration(v, lockup),
-        ...(kind === "history" ? { group_label: group } : {}),
-        ...(kind === "channel_videos" || kind === "channel_search"
-          ? { published_text: published(v, rows) }
-          : {}),
-        ...(kind === "subscription_feed"
-          ? {
-              published_text: published(v, rows),
-              channel_id: linkedChannel(rows),
-              is_upcoming: badgeTexts(lockup).includes("Upcoming"),
-            }
-          : {}),
-      });
-    }
+    const item = itemReaders[kind](n, group);
+    if (item === null) return;
+    page.items.push(item);
     recognized = true;
   }
   function setContinuation(value: unknown) {
@@ -687,7 +706,7 @@ function youtubeUrl(path: unknown): string | null {
   return url.href;
 }
 
-function inboxEntry(value: unknown): z.infer<typeof notificationSummary> {
+function inboxEntry(value: unknown): Item<"notifications"> {
   const n = object(value);
   const target = object(n.navigationEndpoint);
   const video = object(
@@ -700,15 +719,15 @@ function inboxEntry(value: unknown): z.infer<typeof notificationSummary> {
     message: text(n.shortMessage)?.replaceAll("\u00ad", "") ?? null,
     sent_text: text(n.sentTimeText),
     is_read: typeof n.read === "boolean" ? n.read : null,
-    video_id: id(video, /^[A-Za-z0-9_-]{11}$/),
+    video_id: id(videoId, video),
     url: youtubeUrl(
       object(object(target.commandMetadata).webCommandMetadata).url,
     ),
   };
 }
 
-export function notifications(raw: unknown): Page {
-  const page: Page = { items: [], continuation: null };
+export function notifications(raw: unknown): Page<"notifications"> {
+  const page: Page<"notifications"> = { items: [], continuation: null };
   let recognized = false;
   for (const action of list(object(raw).onResponseReceivedEndpoints)) {
     const { openPopupAction, appendContinuationItemsAction } = object(action);
@@ -766,14 +785,14 @@ function payloads(
   );
 }
 
-export function comments(raw: unknown): Page {
+export function comments(raw: unknown): Page<"comments"> {
   const response = object(raw);
   // Turned-off comments, an unknown video or comment, and a comment without
   // replies all answer without endpoints.
   if (response.onResponseReceivedEndpoints === undefined)
     throw new SafeError("COMMENTS_UNAVAILABLE");
   const entities = payloads(raw, "commentEntityPayload");
-  const page: Page = { items: [], continuation: null };
+  const page: Page<"comments"> = { items: [], continuation: null };
   let recognized = false;
   for (const action of list(response.onResponseReceivedEndpoints)) {
     const { reloadContinuationItemsCommand, appendContinuationItemsAction } =
@@ -810,9 +829,9 @@ export function comments(raw: unknown): Page {
       const author = object(entity.author);
       const toolbar = object(entity.toolbar);
       page.items.push({
-        comment_id: id(properties.commentId, /^Ug[A-Za-z0-9_.-]+$/),
+        comment_id: id(commentOrReplyId, properties.commentId),
         author_name: text({ simpleText: author.displayName }),
-        author_channel_id: id(author.channelId, /^UC[A-Za-z0-9_-]{22}$/),
+        author_channel_id: id(channelId, author.channelId),
         is_channel_owner: flag(author.isCreator),
         is_mine: flag(author.isCurrentUser),
         is_pinned: view.pinnedText !== undefined,
@@ -927,7 +946,7 @@ export function createdComment(raw: unknown): string | null {
     (entity) => object(entity.author).isCurrentUser === true,
   );
   return own.length === 1
-    ? id(object(own[0]!.properties).commentId, /^Ug[A-Za-z0-9_.-]+$/)
+    ? id(commentOrReplyId, object(own[0]!.properties).commentId)
     : null;
 }
 
@@ -982,7 +1001,7 @@ export function sortToken(
   return continuationToken(option.command);
 }
 
-export function sortedChannelVideos(raw: unknown): Page {
+export function sortedChannelVideos(raw: unknown): Page<"channel_videos"> {
   const bodies: unknown[] = [];
   for (const action of list(object(raw).onResponseReceivedActions)) {
     const command = object(action).reloadContinuationItemsCommand;

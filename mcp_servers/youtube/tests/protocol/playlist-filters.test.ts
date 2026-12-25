@@ -4,7 +4,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { matches, type VideoFilter } from "../../src/filter.ts";
 import { createReader } from "../../src/reader.ts";
 import { createServer } from "../../src/server.ts";
-import { resultSchema } from "../../src/youtube/normalize.ts";
+import { resultSchemas } from "../../src/results.ts";
 import { captureDiagnostics } from "../fixtures/diagnostic-capture.ts";
 import { libraryServer } from "../fixtures/library-server.ts";
 
@@ -118,7 +118,7 @@ test("a filtered tool call returns whole items and logs no filter text", async (
   const client = new Client({ name: "playlist-filters-test", version: "1" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   const read = async (cursor?: string) =>
-    resultSchema.parse(
+    resultSchemas.youtube_get_playlist.parse(
       (
         await client.callTool({
           name: "youtube_get_playlist",

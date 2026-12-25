@@ -13,9 +13,13 @@ import type { ReadToolName, ToolName } from "../../src/tools.ts";
 import type { YoutubeClient } from "../../src/youtube/client.ts";
 import {
   resultEnvelope,
+  type DetailsResult,
+  type Result,
+} from "../../src/results.ts";
+import {
   sortToken,
   type ContinuationToken,
-  type Result,
+  type Item,
 } from "../../src/youtube/normalize.ts";
 import {
   browseBody,
@@ -43,6 +47,8 @@ declare const request: ListRequest;
 declare const details: ReadRequest<"youtube_get_playlist_details">;
 declare const query: QueryText;
 declare const raw: unknown;
+declare const video: Item<"videos">;
+declare const comment: Item<"comments">;
 
 holds<Equal<ReadRequest["tool"], ReadToolName>>();
 holds<Equal<ListRequest["tool"], ToolName>>();
@@ -63,6 +69,7 @@ holds<
     "channel_videos" | "channel_search"
   >
 >();
+holds<Equal<DetailsResult["playlist_id"], PlaylistId>>();
 holds<
   Equal<
     keyof ReadRequest<"youtube_get_liked_videos">,
@@ -147,7 +154,7 @@ export const illegal = () => [
   // @ts-expect-error the caller's cursor never goes to YouTube
   client.page(request.source, signal, cursor),
   // @ts-expect-error YouTube's token is never handed out as a cursor
-  resultEnvelope("account", [], token),
+  resultEnvelope("youtube_list_playlists", "account", [], token),
   // @ts-expect-error only a parse or newCursor makes a cursor
   crypto.randomUUID() satisfies Cursor,
   // @ts-expect-error the client gets no filter, cursor or limit
@@ -170,4 +177,24 @@ export const illegal = () => [
     // @ts-expect-error callers parse the result strictly, so it gains no field
     scanned: 1,
   } satisfies Result,
+  {
+    account_id: "a",
+    // @ts-expect-error a playlist holds no comments
+    items: [video, comment],
+    next_cursor: null,
+    has_more: false,
+  } satisfies Result<"youtube_get_playlist">,
+  // @ts-expect-error only the feed marks upcoming videos
+  { ...video, group_label: null, is_upcoming: true } satisfies Item<"history">,
+  // @ts-expect-error a channel ID is not a video ID
+  { ...video, video_id: channel_id } satisfies Item<"videos">,
+  {
+    account_id: "a",
+    items: [],
+    next_cursor: null,
+    has_more: true,
+    // @ts-expect-error more pages need a cursor
+  } satisfies Result,
+  // @ts-expect-error a reader returns a result of some read tool
+  (async () => ({ anything: 1 })) satisfies Reader,
 ];

@@ -4,7 +4,8 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import channelVideos from "../fixtures/library/channel-videos.json" with { type: "json" };
 import channelSearch from "../fixtures/library/channel-search.json" with { type: "json" };
 import { accountPage } from "../fixtures/account.ts";
-import { normalize, resultSchema } from "../../src/youtube/normalize.ts";
+import { resultSchemas } from "../../src/results.ts";
+import { normalize } from "../../src/youtube/normalize.ts";
 import type { BrowseSource } from "../../src/youtube/source.ts";
 import { YoutubeClient } from "../../src/youtube/client.ts";
 import { createServer } from "../../src/server.ts";
@@ -520,7 +521,7 @@ test("a channel search sends its query and pages only that query", async () => {
     return channelSearch;
   });
   try {
-    const first = resultSchema.parse(
+    const first = resultSchemas.youtube_get_channel_videos.parse(
       (await c.search({ query: " two words ", limit: 1 })).structuredContent,
     );
     expect(first.items).toMatchObject([{ video_id: "v0000000021" }]);
@@ -649,7 +650,7 @@ for (const [form, menu] of Object.entries(menus))
       videosPage(menu(browseCommand("popular"), browseCommand("oldest"))),
     );
     try {
-      const popular = resultSchema.parse(
+      const popular = resultSchemas.youtube_get_channel_videos.parse(
         (await c.search({ sort: "popular", limit: 1 })).structuredContent,
       );
       expect(popular.items).toEqual([

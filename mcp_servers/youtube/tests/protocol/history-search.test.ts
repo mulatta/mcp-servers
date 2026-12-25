@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createReader } from "../../src/reader.ts";
 import { createServer } from "../../src/server.ts";
-import { resultSchema } from "../../src/youtube/normalize.ts";
+import { resultSchemas } from "../../src/results.ts";
 import { captureDiagnostics } from "../fixtures/diagnostic-capture.ts";
 import { libraryServer } from "../fixtures/library-server.ts";
 
@@ -73,9 +73,10 @@ test("a history search sends the trimmed query to YouTube", async () => {
   const c = await connect(historyPage("v0000000001"));
   try {
     const found = await c.call({ query: "  two words " });
-    expect(resultSchema.parse(found.structuredContent).items).toMatchObject([
-      { video_id: "v0000000001" },
-    ]);
+    expect(
+      resultSchemas.youtube_get_watch_history.parse(found.structuredContent)
+        .items,
+    ).toMatchObject([{ video_id: "v0000000001" }]);
     expect(c.bodies.at(-1)).toMatchObject({
       browseId: "FEhistory",
       query: "two words",
@@ -94,9 +95,10 @@ test("the watch history keeps a video watched twice", async () => {
   try {
     for (const args of [{}, { query: "words" }]) {
       const read = await c.call(args);
-      expect(resultSchema.parse(read.structuredContent).items).toMatchObject(
-        watched.map((video_id) => ({ video_id })),
-      );
+      expect(
+        resultSchemas.youtube_get_watch_history.parse(read.structuredContent)
+          .items,
+      ).toMatchObject(watched.map((video_id) => ({ video_id })));
     }
   } finally {
     await c.close();
@@ -122,14 +124,18 @@ test("a history search cursor continues only the same query", async () => {
   const c = await connect(historyPage("v0000000001", "v0000000002"));
   try {
     const first = await c.call({ query: "words", limit: 1 });
-    const cursor = resultSchema.parse(first.structuredContent).next_cursor;
+    const cursor = resultSchemas.youtube_get_watch_history.parse(
+      first.structuredContent,
+    ).next_cursor;
     expect(cursor).not.toBeNull();
     for (const changed of [{ query: "other" }, {}])
       expect(
         JSON.stringify(await c.call({ ...changed, limit: 1, cursor })),
       ).toContain("CURSOR_INVALID");
     const next = await c.call({ query: "words", limit: 1, cursor });
-    expect(resultSchema.parse(next.structuredContent)).toMatchObject({
+    expect(
+      resultSchemas.youtube_get_watch_history.parse(next.structuredContent),
+    ).toMatchObject({
       items: [{ video_id: "v0000000002" }],
       has_more: false,
     });
@@ -156,7 +162,9 @@ test("debug logs never hold the history query", async () => {
   const c = await connect(historyPage("v0000000001", "v0000000002"));
   try {
     const first = await c.call({ query: "private words", limit: 1 });
-    const cursor = resultSchema.parse(first.structuredContent).next_cursor;
+    const cursor = resultSchemas.youtube_get_watch_history.parse(
+      first.structuredContent,
+    ).next_cursor;
     await c.call({ query: "private other", limit: 1, cursor });
     await c.call({ query: "private ".repeat(30) });
   } finally {

@@ -14,6 +14,7 @@ import {
   type WriteToolName,
 } from "./tools.ts";
 import { readTools, type ReadRequest } from "./request.ts";
+import type { DetailsResult, Result } from "./results.ts";
 import type { WriteGroup } from "./config.ts";
 import { settle, type Writer } from "./writer.ts";
 import { commentId, commentOrReplyId, privacy } from "./youtube/source.ts";
@@ -23,7 +24,7 @@ export { readToolNames, toolNames, type ToolName } from "./tools.ts";
 export type Reader = (
   request: ReadRequest,
   signal: AbortSignal,
-) => Promise<Record<string, unknown>>;
+) => Promise<Result | DetailsResult>;
 const filterGuide =
   "title_contains and channel_name_contains keep videos whose title or channel name contains that text, ignoring case; min_duration_seconds and max_duration_seconds are inclusive. A video must meet every filter given, and a null value never meets a filter on it. A filtered call reads for up to about 15 s and may return few or no items while has_more is true: that means no match so far, so repeat the same arguments with next_cursor. Only has_more false means the whole list was read.";
 const descriptions: Record<ReadToolName, string> = {

@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../../src/server.ts";
+import type { Result } from "../../src/results.ts";
 import { stage } from "../../src/observability/trace.ts";
 import { captureDiagnostics } from "../fixtures/diagnostic-capture.ts";
 
@@ -17,9 +18,11 @@ for (const outcome of ["ok", "error", "timeout", "cancelled"] as const)
     const ready = new Promise<void>((resolve) => {
       entered = resolve;
     });
-    const result = {
-      items: [{ title: "private-title" }],
+    const result: Result = {
+      items: [{ playlist_id: null, title: "private-title", video_count: null }],
       account_id: "private-account",
+      next_cursor: null,
+      has_more: false,
     };
     const server = createServer(
       async () =>

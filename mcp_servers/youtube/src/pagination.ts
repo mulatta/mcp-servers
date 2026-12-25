@@ -9,13 +9,8 @@ import {
   type ListRequest,
 } from "./request.ts";
 import type { YoutubeClient } from "./youtube/client.ts";
-import {
-  resultEnvelope,
-  type ContinuationToken,
-  type Item,
-  type Page,
-  type Result,
-} from "./youtube/normalize.ts";
+import { resultEnvelope, type Result } from "./results.ts";
+import type { ContinuationToken, Item, Page } from "./youtube/normalize.ts";
 
 type State = {
   key: string;
@@ -256,6 +251,6 @@ export class Paginator {
       this.trim();
       if (!this.states.has(cursor)) throw new SafeError("CURSOR_EXPIRED");
     }
-    return resultEnvelope(snapshot.accountId, items, cursor);
+    return resultEnvelope(request.tool, snapshot.accountId, items, cursor);
   }
 }

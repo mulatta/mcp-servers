@@ -9,6 +9,7 @@ import {
   createdComment,
   newCommentParams,
   normalize,
+  type Page,
 } from "./youtube/normalize.ts";
 import {
   commentOrReplyId,
@@ -522,11 +523,11 @@ async function locate(
           : { browseId: `VL${playlist}`, parse: false },
       ),
     );
-    const parsed = normalize(response.data, "videos", {
+    const parsed: Page<"videos"> = normalize(response.data, "videos", {
       continuation: !!token,
     });
     for (const item of parsed.items)
-      if ("video_id" in item && item.video_id)
+      if (item.video_id)
         listed.set(item.video_id, (listed.get(item.video_id) ?? 0) + 1);
     collectSets(response.data, sets);
     continuation = parsed.continuation;

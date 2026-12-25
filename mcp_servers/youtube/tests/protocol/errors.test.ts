@@ -22,7 +22,12 @@ test("invalid input and unknown tools never call backend", async () => {
   let calls = 0;
   const fixture = await connected(async () => {
     calls++;
-    return {};
+    return {
+      account_id: "UCaaaaaaaaaaaaaaaaaaaaaa",
+      items: [],
+      next_cursor: null,
+      has_more: false,
+    };
   });
   try {
     for (const args of [

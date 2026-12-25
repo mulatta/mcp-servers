@@ -17,7 +17,12 @@ function spyReader() {
   const calls: string[] = [];
   const reader: Reader = async ({ tool }) => {
     calls.push(tool);
-    return { account_id: null, items: [], next_cursor: null, has_more: false };
+    return {
+      account_id: "UCaaaaaaaaaaaaaaaaaaaaaa",
+      items: [],
+      next_cursor: null,
+      has_more: false,
+    };
   };
   return { calls, reader };
 }

@@ -6,8 +6,14 @@ import {
   newCursor,
   readTools,
   type ReadArguments,
+  type ReadRequest,
 } from "../../src/request.ts";
-import { createServer, toolNames, type ToolName } from "../../src/server.ts";
+import {
+  createServer,
+  toolNames,
+  type Reader,
+  type ToolName,
+} from "../../src/server.ts";
 import type { Logger } from "../../src/observability/logger.ts";
 import { browseBody } from "../../src/youtube/source.ts";
 import { captureDiagnostics } from "../fixtures/diagnostic-capture.ts";
@@ -15,13 +21,24 @@ import { captureDiagnostics } from "../fixtures/diagnostic-capture.ts";
 const channel_id = "UCfixture000000000000001";
 
 async function connect(logger?: Logger) {
-  const server = createServer(async (request) => ({ ...request }), { logger });
+  const requests: ReadRequest[] = [];
+  const reader: Reader = async (request) => {
+    requests.push(request);
+    return {
+      account_id: "UCaaaaaaaaaaaaaaaaaaaaaa",
+      items: [],
+      next_cursor: null,
+      has_more: false,
+    };
+  };
+  const server = createServer(reader, { logger });
   const client = new Client({ name: "request-test", version: "1" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(a);
   await client.connect(b);
   return {
     client,
+    requests,
     close: () => Promise.all([client.close(), server.close()]),
   };
 }
@@ -104,9 +121,11 @@ test("a client sees one flat closed object per read tool", async () => {
 });
 
 test("a call reaches the reader as one parsed request", async () => {
-  const { client, close } = await connect();
-  const received = async (name: string, args: Record<string, unknown>) =>
-    (await client.callTool({ name, arguments: args })).structuredContent;
+  const { client, requests, close } = await connect();
+  const received = async (name: string, args: Record<string, unknown>) => {
+    await client.callTool({ name, arguments: args });
+    return requests.at(-1);
+  };
   try {
     expect(
       await received("youtube_get_playlist", { playlist_id: "PLx" }),
@@ -202,7 +221,7 @@ test("a refused argument is named and its text is not repeated", async () => {
 
 test("a cursor the server could not have issued is CURSOR_INVALID and logged", async () => {
   const diagnostics = captureDiagnostics();
-  const { client, close } = await connect(diagnostics.logger);
+  const { client, requests, close } = await connect(diagnostics.logger);
   const cursor = newCursor();
   const read = (value: string) =>
     client.callTool({
@@ -210,7 +229,8 @@ test("a cursor the server could not have issued is CURSOR_INVALID and logged", a
       arguments: { cursor: value },
     });
   try {
-    expect((await read(cursor)).structuredContent).toMatchObject({ cursor });
+    await read(cursor);
+    expect(requests).toMatchObject([{ cursor }]);
     for (const wrong of ["bad", cursor.toUpperCase()]) {
       const result = await read(wrong);
       expect(result.isError).toBe(true);

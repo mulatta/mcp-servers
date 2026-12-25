@@ -1,7 +1,7 @@
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { toolNames } from "../../src/server.ts";
 import type { ReadToolName } from "../../src/tools.ts";
-import { resultSchema } from "../../src/youtube/normalize.ts";
+import { resultSchemas } from "../../src/results.ts";
 import { SafeError, isErrorCode, safeError } from "../../src/errors.ts";
 import { z } from "zod";
 
@@ -74,7 +74,7 @@ export async function checkTools(client: Client): Promise<CheckReport[]> {
         },
       });
       if (response.isError) throw failure(response.content);
-      const result = resultSchema.parse(response.structuredContent);
+      const result = resultSchemas[name].parse(response.structuredContent);
       if (accountId && result.account_id !== accountId)
         throw new SafeError("ACCOUNT_CHANGED");
       accountId = result.account_id;

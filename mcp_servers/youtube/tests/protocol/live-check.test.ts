@@ -4,7 +4,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer, toolNames } from "../../src/server.ts";
 import type { ReadRequest } from "../../src/request.ts";
 import { createBackend } from "../../src/reader.ts";
-import { resultSchema } from "../../src/youtube/normalize.ts";
+import { resultSchemas } from "../../src/results.ts";
 import { libraryServer } from "../fixtures/library-server.ts";
 import { checkTools } from "../integration/check-tools.ts";
 
@@ -74,7 +74,10 @@ test("live check calls every MCP tool with limit five and discovers the playlist
       arguments: {},
     });
     expect(calls.at(-1)).toMatchObject({ limit: 50 });
-    expect(resultSchema.parse(result.structuredContent).items).toHaveLength(50);
+    expect(
+      resultSchemas.youtube_get_watch_later.parse(result.structuredContent)
+        .items,
+    ).toHaveLength(50);
   } finally {
     await client.close();
     await server.close();

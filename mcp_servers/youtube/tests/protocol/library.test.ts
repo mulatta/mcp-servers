@@ -6,7 +6,8 @@ import channels from "../fixtures/library/channels.json" with { type: "json" };
 import channelVideos from "../fixtures/library/channel-videos.json" with { type: "json" };
 import notifications from "../fixtures/library/notifications.json" with { type: "json" };
 import subscriptionFeed from "../fixtures/library/subscription-feed.json" with { type: "json" };
-import { normalize, resultEnvelope } from "../../src/youtube/normalize.ts";
+import { resultEnvelope } from "../../src/results.ts";
+import { normalize } from "../../src/youtube/normalize.ts";
 import { YoutubeClient } from "../../src/youtube/client.ts";
 import { commentsPage, requiredArguments } from "../fixtures/comments.ts";
 import { accountPage } from "../fixtures/account.ts";
@@ -55,7 +56,7 @@ test("library reads select fixed endpoints and emit account-bound envelopes", as
         readTools[name].parse(requiredArguments[name] ?? {}).source,
         signal,
       );
-      const result = resultEnvelope(session.accountId, page.items, null);
+      const result = resultEnvelope(name, session.accountId, page.items, null);
       expect(result.account_id).toBe(session.accountId);
       expect(result.has_more).toBe(false);
       expect(result.items.length).toBeGreaterThan(0);

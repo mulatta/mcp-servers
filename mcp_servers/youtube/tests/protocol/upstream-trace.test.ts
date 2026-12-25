@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { createReader } from "../../src/reader.ts";
 import { YoutubeClient } from "../../src/youtube/client.ts";
 import { withRequest } from "../../src/observability/trace.ts";
-import { resultSchema } from "../../src/youtube/normalize.ts";
+import { resultSchemas } from "../../src/results.ts";
 import { captureDiagnostics } from "../fixtures/diagnostic-capture.ts";
 import { libraryServer } from "../fixtures/library-server.ts";
 import { accountPage } from "../fixtures/account.ts";
@@ -16,7 +16,7 @@ test("real authentication and list reads trace identity, browse and normalizatio
   const c = captureDiagnostics();
   try {
     const reader = createReader({ cdpUrl: f.browser.url, network: f.network });
-    const result = resultSchema.parse(
+    const result = resultSchemas.youtube_get_watch_later.parse(
       await withRequest(c.logger, "youtube_get_watch_later", 5, () =>
         reader(
           readTools.youtube_get_watch_later.parse({ limit: 5 }),

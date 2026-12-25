@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { Paginator } from "../../src/pagination.ts";
 import { readTools } from "../../src/request.ts";
-import type { Result } from "../../src/youtube/normalize.ts";
+import type { Result } from "../../src/results.ts";
 import { libraryServer } from "../fixtures/library-server.ts";
 
 const signal = () => new AbortController().signal;

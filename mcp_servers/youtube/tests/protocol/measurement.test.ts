@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { libraryServer } from "../fixtures/library-server.ts";
 import { observedMcp } from "../fixtures/observed-mcp.ts";
-import { resultSchema } from "../../src/youtube/normalize.ts";
+import { resultSchemas } from "../../src/results.ts";
 
 const tool = "youtube_get_watch_later";
 
@@ -57,7 +57,7 @@ test("external cold, warm and same-cursor conditions match real protocol traffic
     const replay = await observedMcp(f);
     let cursor = "";
     try {
-      const first = resultSchema.parse(
+      const first = resultSchemas[tool].parse(
         (await replay.client.callTool({ name: tool, arguments: { limit: 1 } }))
           .structuredContent,
       );
