@@ -10,7 +10,7 @@ import { resultEnvelope } from "../../src/results.ts";
 import { normalize } from "../../src/youtube/normalize.ts";
 import { YoutubeClient } from "../../src/youtube/client.ts";
 import { commentsPage, requiredArguments } from "../fixtures/comments.ts";
-import { home } from "../fixtures/recommendations.ts";
+import { home, watch } from "../fixtures/recommendations.ts";
 import { accountPage } from "../fixtures/account.ts";
 import { toolNames } from "../../src/server.ts";
 import { serve } from "../../src/serve.ts";
@@ -23,7 +23,7 @@ test("library reads select fixed endpoints and emit account-bound envelopes", as
     port: 0,
     async fetch(req) {
       const body = await req.json();
-      seen.push(body.browseId ?? "comments");
+      seen.push(body.browseId ?? body.videoId ?? "comments");
       return Response.json(
         body.browseId === "SPaccount_advanced"
           ? accountPage("UCaaaaaaaaaaaaaaaaaaaaaa")
@@ -41,9 +41,11 @@ test("library reads select fixed endpoints and emit account-bound envelopes", as
                       ? home
                       : body.browseId === "FEnotifications_inbox"
                         ? notifications
-                        : body.continuation
-                          ? commentsPage
-                          : playlist,
+                        : body.videoId
+                          ? watch
+                          : body.continuation
+                            ? commentsPage
+                            : playlist,
       );
     },
   });
@@ -75,6 +77,7 @@ test("library reads select fixed endpoints and emit account-bound envelopes", as
       "UCfixture000000000000001",
       "FEsubscriptions",
       "FEwhat_to_watch",
+      "v0000000001",
       "FEnotifications_inbox",
       "comments",
       "comments",

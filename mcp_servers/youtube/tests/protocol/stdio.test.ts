@@ -14,6 +14,7 @@ const names = [
   "youtube_get_playlist",
   "youtube_get_playlist_details",
   "youtube_get_subscription_feed",
+  "youtube_get_up_next",
   "youtube_get_watch_history",
   "youtube_get_watch_later",
   "youtube_list_playlists",

@@ -65,6 +65,7 @@ export const itemSchemas = {
   channel_search: channelVideo,
   subscription_feed: feedVideo,
   home_feed: feedVideo,
+  up_next: feedVideo,
   notifications: z.strictObject({
     title: z.string().nullable(),
     message: z.string().nullable(),
@@ -280,6 +281,10 @@ function published(
     const parts = object(row).metadataParts;
     for (const part of Array.isArray(parts) ? parts : []) {
       const value = text(object(part).text);
+      // Up next shortens the label to "3mo ago" and spells it out beside it.
+      const spelled = object(part).accessibilityLabel;
+      if (value && /^\d+[a-z]+ ago$/.test(value) && typeof spelled === "string")
+        return spelled;
       if (value && / ago$/.test(value)) return value;
     }
   }
@@ -299,6 +304,18 @@ function linkedChannel(rows: unknown[]): ChannelId | null {
     if (channel) ids.add(channel);
   }
   return ids.size === 1 ? [...ids][0]! : null;
+}
+// Up next links the channel only on its avatar; a collaboration has a stack of them.
+function avatarChannel(lockup: Node): ChannelId | null {
+  const { decoratedAvatarViewModel } = object(lockupMetadata(lockup).image);
+  const { commandContext } = object(
+    object(decoratedAvatarViewModel).rendererContext,
+  );
+  const { innertubeCommand } = object(object(commandContext).onTap);
+  return id(
+    channelId,
+    object(object(innertubeCommand).browseEndpoint).browseId,
+  );
 }
 function badgeTexts(lockup: Record<string, unknown>): string[] {
   const thumbnail = object(object(lockup.contentImage).thumbnailViewModel);
@@ -476,7 +493,7 @@ function channelVideoItem(n: Node): Item<"channel_videos"> | null {
 function feedItem(n: Node): Item<"subscription_feed"> | null {
   return videoItem(n, ({ v, lockup, rows }) => ({
     published_text: published(v, rows),
-    channel_id: linkedChannel(rows),
+    channel_id: linkedChannel(rows) ?? avatarChannel(lockup),
     is_upcoming: badgeTexts(lockup).includes("Upcoming"),
   }));
 }
@@ -780,6 +797,40 @@ export function notifications(raw: unknown): Page<"notifications"> {
     recognized = true;
   }
   if (!recognized) throw new SafeError("UPSTREAM_CHANGED");
+  return page;
+}
+
+export function upNext(raw: unknown): Page<"up_next"> {
+  const page: Page<"up_next"> = { items: [], continuation: null };
+  function read(entry: unknown): void {
+    const n = object(entry);
+    if (n.relatedChipCloudRenderer || n.reelShelfRenderer) return;
+    if (n.itemSectionRenderer)
+      return list(object(n.itemSectionRenderer).contents).forEach(read);
+    if (n.continuationItemRenderer && page.continuation === null) {
+      page.continuation = continuationToken(
+        object(n.continuationItemRenderer).continuationEndpoint,
+        "CONTINUATION_REQUEST_TYPE_WATCH_NEXT",
+      );
+      return;
+    }
+    const item = recommendedItem(n);
+    if (item) page.items.push(item);
+  }
+  const { contents, onResponseReceivedEndpoints } = object(raw);
+  const watch = object(contents).twoColumnWatchNextResults;
+  if (watch) {
+    const { secondaryResults } = object(watch);
+    // An unknown video answers normally, but without this column.
+    if (!secondaryResults) throw new SafeError("VIDEO_UNAVAILABLE");
+    list(object(object(secondaryResults).secondaryResults).results).forEach(
+      read,
+    );
+  } else
+    for (const action of list(onResponseReceivedEndpoints))
+      list(
+        object(object(action).appendContinuationItemsAction).continuationItems,
+      ).forEach(read);
   return page;
 }
 

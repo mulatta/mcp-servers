@@ -91,3 +91,36 @@ export const home = homePage([
   shelf,
   homeItem("v0000000042"),
 ]);
+
+export const upNextItem = (id: string, fields: Lockup = {}) =>
+  lockup(id, {
+    image: {
+      decoratedAvatarViewModel: {
+        rendererContext: { commandContext: link },
+      },
+    },
+    published: {
+      text: { content: "3mo ago" },
+      accessibilityLabel: "3 months ago",
+    },
+    ...fields,
+  });
+export const watchNext = next("WATCH_NEXT");
+export const watchPage = (contents: unknown[]) => ({
+  contents: {
+    twoColumnWatchNextResults: {
+      secondaryResults: {
+        secondaryResults: {
+          results: [
+            { relatedChipCloudRenderer: {} },
+            { itemSectionRenderer: { contents } },
+          ],
+        },
+      },
+    },
+  },
+});
+export const watch = watchPage([
+  upNextItem("v0000000051"),
+  upNextItem("v0000000052"),
+]);

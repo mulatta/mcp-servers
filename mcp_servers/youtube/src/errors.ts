@@ -9,6 +9,7 @@ const messages = {
   CURSOR_EXPIRED: "Cursor expired. Start again without a cursor.",
   PLAYLIST_UNAVAILABLE: "Playlist is unavailable to this account.",
   CHANNEL_UNAVAILABLE: "Channel does not exist or is unavailable.",
+  VIDEO_UNAVAILABLE: "Video does not exist or is unavailable.",
   COMMENTS_UNAVAILABLE:
     "No comments to read: the video or comment does not exist, comments are turned off, or the comment has no replies.",
   COMMENT_NOT_FOUND: "The comment is not on this video. Nothing was sent.",

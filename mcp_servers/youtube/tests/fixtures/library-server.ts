@@ -6,7 +6,7 @@ import channels from "./library/channels.json" with { type: "json" };
 import channelVideos from "./library/channel-videos.json" with { type: "json" };
 import subscriptionFeed from "./library/subscription-feed.json" with { type: "json" };
 import notifications from "./library/notifications.json" with { type: "json" };
-import { home } from "./recommendations.ts";
+import { home, watch } from "./recommendations.ts";
 import { cdpFixture, cookie } from "./cdp.ts";
 import { SessionProvider } from "../../src/auth/session.ts";
 import { YoutubeClient } from "../../src/youtube/client.ts";
@@ -48,6 +48,7 @@ export async function libraryServer(
       const body = await req.json();
       if (req.method === "POST" && path === "/youtubei/v1/next") {
         reads++;
+        if (body.videoId) return Response.json(watch);
         return Response.json(options.onComments?.(body) ?? commentsPage);
       }
       if (

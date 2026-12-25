@@ -36,6 +36,7 @@ export const resultSchemas = {
   youtube_get_channel_videos: listOf(itemSchemas.channel_videos),
   youtube_get_subscription_feed: listOf(itemSchemas.subscription_feed),
   youtube_get_home_feed: listOf(itemSchemas.home_feed),
+  youtube_get_up_next: listOf(itemSchemas.up_next),
   youtube_get_notifications: listOf(itemSchemas.notifications),
   youtube_get_comments: listOf(itemSchemas.comments),
   youtube_get_comment_replies: listOf(itemSchemas.comment_replies),

@@ -140,6 +140,21 @@ channel.
   were seen. Playlist types are skipped by the list that YouTube.js keeps of them. An
   advertisement fails with `UPSTREAM_CHANGED` until its layout is known.
 
+### Up next
+
+- A `next` request with only a `videoId` returns the list in
+  `twoColumnWatchNextResults.secondaryResults`. A signed-in answer puts the items in one
+  `itemSectionRenderer` under a row of filter chips. An answer without an account lists
+  them directly.
+- The channel name has no link. The channel ID is on the avatar, and a collaboration has a
+  stack of avatars instead. On the home page both places held the same ID.
+- The upload label is short, such as `3mo ago`. Its `accessibilityLabel` is spelled out
+  like the labels of other lists.
+- Playlists, courses and a shelf of Shorts (`reelShelfRenderer`) appear between the videos
+  and are skipped. The shelf was on 4 of 12 public videos, read without an account.
+- An unknown video gives HTTP 200 and an answer without `secondaryResults`.
+- No playback request is sent. Whether the read reaches the watch history was not checked.
+
 ### Notifications
 
 - A browse of `FEnotifications_inbox` is the inbox that the website shows. The older route

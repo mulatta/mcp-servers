@@ -40,6 +40,7 @@ describe.skipIf(!reads)("live reads", () => {
         ["youtube_get_channel_videos", { channel_id: channel }],
         ["youtube_get_subscription_feed", {}],
         ["youtube_get_home_feed", {}],
+        ["youtube_get_up_next", { video_id: "dQw4w9WgXcQ" }],
         ["youtube_get_notifications", {}],
       ] as const) {
         const result = await live.ok(name, { ...args, limit: 5 });

@@ -66,7 +66,8 @@ export async function checkTools(client: Client): Promise<CheckReport[]> {
             ? { playlist_id: playlistId }
             : name === "youtube_get_channel_videos"
               ? { channel_id: channelId ?? accountId }
-              : name === "youtube_get_comments"
+              : name === "youtube_get_comments" ||
+                  name === "youtube_get_up_next"
                 ? { video_id: videoId }
                 : name === "youtube_get_comment_replies"
                   ? { video_id: videoId, comment_id: commentId }

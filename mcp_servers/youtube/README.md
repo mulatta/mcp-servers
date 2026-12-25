@@ -5,7 +5,7 @@ An MCP server for your own YouTube account. An assistant can use it to:
 - read playlists, Watch Later, liked videos, the watch history, subscriptions, the
   subscription feed, the home page and the notification inbox
 - search the watch history, search or sort a channel's videos, and filter a playlist
-- read the comments on a video and their replies
+- read the comments on a video and their replies, and the videos suggested next to it
 - change playlists, likes, subscriptions and notification bells, and write comments, if you
   allow it
 
@@ -133,6 +133,7 @@ Ask the assistant, for example:
 | Always on | `youtube_get_channel_videos` | Read | Read a channel's videos, sorted or searched |
 | Always on | `youtube_get_subscription_feed` | Read | Read new videos from subscribed channels |
 | Always on | `youtube_get_home_feed` | Read | Read the videos that YouTube recommends on your home page |
+| Always on | `youtube_get_up_next` | Read | Read the videos that YouTube suggests next to a video |
 | Always on | `youtube_get_notifications` | Read | Read the notification inbox, which clears the bell's unread count |
 | Always on | `youtube_get_comments` | Read | Read a video's comments, top or newest first |
 | Always on | `youtube_get_comment_replies` | Read | Read the replies to a comment |

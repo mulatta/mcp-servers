@@ -4,6 +4,7 @@ export const commentId = "UgxFixture0000000000001AaAB";
 export const requiredArguments: Partial<Record<ToolName, object>> = {
   youtube_get_playlist: { playlist_id: "PLfixture" },
   youtube_get_channel_videos: { channel_id: "UCfixture000000000000001" },
+  youtube_get_up_next: { video_id: "v0000000001" },
   youtube_get_comments: { video_id: "v0000000001" },
   youtube_get_comment_replies: {
     video_id: "v0000000001",

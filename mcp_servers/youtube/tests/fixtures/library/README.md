@@ -32,7 +32,7 @@ shaped after the youtubei.js `RichGrid`, `Video` and `LockupView` parsers.
 FEsubscriptions response (sections, lockups, badges, command runs).
 `notifications.json` is synthetic, shaped after key paths seen in a live
 FEnotifications_inbox response.
-`../recommendations.ts` is synthetic, shaped after key paths seen in a live
-FEwhat_to_watch response.
+`../recommendations.ts` is synthetic, shaped after key paths seen in live
+FEwhat_to_watch and up next responses.
 Account settings fixture in `../account.ts` is synthetic and source-derived,
 not a captured response. Live account compatibility remains unverified.

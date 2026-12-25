@@ -56,7 +56,8 @@ export type BrowseSource =
 export type CommentSource =
   | { kind: "comments"; video_id: VideoId; sort: CommentSort }
   | { kind: "comment_replies"; video_id: VideoId; comment_id: CommentId };
-export type Source = BrowseSource | CommentSource;
+export type UpNextSource = { kind: "up_next"; video_id: VideoId };
+export type Source = BrowseSource | CommentSource | UpNextSource;
 export type Kind = Source["kind"];
 export type SourceOf<K extends Kind> = Extract<Source, { kind: K }>;
 

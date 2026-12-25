@@ -97,6 +97,7 @@ test("a client sees one flat closed object per read tool", async () => {
       ),
       youtube_get_subscription_feed: flat(paging),
       youtube_get_home_feed: flat(paging),
+      youtube_get_up_next: flat({ ...paging, video_id }, ["video_id"]),
       youtube_get_notifications: flat(paging),
       youtube_get_comments: flat(
         {
@@ -254,7 +255,10 @@ test("a cursor the server could not have issued is CURSOR_INVALID and logged", a
 
 test("each list tool browses its own upstream page", () => {
   const body = (
-    name: Exclude<ToolName, `youtube_get_comment${string}`>,
+    name: Exclude<
+      ToolName,
+      `youtube_get_comment${string}` | "youtube_get_up_next"
+    >,
     args: object = {},
   ) => browseBody(readTools[name].parse(args).source);
   expect(body("youtube_list_playlists")).toEqual({
@@ -328,6 +332,10 @@ const samples: {
   },
   youtube_get_subscription_feed: { base: {}, changed: { limit: 2 } },
   youtube_get_home_feed: { base: {}, changed: { limit: 2 } },
+  youtube_get_up_next: {
+    base: { video_id: "v0000000001" },
+    changed: { limit: 2, video_id: "v0000000002" },
+  },
   youtube_get_notifications: { base: {}, changed: { limit: 2 } },
   youtube_get_comments: {
     base: { video_id: "v0000000001" },
