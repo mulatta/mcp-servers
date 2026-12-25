@@ -4,7 +4,7 @@ import { withDeadline } from "./deadline.ts";
 import { errorResult, safeError, SafeError, stoppedWrite } from "./errors.ts";
 import type { Attempt, Jmap } from "./jmap/client.ts";
 import type { Logger } from "./observability/logger.ts";
-import type { Tool } from "./tools/define.ts";
+import type { Settings, Tool } from "./tools/define.ts";
 
 // Hermes forwards only tool descriptions and error messages to its model, so
 // every caveat a caller needs is in the descriptions; instructions repeat the
@@ -32,7 +32,7 @@ function answerWith(result: Record<string, unknown>, refusable: boolean) {
   };
 }
 
-export interface ServerOptions {
+export interface ServerOptions extends Settings {
   tools: readonly Tool[];
   timeoutMs?: number | undefined;
   logger?: Logger | undefined;
@@ -43,17 +43,19 @@ export function createServer(jmap: Jmap, options: ServerOptions) {
     { name: "pim-mcp", version: "0.0.0" },
     { instructions },
   );
+  const settings: Settings = { timeZone: options.timeZone };
   for (const definition of options.tools) {
     const write = definition.effect !== "read";
-    const { check } = definition;
+    const { check, description } = definition;
     const schema = z.strictObject(definition.input);
     server.registerTool(
       definition.name,
       {
-        description: definition.description,
+        description:
+          typeof description === "string" ? description : description(settings),
         inputSchema: check
           ? schema.superRefine((input, context) => {
-              const message = check(input);
+              const message = check(input, settings);
               if (message) context.addIssue({ code: "custom", message });
             })
           : schema,
@@ -73,7 +75,7 @@ export function createServer(jmap: Jmap, options: ServerOptions) {
             options.timeoutMs ?? 30_000,
             (signal) => {
               const run = () =>
-                definition.run(input, { jmap, signal, attempt });
+                definition.run(input, { jmap, settings, signal, attempt });
               return definition.inTurn ? jmap.inTurn(run) : run();
             },
           ).catch((error: unknown) => {

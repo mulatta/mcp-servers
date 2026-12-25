@@ -26,6 +26,7 @@ HTTP.
 | `PIM_USERNAME` | required | Login name of the account |
 | `PIM_PASSWORD_FILE` | required | File holding the server's password on one line |
 | `PIM_TOOLS` | unset (every read tool) | Names of the allowed tools, see [Allowed tools](#allowed-tools) |
+| `PIM_TIME_ZONE` | unset | Time zone in which the person lives, such as `Asia/Seoul`. Tools use it when a call gives no `time_zone` |
 | `PIM_LOG_LEVEL` | `info` | `error`, `warn`, `info` or `debug` |
 | `PIM_TRANSPORT` | `stdio` | `stdio` or `http` |
 | `PIM_HTTP_PORT` | required for HTTP | TCP port, 1–65535 |
@@ -38,10 +39,11 @@ HTTP.
 or control characters.
 
 Any invalid value logs `config.invalid` with a fixed code (`INVALID_LOG_LEVEL`,
-`INVALID_SERVER`, `INVALID_ACCOUNT`, `INVALID_TRANSPORT`, `INVALID_HTTP_CONFIG`, `INVALID_TOOLS`)
+`INVALID_SERVER`, `INVALID_ACCOUNT`, `INVALID_TRANSPORT`, `INVALID_HTTP_CONFIG`, `INVALID_TOOLS`,
+`INVALID_TIME_ZONE`)
 and exits 1 before serving. The flakelet module exposes the same settings as
 `serverUrl`, `username`, `passwordFile`, `listenAddress`, `port`,
-`allowedHosts`, `tokenFile`, `logLevel` and `tools`; it loads both files with
+`allowedHosts`, `tokenFile`, `logLevel`, `tools` and `timeZone`; it loads both files with
 systemd's `LoadCredential=`.
 
 ## Signing in
@@ -115,7 +117,7 @@ in front.
 | `pim_get_thread` | A conversation's summaries, oldest first | `thread_id` |
 | `pim_list_identities` | Addresses the account may send as | None |
 | `pim_list_calendars` | Calendars and the default one | None |
-| `pim_search_events` | Event occurrences in a time range | `after`, `before` |
+| `pim_search_events` | Event occurrences in a time range | `after`, `before`, and `time_zone` without `PIM_TIME_ZONE` |
 | `pim_get_event` | One event with description, recurrence rule, organizer and participants | `event_id` |
 | `pim_list_address_books` | Address books and the default one | None |
 | `pim_search_contacts` | Contact summaries, newest created first unless `sort` and `order` say otherwise | None |
@@ -183,14 +185,25 @@ is the next position bound to the inputs, not a snapshot.
   bytes of the file, while `pim_get_email` counts a text in UTF-8.
 - `pim_search_events` needs both ends of a range at most 365 days apart and
   lists each occurrence of a recurring event with its own `event_id`; the
-  series is `base_event_id`. `utc_start` and `utc_end` are computed by Stalwart.
+  series is `base_event_id`. The server works out `utc_start` and `utc_end`.
   Events that do not recur have a `base_event_id` there too, and either ID works
   in every event tool.
-- An all-day event from another client can show `all_day` false with `time_zone`
-  `Etc/UTC`. It starts at `T00:00:00` and lasts whole days.
-- Tasks are stored beside events, and the event tools leave them out. A page of
+- `time_zone` in `pim_search_events` is the time zone in which the person lives. An
+  all-day event has none of its own, so this zone says when its day begins and ends.
+  Without it, `PIM_TIME_ZONE` counts, and the description of the tool names that zone. A
+  call is refused when neither is there, because the offset in `after` does not say
+  where the person is. Give the input when the person is elsewhere.
+- An all-day event has `all_day` true and `time_zone` null, starts at `T00:00:00` and
+  lasts whole days. `utc_start` is its midnight in the given zone, and null in
+  `pim_get_event`, which takes no zone.
+- An event whose calendar file has no end is found until 23:59:59.
+- `text` in `pim_search_events` matches a series as a whole. An occurrence is also
+  listed when only another date of its series has the words.
+- Stalwart searches a wider range than the one asked for, and it stores tasks beside
+  events. The server leaves out what is outside the range, and the tasks. A page of
   `pim_search_events` can therefore hold fewer events than `limit`, or none, and
-  `total` can count tasks. Follow `next_cursor` to the end.
+  `total` is the number before that. Follow `next_cursor` to the end. Each page is
+  sorted by start, but the pages can overlap by some hours.
 - Contact search matches whole words; name search covers given names, middle
   names and surnames, not display names. `kind` `group` lists the group cards.
   `sort` takes `created` or `updated`, and `order` takes `desc`, the default, or
@@ -403,8 +416,22 @@ pass only descriptions and error messages to the model.
 - **Whole events only.** A single occurrence of a recurring event is not changed
   (`OCCURRENCE_REFUSED`). Its `base_event_id` changes or deletes the series. A
   series in which single dates were cancelled, changed or added keeps its start,
-  its time zone and `all_day` (`EXCEPTIONS_REFUSED`), because Stalwart would leave
-  those dates at the old time.
+  its time zone and `all_day` (`EXCEPTIONS_REFUSED`), because Stalwart would
+  leave those dates at the old time. For an all-day series, only the calendar
+  file shows such a date and its participants. Every change and every deletion
+  of such a series therefore first reads the file over CalDAV with the same
+  password, and the reverse proxy has to pass `/dav/` too. The call is refused
+  with `EXCEPTIONS_REFUSED` when that fails, and with `PARTICIPANTS_REFUSED`
+  when one date has participants. When several calendars hold a file with the
+  same UID, a sign in one of them is enough.
+- **Every event has a length.** A duration of zero is refused. Stalwart leaves the
+  end out of the calendar file, and other clients can then show the event until the end
+  of its day.
+- **Time zones.** `time_zone` is a region and a city, such as `Asia/Seoul`, or
+  `Etc/UTC`. Offsets and abbreviations are refused, because Stalwart drops them. An
+  older name of the same zone can come back, such as `Asia/Calcutta` for
+  `Asia/Kolkata`. A new event without `time_zone` is in `PIM_TIME_ZONE`. A change
+  without it keeps the zone that the event has.
 - **Checked before sending.** `pim_destroy_emails` reads every email first and
   refuses the whole batch with `NOT_IN_TRASH` unless each is solely in Trash or
   Junk. `pim_delete_mailbox` never deletes the mail in it.
@@ -488,7 +515,7 @@ draft may still have the keyword. After a failed `delete_old_draft`,
 | `OCCURRENCE_REFUSED` | The ID names one occurrence of a recurring event. Pass its `base_event_id` for the whole series. Nothing was changed. |
 | `ALL_DAY_REFUSED` | The event is all-day, or would become so, but its start is not midnight, its duration is missing or not whole days, or the call gives a `time_zone`. Nothing was changed. |
 | `LOCATION_REFUSED` | The event has several locations, or one with more than a name, which a new one would drop. Nothing was changed. |
-| `EXCEPTIONS_REFUSED` | Single dates of the series were cancelled, changed or added, and would not move with it. Leave `start`, `time_zone` and `all_day` out. Nothing was changed. |
+| `EXCEPTIONS_REFUSED` | Single dates of the series were cancelled, changed or added, and would not move with it, or the calendar file of an all-day series could not be read. Leave `start`, `time_zone` and `all_day` out. Nothing was changed. |
 | `CONTACT_ENTRY_REFUSED` | `replaces` equals no value of the field, or several, or the new value is already there. Read the contact again. Nothing was changed. |
 | `CONTACT_NAME_REFUSED` | The display name is not just the parts of the name, or nothing would be left of it. Pass `name` too. Nothing was changed. |
 | `CONTACT_VALUE_REPEATED` | The card also holds the value as a translation or as a second display name, or a postal label on a line of its own (`LABEL`) can belong to the address. The old value would stay there. Change it in another client. Nothing was changed. |

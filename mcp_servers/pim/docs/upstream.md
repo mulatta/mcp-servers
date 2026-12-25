@@ -418,18 +418,96 @@ Shown by the VM test, except where the source of 0.15.5 is named.
   when the calendar file has an `EMAIL` parameter, which other clients add when
   the calendar address is not a `mailto:` URI. This server then shows `email`.
 - A stored event whose calendar file has no end, or an end equal to its start, has
-  no `duration`. `pim_update_event` counts that as no length.
+  no `duration`. `pim_update_event` counts that as no length. A search shows an event
+  without an end until 23:59:59, as calcard 0.3.2 works it out, and one with an equal
+  end at its start only.
+- calcard 0.3.2 does not write a duration of zero. The file then has no end either,
+  and Stalwart ends that event at 23:59:59 too. `pim_search_events` has it at its start
+  only, because JMAP still says `PT0S`. The tools refuse such a duration.
 - An occurrence has no `recurrenceRule` or `recurrenceOverrides`. Only the stored
   event has them.
 - `CalendarEvent/set` with a new `start` or `timeZone` for a series leaves the
   keys of its `recurrenceOverrides` as they are. A date that was cancelled then
   comes back at the new time. The VM test shows this for `start`, the source for
   both.
-- An all-day event from another client (`DTSTART;VALUE=DATE`) loses
-  `showWithoutTime` in an expanded query, and `timeZone` reads `Etc/UTC` instead
-  of null. `pim_search_events` therefore reports it with `all_day` false. After
-  a JMAP update the stored event reads the same way, although its calendar file
-  keeps the date.
+- An all-day series in which another client changed one date has that date in the
+  file as `RECURRENCE-ID;VALUE=DATE`. Stalwart leaves it out of
+  `recurrenceOverrides`, together with its participants. A new start over JMAP
+  then leaves the changed date behind and brings the old one back. When the file
+  begins with the changed date, JMAP shows that date in place of the series. The
+  VM test shows both. This server reads the file over CalDAV before it changes
+  or deletes such a series. JMAP does not say which file belongs to an event,
+  and two calendars can hold the same UID, so it reads every file with that UID.
+- An all-day event (`DTSTART;VALUE=DATE`) loses `showWithoutTime` in an expanded
+  query, and its `timeZone` is the `timeZone` of the request, or `Etc/UTC`. After a
+  JMAP update the stored event has no `showWithoutTime` either. Only
+  `iCalendar/convertedProperties/start` still says that it is a date.
+  `pim_search_events` therefore reads the stored events in the same request.
+- Without `iCalendar/convertedProperties/start`, an all-day event that is made over
+  JMAP is written as `DTSTART:20270601T000000` with `SHOW-WITHOUT-TIME:TRUE`. khal
+  0.14.1 shows that as an event from 00:00 to 24:00, and the form with a date as
+  all-day. This server sets the entry on creation and with `all_day` true. Stalwart then
+  writes `DTSTART;VALUE=DATE:20270601` and a `DURATION` in days. The VM test shows it.
+- While `iCalendar/convertedProperties` marks a `start` or a `duration` as a date, a new
+  time loses its hour in the file. `pim_update_event` removes the marks with `all_day`
+  false. The VM test shows it.
+- Any JMAP change of an all-day series from another client writes its `UNTIL` with a
+  time, `UNTIL=20270903T000000Z` for `UNTIL=20270903`, although RFC 5545 wants a date
+  there, and a strict reader can refuse the rule. Not handled. The rules of this
+  server have a count.
+- Any JMAP change of an all-day series that has several cancelled dates on one line
+  (`EXDATE;VALUE=DATE:20270602,20270603`) writes only the first of them as a date, and
+  the second as `EXDATE:20270603T000000` (read in the source of calcard 0.3.2, not in
+  the VM test). Not handled. Stalwart still leaves out both dates, but another client
+  can show the second one again.
+- When another client gives one date of an all-day series times of its own, Stalwart
+  keeps the all-day date beside the changed one, and a search shows both. The VM test
+  shows it.
+- An expanded query and `utcStart` and `utcEnd` get these times wrong. The VM test
+  shows that the server corrects them:
+  - An occurrence of a series in UTC (`DTSTART:20270701T090000Z`) has no time zone for
+    Stalwart, so with a `timeZone` in the request it moves to that hour there. Without
+    one, an event that has no time zone counts as UTC.
+  - Stalwart adds the length of an event to its local start
+    (`crates/groupware/src/calendar/expand.rs`). Three hours from 00:30 in New York end
+    at 04:30 on the night in March when the clocks change, and at 03:30 for Stalwart.
+  - The length of a series is the difference of its two local times
+    (`src/icalendar/dates.rs` in calcard 0.3.2). A flight from New York at 09:00 to Los
+    Angeles at 12:00 lasts three hours instead of six on each date.
+- Stalwart gets the length of a date that was changed alone right, also in another time
+  zone, but `recurrenceOverrides` does not name that zone, and the shown date does not
+  say that it was changed. This server takes the length of the series unless a changed
+  date near the shown one lasts as long. Two dates of one series can begin at the same
+  moment, and each keeps its length. The VM test shows both. A date that
+  `recurrenceOverrides` leaves out has the length of the series: a period in `RDATE`,
+  and a `RECURRENCE-ID` without a time in a series with times.
+- calcard 0.3.2 gives the end in a file (`DTEND`) as a duration, which is the exact
+  difference. From 10:00 on a Friday to 10:00 on the Monday after the clocks go
+  forward is `P2DT23H`, and its days are 24 hours each. The days of a `DURATION` are
+  days of the calendar. `iCalendar/convertedProperties/duration` has the name `dtend`
+  for the first form only, so this server adds the duration to the start accordingly.
+  Without a time zone, it is the difference of the two local times. The VM test shows
+  it.
+- When one date of a series with times becomes all-day, an expanded query shows it from
+  midnight to midnight in UTC, without `showWithoutTime` and in the time zone of its
+  `RECURRENCE-ID`. For June 2 in a series in New York, that is 20:00 on June 1. Only its
+  entry in `recurrenceOverrides` says that it is all-day, and names its date. The
+  `duration` there counts a `DTEND` from midnight in UTC to midnight in the zone of the
+  series, `P1DT4H` for one day in New York in June. This server takes the days from
+  there. The VM test shows it.
+- Stalwart indexes the text of a stored event as a whole, with all its changed dates
+  (`crates/groupware/src/calendar/index.rs`). A search for words that only one date has
+  finds every date in the range. The VM test shows it.
+- `pim_search_events` therefore sends no `timeZone`, asks for a wider range and works
+  out the times itself. Its `after` is 27 hours earlier, because an end can be off by
+  the 26 hours between two time zones and by the hour of a clock change. Its `before`
+  is 14 hours later, because only the offset of an event without a time zone can move a
+  start. Stalwart 1.0.0 refuses a range longer than `maxExpandedQueryDuration`, which
+  is 365 days, so the limit of the tool has to be 41 hours shorter there.
+- A `timeZone` that calcard 0.3.2 does not know is dropped without an error, and
+  the event then floats. Such are an offset (`+09:00`), an abbreviation (`PST`),
+  `SystemV/PST8PDT` and a name in small letters (`asia/seoul`). Node.js accepts all
+  of them. The VM test shows it for an offset.
 - Not handled, read in the source only. Any JMAP change of an event writes its
   calendar file anew, and calcard 0.3.2 then drops an added date (`RDATE`) whose
   local time occurs twice because daylight saving time ends. A date added as a

@@ -25,7 +25,7 @@ that the server refuses gets an error that names the broken rule.
 | --- | --- |
 | `src/server.ts`, `src/http.ts` | Serve MCP over stdio or HTTP, apply the deadline and turn errors into results |
 | `src/config.ts` | Parses the environment, including the allowed tools |
-| `src/jmap/client.ts` | Sends JMAP requests to one origin and one account, and maps method errors |
+| `src/jmap/client.ts` | Sends JMAP requests to one origin and one account, and maps method errors. Sends CalDAV requests to the same origin |
 | `src/tools/` | One definition per tool: input, effect, description and the JMAP calls it makes |
 
 The server keeps no mail, no queue and no file. Its only state is the cached
@@ -376,12 +376,44 @@ deletes the old one, and three rules follow.
 - **No write sends mail.** Every event write tells Stalwart not to send
   scheduling messages, and an event with participants is refused. A participants
   field that the server cannot read counts as participants, and so do the
-  participants of a single occurrence.
+  participants of a single occurrence. JMAP does not show those of an all-day
+  series, so before any write to it the server reads its calendar file, and
+  refuses when it cannot.
 - **A change fits the stored event.** Making an event all-day is refused when it
   would not start at midnight and last whole days. Setting the location is
   refused when the event has several, or one with more than a name. Moving a
   series to another time is refused when single dates of it were cancelled,
-  changed or added, because Stalwart leaves those dates at the old time.
+  changed or added, because Stalwart leaves those dates at the old time. For an
+  all-day series, the calendar file says so.
+- **An all-day event is a date.** The calendar file says `DTSTART;VALUE=DATE`, because
+  other apps show an event with times when it holds midnight instead. A time zone
+  does not belong to a date, so the results have none.
+- **A date gets a time only on request.** An event that the calendar file stores as a
+  date is all-day for the tools, also where Stalwart no longer says so. `all_day`
+  false gives it a time, and the tools then remove the mark that would make
+  Stalwart drop the hour.
+- **Every event has a length.** Stalwart loses a duration of zero and lets the event
+  last until the end of its day, so the tools refuse it.
+- **A day belongs to the person.** The same date begins at another moment in each time
+  zone. Where the person lives is a fact about the account, so the operator sets it in
+  `PIM_TIME_ZONE` and an agent need not know it. The tool descriptions name the zone, and
+  a call gives another one when the person is elsewhere. A new event is in that zone
+  too. A change without `time_zone` leaves the stored zone as it is. Without both, a
+  search or a new event is refused. A guess, such as UTC, would leave out the all-day
+  events of a morning in Seoul without a sign. The offset in the range is no answer
+  either, since an agent can give any range in UTC.
+- **The server decides which events are in a range.** Stalwart shows an occurrence
+  without a time zone like one in UTC, and it gets the end wrong when the clocks change
+  or when a series ends in another zone than it starts in. It therefore only chooses
+  the candidates, from a wider range. The server works out the start and the end of
+  each one from the stored event and drops those outside. A date that was changed alone
+  has the length that Stalwart shows for it.
+- **A time zone is one that Stalwart stores.** Stalwart drops a zone that it does
+  not know, and the event then has no zone at all. The event tools take a name with
+  a region, or UTC, and send the one spelling that Node.js has for it. `Asia/Kolkata`
+  becomes `Asia/Calcutta`, which is the same zone. An offset does not say when the
+  clocks change, and an abbreviation such as `CST` names several zones, so both are
+  refused.
 
 ### Tasks
 

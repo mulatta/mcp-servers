@@ -2,27 +2,28 @@ import { z } from "zod";
 import { SafeError } from "../errors.ts";
 import type { Jmap } from "../jmap/client.ts";
 import { loadEvent } from "./calendar.ts";
+import { findFiles } from "./calendar-entry.ts";
 import { tool } from "./define.ts";
-import type { EventFields } from "./event-properties.ts";
+import {
+  type EventFields,
+  isAllDay,
+  isDate,
+  untranslated,
+  writeAsDates,
+} from "./event-properties.ts";
 import { requireShortId } from "./ids.ts";
+import { localDateTime, timeZone } from "./local-time.ts";
+import { zoneNote, zoneRule } from "./person-zone.ts";
 import { changesSomething, id } from "./schema.ts";
 import { created, single } from "./set.ts";
 
-const localDateTime = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/, "YYYY-MM-DDTHH:MM:SS");
 const duration = z
   .string()
   .regex(/^P(?:\d+W|(?:\d+D)?(?:T(?=\d)(?:\d+H)?(?:\d+M)?(?:\d+S)?)?)$/)
-  .refine((value) => value !== "P", "empty duration");
-const timeZone = z.string().refine((zone) => {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: zone });
-    return true;
-  } catch {
-    return false;
-  }
-}, "unknown IANA time zone");
+  .refine(
+    (value) => /[1-9]/.test(value),
+    "a duration longer than zero, such as PT15M. The mail server loses a zero and lets the event last until midnight",
+  );
 const text = z.string().max(100_000);
 
 // All-day events float: they start at midnight wherever the reader is and
@@ -41,12 +42,13 @@ const locations = (name: string | null | undefined) =>
   name ? { l1: { "@type": "Location", name } } : null;
 
 const limits =
-  "event_id can be any ID from pim_search_events or pim_get_event. Events with participants are refused (PARTICIPANTS_REFUSED), because no scheduling messages are sent and the other people would keep the old version. A single occurrence of a recurring event is refused (OCCURRENCE_REFUSED); its base_event_id names the whole series.";
+  "event_id can be any ID from pim_search_events or pim_get_event. Events with participants are refused (PARTICIPANTS_REFUSED), because no scheduling messages are sent and the other people would keep the old version. An all-day series is also refused when its calendar file cannot be read (EXCEPTIONS_REFUSED), because only the file shows whether one of its dates has participants. A single occurrence of a recurring event is refused (OCCURRENCE_REFUSED); its base_event_id names the whole series.";
 
 export const createEvent = tool({
   name: "pim_create_event",
   effect: "change",
-  description: `Create a calendar event without participants. start is local time (YYYY-MM-DDTHH:MM:SS) in time_zone (IANA, required unless all_day); duration is ISO 8601 (PT1H, P1D). all_day events start at T00:00:00 and last whole days. Not idempotent: on WRITE_OUTCOME_UNKNOWN, search the time range before retrying. Nobody is invited or told.`,
+  description: (settings) =>
+    `Create a calendar event without participants. start is local time (YYYY-MM-DDTHH:MM:SS) in time_zone; duration is ISO 8601 (PT1H, P1D). ${zoneNote(settings, " unless all_day")} all_day events start at T00:00:00, last whole days and take no time_zone. Not idempotent: on WRITE_OUTCOME_UNKNOWN, search the time range before retrying. Nobody is invited or told.`,
   input: {
     calendar_id: id,
     title: z.string().min(1).max(1000),
@@ -57,13 +59,13 @@ export const createEvent = tool({
     description: text.optional(),
     location: z.string().min(1).max(1000).optional(),
   },
-  check(input) {
+  check(input, settings) {
     if (!input.all_day)
-      return input.time_zone ? undefined : "Give time_zone, or set all_day";
+      return (input.time_zone ?? settings.timeZone) ? undefined : zoneRule;
     if (!wholeDays(input)) return wholeDaysRule;
     return input.time_zone ? noZoneRule : undefined;
   },
-  async run(input, { jmap, signal, attempt }) {
+  async run(input, { jmap, settings, signal, attempt }) {
     requireShortId(input.calendar_id);
     const uid = crypto.randomUUID();
     const event: EventFields = {
@@ -72,9 +74,10 @@ export const createEvent = tool({
       calendarIds: { [input.calendar_id]: true },
       title: input.title,
       start: input.start,
-      timeZone: input.all_day ? null : input.time_zone,
+      timeZone: input.all_day ? null : (input.time_zone ?? settings.timeZone),
       duration: input.duration,
       showWithoutTime: input.all_day,
+      ...(input.all_day ? writeAsDates({}, "vevent", ["start"]) : {}),
       ...(input.description !== undefined
         ? { description: input.description }
         : {}),
@@ -97,13 +100,53 @@ export const createEvent = tool({
 
 const nobody = z.record(z.string(), z.never()).nullable().optional();
 
+type Stored = Awaited<ReturnType<typeof loadEvent>>["stored"];
+
+// Stalwart 0.15.5 leaves a RECURRENCE-ID without a time out of recurrenceOverrides, so only the calendar file shows a date of an all-day series that was changed alone.
+const beginsWithDate = ({ iCalendar }: Stored) =>
+  !!untranslated(iCalendar, "recurrence-id");
+const repeats = (stored: Stored) =>
+  !!stored.recurrenceRule ||
+  Object.keys(stored.recurrenceOverrides ?? {}).length > 0;
+const hidesDates = (stored: Stored) =>
+  beginsWithDate(stored) || (repeats(stored) && isAllDay(stored));
+
+/** The files that can hold the event, because JMAP does not say which calendar file is its own. */
+async function readFiles(
+  jmap: Jmap,
+  signal: AbortSignal,
+  { uid }: Stored,
+): Promise<string[]> {
+  const texts: string[] = [];
+  try {
+    if (uid)
+      for await (const { text } of findFiles(jmap, signal, "VEVENT", uid))
+        texts.push(text);
+  } catch {
+    throw new SafeError("EXCEPTIONS_REFUSED");
+  }
+  if (!texts.length) throw new SafeError("EXCEPTIONS_REFUSED");
+  return texts;
+}
+
+const hasChangedDate = (file: string) => /^RECURRENCE-ID/m.test(file);
+
+// An alarm that sends mail has attendees too, and they are not invited.
+const hasGuests = (file: string) =>
+  file
+    .split(/^BEGIN:VALARM/m)
+    .map((part, index) => (index ? part.split(/^END:VALARM/m)[1] : part))
+    .some((part) => /^(?:ATTENDEE|ORGANIZER)/m.test(part ?? ""));
+
 async function loadWritable(jmap: Jmap, signal: AbortSignal, eventId: string) {
   const { stored, isOccurrence } = await loadEvent(jmap, signal, eventId);
   const versions = [stored, ...Object.values(stored.recurrenceOverrides ?? {})];
   if (versions.some((one) => !nobody.safeParse(one.participants).success))
     throw new SafeError("PARTICIPANTS_REFUSED");
   if (isOccurrence) throw new SafeError("OCCURRENCE_REFUSED");
-  return stored;
+  const files = hidesDates(stored) ? await readFiles(jmap, signal, stored) : [];
+  if (files.some(hasGuests)) throw new SafeError("PARTICIPANTS_REFUSED");
+  return { stored, hidesChangedDate: files.some(hasChangedDate) };
 }
 
 const isOnlyName = (place: Record<string, unknown>) =>
@@ -132,15 +175,24 @@ export const updateEvent = tool({
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
     if (input.calendar_id !== undefined) requireShortId(input.calendar_id);
-    const stored = await loadWritable(jmap, signal, input.event_id);
+    const { stored, hidesChangedDate } = await loadWritable(
+      jmap,
+      signal,
+      input.event_id,
+    );
     const moves = [input.start, input.time_zone, input.all_day];
     if (
-      Object.keys(stored.recurrenceOverrides ?? {}).length > 0 &&
-      moves.some((change) => change !== undefined)
+      beginsWithDate(stored) ||
+      (moves.some((change) => change !== undefined) &&
+        (Object.keys(stored.recurrenceOverrides ?? {}).length > 0 ||
+          hidesChangedDate))
     )
       throw new SafeError("EXCEPTIONS_REFUSED");
+    const dates = ["start", "duration"].filter((name) =>
+      isDate(stored.iCalendar, name),
+    );
     if (
-      (input.all_day ?? stored.showWithoutTime) &&
+      (input.all_day ?? isAllDay(stored)) &&
       [...moves, input.duration].some((change) => change !== undefined) &&
       (input.time_zone ||
         !wholeDays({
@@ -155,7 +207,7 @@ export const updateEvent = tool({
       (places.length > 1 || !places.every(isOnlyName))
     )
       throw new SafeError("LOCATION_REFUSED");
-    const patch: EventFields = {};
+    const patch: EventFields & Record<`iCalendar/${string}`, unknown> = {};
     if (input.calendar_id !== undefined)
       patch.calendarIds = { [input.calendar_id]: true };
     if (input.title !== undefined) patch.title = input.title;
@@ -164,7 +216,18 @@ export const updateEvent = tool({
     if (input.time_zone !== undefined) patch.timeZone = input.time_zone;
     if (input.all_day !== undefined) {
       patch.showWithoutTime = input.all_day;
-      if (input.all_day) patch.timeZone = null;
+      if (input.all_day) {
+        patch.timeZone = null;
+        if (stored.endTimeZone) patch.endTimeZone = null;
+        Object.assign(patch, writeAsDates(stored, "vevent", ["start"]));
+        // Without its old form, the end is written as a duration.
+        if (stored.iCalendar?.convertedProperties?.duration)
+          patch["iCalendar/convertedProperties/duration"] = null;
+      }
+      // A time that is stored beside VALUE=DATE is lost.
+      else
+        for (const name of dates)
+          patch[`iCalendar/convertedProperties/${name}`] = null;
     }
     if (input.description !== undefined) patch.description = input.description;
     if (input.location !== undefined)
@@ -195,7 +258,7 @@ export const deleteEvent = tool({
   input: { event_id: id },
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
-    const stored = await loadWritable(jmap, signal, input.event_id);
+    const { stored } = await loadWritable(jmap, signal, input.event_id);
     const [result] = await jmap.call(
       ["calendars"],
       [

@@ -7,13 +7,19 @@ import type { Logger } from "../../src/observability/logger.ts";
 
 /** An MCP client connected in process to a server backed by a fake Stalwart. */
 export async function connected(
-  options: { tools?: string[]; timeoutMs?: number; logger?: Logger } = {},
+  options: {
+    tools?: string[];
+    timeoutMs?: number;
+    logger?: Logger;
+    timeZone?: string;
+  } = {},
 ) {
   const env = await signedIn(options.logger ? { logger: options.logger } : {});
   const server = createServer(env.jmap, {
     tools: readTools({ PIM_TOOLS: options.tools?.join(",") }),
     timeoutMs: options.timeoutMs,
     logger: options.logger,
+    timeZone: options.timeZone,
   });
   const client = new Client({ name: "test", version: "0" });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();

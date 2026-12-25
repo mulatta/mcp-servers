@@ -40,6 +40,7 @@ const eventSchema = z.union([
       "INVALID_TRANSPORT",
       "INVALID_HTTP_CONFIG",
       "INVALID_TOOLS",
+      "INVALID_TIME_ZONE",
     ]),
   }),
   z.object({

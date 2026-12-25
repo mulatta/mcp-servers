@@ -1,8 +1,8 @@
 import { serve } from "../../src/serve.ts";
 
 // A stand-in for the Stalwart HTTP listener: Basic authentication, the JMAP
-// session and the JMAP API, with the response shapes of Stalwart 0.15. Every
-// value is synthetic.
+// session, the JMAP API and CalDAV, with the response shapes of Stalwart 0.15.
+// Every value is synthetic.
 
 export type MethodCall = [string, Record<string, unknown>, string];
 export type JmapHandler = (
@@ -20,6 +20,7 @@ export interface FakeStalwart {
   sessionRequests: number;
   sessionReady: Promise<void>;
   jmap: JmapHandler;
+  dav: (request: Request, path: string) => Response | Promise<Response>;
   stop(): Promise<void>;
 }
 
@@ -52,6 +53,7 @@ export async function startStalwart(): Promise<FakeStalwart> {
     sessionRequests: 0,
     sessionReady: Promise.resolve(),
     jmap: () => new Response(null, { status: 500 }),
+    dav: () => new Response(null, { status: 404 }),
   };
   /** The login name of accepted Basic credentials, or undefined. */
   const user = (request: Request) => {
@@ -93,6 +95,8 @@ export async function startStalwart(): Promise<FakeStalwart> {
         if (answer instanceof Response) return answer;
         return Response.json({ methodResponses: answer, sessionState: "s1" });
       }
+      if (url.pathname.startsWith("/dav/"))
+        return user(request) ? fake.dav(request, url.pathname) : refuse();
       return new Response(null, { status: 404 });
     },
   });

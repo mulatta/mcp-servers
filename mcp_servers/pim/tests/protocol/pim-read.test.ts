@@ -19,8 +19,6 @@ const event = {
   timeZone: "Asia/Seoul",
   duration: "PT1H",
   showWithoutTime: false,
-  utcStart: "2026-11-12T00:30:00Z",
-  utcEnd: "2026-11-12T01:30:00Z",
   status: "confirmed",
   locations: { l1: { "@type": "Location", name: "Clinic" } },
 };
@@ -63,6 +61,7 @@ describe("calendars", () => {
     const result = await env.call("pim_search_events", {
       after: "2026-11-10T00:00:00Z",
       before: "2026-11-17T00:00:00+09:00",
+      time_zone: "asia/seoul",
       calendar_id: "c1",
       text: "dent",
     });
@@ -92,8 +91,8 @@ describe("calendars", () => {
       filter: {
         operator: "AND",
         conditions: [
-          { after: "2026-11-10T00:00:00Z" },
-          { before: "2026-11-16T15:00:00Z" },
+          { after: "2026-11-08T21:00:00Z" },
+          { before: "2026-11-17T05:00:00Z" },
           { inCalendar: "c1" },
           { text: "dent" },
         ],
@@ -101,6 +100,543 @@ describe("calendars", () => {
       expandRecurrences: true,
       sort: [{ property: "start", isAscending: true }],
     });
+    for (const [, args] of sent().calls)
+      expect(args).not.toHaveProperty("timeZone");
+  });
+
+  const date = { parameters: { value: "DATE" } };
+  const dated = {
+    showWithoutTime: true,
+    iCalendar: { convertedProperties: { start: date } },
+  };
+  const endInFile = {
+    iCalendar: { convertedProperties: { duration: { name: "dtend" } } },
+  };
+  const seen = async (
+    occurrences: Record<string, unknown>[],
+    series: object,
+    [after, before, time_zone]: readonly [string, string, string | undefined],
+  ) => {
+    const list = occurrences.map((one, index) => ({
+      ...event,
+      id: `occ${index + 1}`,
+      timeZone: "Etc/UTC",
+      ...one,
+    }));
+    const stored = { ...event, timeZone: "Etc/UTC", ...series };
+    env.stalwart.jmap = (calls) =>
+      calls.map(([name, , id]) => [
+        name,
+        name === "CalendarEvent/query"
+          ? { ids: list.map((one) => one.id), position: 0, total: list.length }
+          : { list: id === "c1" ? list : [stored], notFound: [] },
+        id,
+      ]);
+    const { structured } = await env.call("pim_search_events", {
+      after,
+      before,
+      time_zone,
+    });
+    return structured!.items as Record<string, unknown>[];
+  };
+  test("pim_search_events takes the time zone of the person from the setting", async () => {
+    await env.stop();
+    env = await connected({ timeZone: "Asia/Seoul" });
+    const day = { start: "2026-11-12T00:00:00", duration: "P1D" };
+    const search = async (time_zone?: string) => {
+      const items = await seen([day], { showWithoutTime: true }, [
+        "2026-11-12T08:00:00+09:00",
+        "2026-11-12T08:30:00+09:00",
+        time_zone,
+      ]);
+      return items.map(({ utc_start }) => utc_start);
+    };
+    expect(await search()).toEqual(["2026-11-11T15:00:00Z"]);
+    expect(await search("America/New_York")).toEqual([]);
+
+    const range = {
+      after: "2026-11-12T00:00:00Z",
+      before: "2026-11-13T00:00:00Z",
+    };
+    env.stalwart.jmap = answer({
+      "CalendarEvent/query": { ids: ["ev1"], position: 0, total: 2 },
+      "CalendarEvent/get": { list: [event], notFound: [] },
+    });
+    const { structured } = await env.call("pim_search_events", range);
+    const cursor = structured!.next_cursor;
+    const next = (time_zone: string) =>
+      env.call("pim_search_events", { ...range, time_zone, cursor });
+    expect((await next("Asia/Seoul")).isError).toBe(false);
+    expect((await next("Etc/UTC")).error?.code).toBe("CURSOR_INVALID");
+  });
+
+  test("the description of pim_search_events names the configured time zone", async () => {
+    const described = async () =>
+      (await env.client.listTools()).tools.find(
+        ({ name }) => name === "pim_search_events",
+      )!.description;
+    expect(await described()).toContain("so it is required");
+    await env.stop();
+    env = await connected({ timeZone: "Asia/Seoul" });
+    expect(await described()).toContain("which is Asia/Seoul");
+    expect(await described()).not.toContain("so it is required");
+  });
+
+  const seoul = (from: string, to: string) =>
+    [
+      `2026-11-12T${from}+09:00`,
+      `2026-11-12T${to}+09:00`,
+      "Asia/Seoul",
+    ] as const;
+  const newYork = (from: string, to: string) =>
+    [`${from}:00-05:00`, `${to}:00-05:00`, "America/New_York"] as const;
+  const newYorkZone = { timeZone: "America/New_York" };
+
+  test.each<
+    [
+      string,
+      Record<string, unknown>,
+      object,
+      readonly [string, string, string],
+      readonly [string, string, string],
+      object,
+    ]
+  >([
+    [
+      "an all-day event has the day of the person",
+      { start: "2026-11-12T00:00:00", duration: "P1D" },
+      { ...dated, timeZone: null },
+      seoul("08:00:00", "08:30:00"),
+      ["2026-11-12T15:00:00Z", "2026-11-12T16:00:00Z", "Asia/Seoul"],
+      {
+        all_day: true,
+        time_zone: null,
+        utc_start: "2026-11-11T15:00:00Z",
+        utc_end: "2026-11-12T15:00:00Z",
+      },
+    ],
+    [
+      "an all-day event that changed over JMAP is still one",
+      { start: "2026-11-12T00:00:00", duration: "P1D" },
+      { iCalendar: dated.iCalendar, timeZone: null },
+      seoul("23:59:00", "23:59:30"),
+      ["2026-11-11T14:00:00Z", "2026-11-11T15:00:00Z", "Asia/Seoul"],
+      { all_day: true, time_zone: null },
+    ],
+    [
+      "a midnight that the clocks skip begins the day late",
+      { start: "2027-09-05T00:00:00", duration: "P1D" },
+      { ...dated, timeZone: null },
+      ["2027-09-05T04:00:00Z", "2027-09-05T04:10:00Z", "America/Santiago"],
+      ["2027-09-05T03:00:00Z", "2027-09-05T04:00:00Z", "America/Santiago"],
+      { utc_start: "2027-09-05T04:00:00Z", utc_end: "2027-09-06T03:00:00Z" },
+    ],
+    [
+      "an event in UTC stays there",
+      { start: "2026-11-12T09:00:00" },
+      {},
+      seoul("18:00:00", "18:30:00"),
+      seoul("09:00:00", "09:30:00"),
+      { time_zone: "Etc/UTC", utc_start: "2026-11-12T09:00:00Z" },
+    ],
+    [
+      "an event without a time zone is where the person is",
+      { start: "2026-11-12T09:00:00" },
+      { timeZone: null },
+      seoul("09:00:00", "09:30:00"),
+      seoul("18:00:00", "18:30:00"),
+      {
+        all_day: false,
+        time_zone: null,
+        utc_start: "2026-11-12T00:00:00Z",
+      },
+    ],
+    [
+      "a flight lasts as long as the stored event",
+      {
+        start: "2030-01-09T06:00:00",
+        timeZone: "America/Los_Angeles",
+        duration: "PT3H",
+      },
+      { ...newYorkZone, duration: "PT6H" },
+      newYork("2030-01-09T14:00", "2030-01-09T14:30"),
+      newYork("2030-01-09T15:00", "2030-01-09T15:30"),
+      {
+        duration: "PT6H",
+        utc_start: "2030-01-09T14:00:00Z",
+        utc_end: "2030-01-09T20:00:00Z",
+      },
+    ],
+    [
+      "hours are exact on a night when the clocks change",
+      { start: "2030-03-10T00:30:00", ...newYorkZone, duration: "PT2H" },
+      { ...newYorkZone, duration: "PT3H" },
+      newYork("2030-03-10T03:00", "2030-03-10T03:20"),
+      newYork("2030-03-10T03:30", "2030-03-10T04:00"),
+      { duration: "PT3H", utc_end: "2030-03-10T08:30:00Z" },
+    ],
+    [
+      "an event without a length is at its moment",
+      { start: "2026-11-12T10:00:00", duration: "PT0S" },
+      { duration: "PT0S" },
+      ["2026-11-12T10:00:00Z", "2026-11-12T10:30:00Z", "Asia/Seoul"],
+      ["2026-11-12T10:00:01Z", "2026-11-12T10:30:00Z", "Asia/Seoul"],
+      { duration: "PT0S", utc_end: "2026-11-12T10:00:00Z" },
+    ],
+    [
+      "a changed date has its own duration",
+      { start: "2030-01-09T11:00:00", ...newYorkZone },
+      {
+        ...newYorkZone,
+        duration: "PT4H",
+        recurrenceOverrides: {
+          "2030-01-08T09:00:00": { excluded: true },
+          "2030-01-09T09:00:00": {
+            start: "2030-01-09T11:00:00",
+            duration: "PT1H",
+          },
+        },
+      },
+      newYork("2030-01-09T11:30", "2030-01-09T12:00"),
+      newYork("2030-01-09T12:00", "2030-01-09T13:00"),
+      { duration: "PT1H" },
+    ],
+    [
+      "a changed date in another time zone, which Stalwart does not name, has its own duration",
+      { start: "2030-01-10T08:00:00", ...newYorkZone, duration: "PT3H" },
+      {
+        timeZone: "Asia/Seoul",
+        recurrenceOverrides: {
+          "2030-01-10T14:00:00": {
+            start: "2030-01-10T08:00:00",
+            duration: "PT3H",
+          },
+        },
+      },
+      newYork("2030-01-10T10:30", "2030-01-10T10:45"),
+      newYork("2030-01-10T11:00", "2030-01-10T11:30"),
+      { duration: "PT3H", time_zone: "America/New_York" },
+    ],
+    [
+      "a changed date in UTC that Stalwart shows in the zone of its series",
+      {
+        start: "2030-01-10T21:00:00",
+        timeZone: "Asia/Seoul",
+        duration: "PT3H",
+      },
+      {
+        timeZone: "Asia/Seoul",
+        recurrenceOverrides: {
+          "2030-01-10T14:00:00": {
+            start: "2030-01-10T12:00:00",
+            duration: "PT3H",
+          },
+        },
+      },
+      ["2030-01-10T14:30:00Z", "2030-01-10T14:45:00Z", "Asia/Seoul"],
+      ["2030-01-10T15:00:00Z", "2030-01-10T15:30:00Z", "Asia/Seoul"],
+      { duration: "PT3H", utc_end: "2030-01-10T15:00:00Z" },
+    ],
+    [
+      "a changed date without an end is over when Stalwart ends it",
+      {
+        start: "2030-01-10T21:00:00",
+        timeZone: "Asia/Seoul",
+        duration: "PT2H59M59S",
+      },
+      {
+        timeZone: "Asia/Seoul",
+        recurrenceOverrides: {
+          "2030-01-10T14:00:00": { start: "2030-01-10T21:00:00" },
+        },
+      },
+      ["2030-01-10T14:30:00Z", "2030-01-10T14:45:00Z", "Asia/Seoul"],
+      ["2030-01-10T15:00:00Z", "2030-01-10T15:30:00Z", "Asia/Seoul"],
+      { duration: "PT2H59M59S" },
+    ],
+    [
+      "a date that alone is all-day has the day of the person",
+      { start: "2026-11-12T00:00:00", duration: "P1D" },
+      {
+        recurrenceOverrides: {
+          "2026-11-12T09:00:00": {
+            start: "2026-11-12T00:00:00",
+            duration: "P1D",
+            showWithoutTime: true,
+          },
+        },
+      },
+      seoul("08:00:00", "08:30:00"),
+      ["2026-11-12T23:00:00Z", "2026-11-12T23:30:00Z", "Asia/Seoul"],
+      {
+        all_day: true,
+        time_zone: null,
+        duration: "P1D",
+        utc_start: "2026-11-11T15:00:00Z",
+        utc_end: "2026-11-12T15:00:00Z",
+      },
+    ],
+    [
+      "a date that alone is all-day leaves the time zone of its series",
+      { start: "2026-11-11T19:00:00", ...newYorkZone, duration: "P1D" },
+      {
+        ...newYorkZone,
+        recurrenceOverrides: {
+          "2026-11-12T09:00:00": {
+            start: "2026-11-12T00:00:00",
+            duration: "P1DT5H",
+            iCalendar: {
+              convertedProperties: {
+                start: date,
+                duration: { ...date, name: "dtend" },
+              },
+            },
+          },
+        },
+      },
+      newYork("2026-11-12T23:00", "2026-11-12T23:30"),
+      newYork("2026-11-11T23:00", "2026-11-12T00:00"),
+      {
+        start: "2026-11-12T00:00:00",
+        all_day: true,
+        time_zone: null,
+        duration: "P1D",
+      },
+    ],
+    [
+      "two days of a series in Seoul stay two days",
+      { start: "2026-11-12T09:00:00", timeZone: "Asia/Seoul", duration: "P2D" },
+      {
+        timeZone: "Asia/Seoul",
+        recurrenceOverrides: {
+          "2026-11-12T14:00:00": {
+            ...endInFile,
+            start: "2026-11-12T00:00:00",
+            duration: "P1DT15H",
+            showWithoutTime: true,
+          },
+        },
+      },
+      seoul("08:00:00", "08:30:00"),
+      ["2026-11-13T15:00:00Z", "2026-11-13T15:30:00Z", "Asia/Seoul"],
+      {
+        start: "2026-11-12T00:00:00",
+        all_day: true,
+        duration: "P2D",
+        utc_end: "2026-11-13T15:00:00Z",
+      },
+    ],
+    [
+      "an evening in New York is not the all-day date after it",
+      { start: "2026-11-11T19:00:00", ...newYorkZone },
+      {
+        ...newYorkZone,
+        recurrenceOverrides: {
+          "2026-11-12T19:00:00": {
+            start: "2026-11-12T00:00:00",
+            duration: "P1D",
+            showWithoutTime: true,
+          },
+        },
+      },
+      newYork("2026-11-11T19:00", "2026-11-11T19:30"),
+      newYork("2026-11-12T10:00", "2026-11-12T10:30"),
+      { all_day: false, time_zone: "America/New_York", duration: "PT1H" },
+    ],
+    [
+      "an event whose file has no later end is at its start",
+      { start: "2026-11-12T10:00:00", duration: null },
+      { duration: null },
+      ["2026-11-12T09:30:00Z", "2026-11-12T10:30:00Z", "Asia/Seoul"],
+      ["2026-11-12T10:00:01Z", "2026-11-12T10:30:00Z", "Asia/Seoul"],
+      { duration: null, utc_end: null },
+    ],
+    [
+      "the days of a duration are days of the calendar",
+      { start: "2027-03-12T10:00:00", ...newYorkZone, duration: "P3D" },
+      { ...newYorkZone, duration: "P3D" },
+      ["2027-03-15T13:30:00Z", "2027-03-15T13:45:00Z", "Asia/Seoul"],
+      ["2027-03-15T14:00:00Z", "2027-03-15T14:30:00Z", "Asia/Seoul"],
+      { utc_end: "2027-03-15T14:00:00Z" },
+    ],
+    [
+      "the days up to an end in the file are 24 hours",
+      { start: "2027-03-12T10:00:00", ...newYorkZone, duration: "P2DT23H" },
+      { ...newYorkZone, ...endInFile, duration: "P2DT23H" },
+      ["2027-03-15T13:30:00Z", "2027-03-15T13:45:00Z", "Asia/Seoul"],
+      ["2027-03-15T14:00:00Z", "2027-03-15T14:30:00Z", "Asia/Seoul"],
+      { duration: "P2DT23H", utc_end: "2027-03-15T14:00:00Z" },
+    ],
+    [
+      "a changed date says itself whether the file has its end",
+      {
+        ...endInFile,
+        start: "2027-03-12T10:00:00",
+        ...newYorkZone,
+        duration: "P2DT23H",
+      },
+      {
+        ...newYorkZone,
+        recurrenceOverrides: {
+          "2027-03-12T09:00:00": {
+            ...endInFile,
+            start: "2027-03-12T10:00:00",
+            duration: "P2DT23H",
+          },
+        },
+      },
+      ["2027-03-15T13:30:00Z", "2027-03-15T13:45:00Z", "Asia/Seoul"],
+      ["2027-03-15T14:00:00Z", "2027-03-15T14:30:00Z", "Asia/Seoul"],
+      { duration: "P2DT23H", utc_end: "2027-03-15T14:00:00Z" },
+    ],
+    [
+      "an end in the file without a time zone is a local time",
+      { start: "2027-03-13T22:00:00", duration: "PT10H" },
+      { ...endInFile, timeZone: null, duration: "PT10H" },
+      ["2027-03-14T11:30:00Z", "2027-03-14T11:45:00Z", "America/New_York"],
+      ["2027-03-14T12:00:00Z", "2027-03-14T12:30:00Z", "America/New_York"],
+      { time_zone: null, utc_end: "2027-03-14T12:00:00Z" },
+    ],
+    [
+      "an all-day end in the file is a midnight",
+      { start: "2027-03-13T00:00:00", ...endInFile, duration: "P2D" },
+      { ...dated, timeZone: null, duration: "P2D" },
+      ["2027-03-15T03:30:00Z", "2027-03-15T03:45:00Z", "America/New_York"],
+      ["2027-03-15T04:00:00Z", "2027-03-15T04:30:00Z", "America/New_York"],
+      { all_day: true, utc_end: "2027-03-15T04:00:00Z" },
+    ],
+    [
+      "a changed date of an all-day series has its own time",
+      { start: "2026-11-12T10:00:00", timeZone: "Asia/Seoul" },
+      { ...dated, timeZone: null, duration: "P1D" },
+      seoul("10:30:00", "11:00:00"),
+      seoul("15:00:00", "15:30:00"),
+      {
+        all_day: false,
+        time_zone: "Asia/Seoul",
+        duration: "PT1H",
+        utc_start: "2026-11-12T01:00:00Z",
+        utc_end: "2026-11-12T02:00:00Z",
+      },
+    ],
+    [
+      "a changed date in UTC has its own time too",
+      { start: "2026-11-12T01:00:00" },
+      { ...dated, timeZone: null, duration: "P1D" },
+      seoul("10:30:00", "11:00:00"),
+      seoul("01:00:00", "02:00:00"),
+      { all_day: false, time_zone: "Etc/UTC" },
+    ],
+    [
+      "a range ends at the millisecond",
+      { start: "2026-11-12T10:00:00", timeZone: "Asia/Seoul" },
+      { timeZone: "Asia/Seoul" },
+      seoul("09:30:00", "10:00:00.500"),
+      seoul("09:30:00", "10:00:00"),
+      {},
+    ],
+  ])("%s", async (_case, occurrence, series, inside, outside, shown) => {
+    expect(await seen([occurrence], series, inside)).toMatchObject([
+      {
+        event_id: "occ1",
+        base_event_id: "ev1",
+        start: occurrence.start,
+        ...shown,
+      },
+    ]);
+    expect(await seen([occurrence], series, outside)).toEqual([]);
+  });
+
+  test("two dates at one start keep their own lengths", async () => {
+    const start = "2030-06-05T10:00:00";
+    const items = await seen(
+      [
+        { start, timeZone: "Asia/Seoul", duration: "PT15M" },
+        { start, timeZone: "Asia/Seoul", duration: "PT2H" },
+      ],
+      {
+        timeZone: "Asia/Seoul",
+        duration: "PT2H",
+        recurrenceOverrides: {
+          "2030-06-04T10:00:00": { start, duration: "PT15M" },
+        },
+      },
+      ["2030-06-05T01:00:00Z", "2030-06-05T03:00:00Z", "Asia/Seoul"],
+    );
+    expect(items.map(({ utc_end }) => utc_end)).toEqual([
+      "2030-06-05T01:15:00Z",
+      "2030-06-05T03:00:00Z",
+    ]);
+  });
+
+  test("asks for the seconds around a range", async () => {
+    await seen([], {}, [
+      "2027-06-01T09:30:00.500Z",
+      "2027-06-01T10:00:00.500Z",
+      "Pacific/Kiritimati",
+    ]);
+    expect(sent().calls[0]![1]).toMatchObject({
+      filter: {
+        conditions: [
+          { after: "2027-05-31T06:30:00Z" },
+          { before: "2027-06-02T00:00:01Z" },
+        ],
+      },
+    });
+  });
+
+  test("sorts a page by the real start", async () => {
+    const items = await seen(
+      [
+        { start: "2026-11-11T20:00:00" },
+        { start: "2026-11-12T00:00:00", timeZone: "Asia/Seoul" },
+      ].toReversed(),
+      {},
+      ["2026-11-11T00:00:00Z", "2026-11-13T00:00:00Z", "Asia/Seoul"],
+    );
+    expect(items.map((one) => one.utc_start)).toEqual([
+      "2026-11-11T15:00:00Z",
+      "2026-11-11T20:00:00Z",
+    ]);
+  });
+
+  test.each<[string, object, object, object]>([
+    [
+      "an all-day event has no moment",
+      { start: "2026-11-12T00:00:00", duration: "P1D" },
+      { ...dated, timeZone: null },
+      { all_day: true, time_zone: null, utc_start: null, utc_end: null },
+    ],
+    [
+      "a changed date of an all-day series has one",
+      { start: "2026-11-12T10:00:00", timeZone: "Asia/Seoul" },
+      { ...dated, timeZone: null },
+      {
+        all_day: false,
+        time_zone: "Asia/Seoul",
+        utc_start: "2026-11-12T01:00:00Z",
+        utc_end: "2026-11-12T02:00:00Z",
+      },
+    ],
+  ])("pim_get_event: %s", async (_case, occurrence, series, shown) => {
+    env.stalwart.jmap = answer({
+      "CalendarEvent/get": {
+        list: [
+          {
+            ...event,
+            id: "occ1",
+            timeZone: "Etc/UTC",
+            recurrenceId: "2026-11-12T00:00:00",
+            ...occurrence,
+          },
+          { "@type": "Event", id: "ev1", ...series },
+        ],
+        notFound: [],
+      },
+    });
+    expect(
+      (await env.call("pim_get_event", { event_id: "occ1" })).structured,
+    ).toMatchObject(shown);
   });
 
   test("pim_search_events leaves tasks out and still pages past them", async () => {
@@ -123,6 +659,7 @@ describe("calendars", () => {
     const range = {
       after: "2026-11-10T00:00:00Z",
       before: "2026-11-17T00:00:00Z",
+      time_zone: "Asia/Seoul",
     };
     const { structured } = await env.call("pim_search_events", range);
     expect(

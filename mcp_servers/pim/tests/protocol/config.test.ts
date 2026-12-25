@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   ConfigError,
   readServer,
+  readTimeZone,
   readTools,
   readTransport,
 } from "../../src/config.ts";
@@ -95,6 +96,21 @@ describe("allowed tools", () => {
       "pim_get_email,pim_get_email",
     ])
       expect(code(() => names(value))).toBe("INVALID_TOOLS");
+  });
+});
+
+describe("time zone of the person", () => {
+  test("is one that the tools take, or none", () => {
+    expect(readTimeZone({ PIM_TIME_ZONE: "asia/seoul" })).toBe("Asia/Seoul");
+    expect(readTimeZone({})).toBeUndefined();
+    expect(readTimeZone({ PIM_TIME_ZONE: "" })).toBeUndefined();
+  });
+
+  test("refuses to start with any other", () => {
+    for (const value of ["+09:00", "PST", "Asia/Nowhere", " Asia/Seoul"])
+      expect(code(() => readTimeZone({ PIM_TIME_ZONE: value }))).toBe(
+        "INVALID_TIME_ZONE",
+      );
   });
 });
 

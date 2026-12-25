@@ -90,7 +90,7 @@ interface Session {
 }
 
 /**
- * JMAP over HTTP for the signed-in account. The password goes only to the
+ * JMAP and CalDAV over HTTP for the signed-in account. The password goes only to the
  * configured origin: a session naming an API elsewhere is refused.
  */
 export class Jmap {
@@ -238,6 +238,42 @@ export class Jmap {
         .filter(([, , id]) => id === `c${index}`)
         .map(([name, args]) => this.answer(name, args, write)),
     );
+  }
+
+  /** One CalDAV request with the same password. It never leaves the origin. */
+  async dav(
+    method: "PROPFIND" | "REPORT" | "GET",
+    path: string,
+    signal: AbortSignal,
+    request: { headers?: Record<string, string>; body?: string } = {},
+  ) {
+    const url = new URL(path, this.config.origin);
+    if (url.origin !== this.config.origin)
+      throw new SafeError("UPSTREAM_CHANGED");
+    const response = await this.fetch(url, {
+      ...request,
+      method,
+      headers: {
+        ...request.headers,
+        authorization: this.credentials.authorization(),
+      },
+      redirect: "error",
+      signal,
+    }).catch(() => {
+      throw new SafeError("UPSTREAM_UNAVAILABLE");
+    });
+    if (response.status === 401) {
+      this.credentials.reject();
+      throw new SafeError("AUTH_REQUIRED");
+    }
+    const text = await response.text().catch(() => {
+      throw new SafeError("UPSTREAM_UNAVAILABLE");
+    });
+    return {
+      ok: response.ok,
+      etag: response.headers.get("etag"),
+      text,
+    };
   }
 
   private answer(name: string, args: Args, write?: Attempt): Answer {

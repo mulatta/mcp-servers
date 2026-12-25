@@ -79,6 +79,14 @@ async function refused(
   }
   throw new Error(`${name} should fail with ${code}`);
 }
+/** An input that breaks a rule of the tool is answered with plain text. */
+async function rejected(rule: string, name: string, args: Result) {
+  const result = await rpc("tools/call", { name, arguments: args });
+  check(
+    result.isError && result.content[0].text.includes(rule),
+    `${name} names the rule ${rule}`,
+  );
+}
 function check(condition: unknown, what: string): asserts condition {
   if (!condition) throw new Error(`check failed: ${what}`);
 }
@@ -139,6 +147,26 @@ async function davList(path: string) {
       name: /<\w+:displayname>([^<]*)</.exec(xml)?.[1],
       color: /calendar-color[^>]*>([^<]+)</.exec(xml)?.[1],
     }));
+}
+
+/** The calendar file of an event, as a client on a phone downloads it. */
+async function calendarFile(uid: string): Promise<string[]> {
+  const response = await fetch(
+    `${stalwart}/dav/cal/${encodeURIComponent(user)}/default/`,
+    {
+      method: "PROPFIND",
+      headers: { authorization, depth: "1", "content-type": "application/xml" },
+      body: '<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-data/></d:prop></d:propfind>',
+    },
+  );
+  const files = (await response.text())
+    .replaceAll(/&#13;|\r/g, "")
+    .match(/BEGIN:VCALENDAR[^]*?END:VCALENDAR/g);
+  const file = files
+    ?.map((text) => text.replaceAll("\n ", "").split("\n"))
+    .find((lines) => lines.includes(`UID:${uid}`));
+  check(file, "the calendar file");
+  return file;
 }
 async function jmap(
   method: string,
@@ -2778,17 +2806,21 @@ await step("calendar", async () => {
     calendar_id,
     title: `${marker} meeting`,
     start: "2030-03-04T09:30:00",
-    time_zone: "Asia/Seoul",
     duration: "PT1H",
     location: "Room 1",
   });
   const range = {
     after: "2030-03-01T00:00:00Z",
     before: "2030-03-08T00:00:00Z",
+    time_zone: "Asia/Seoul",
   };
   const byRange = await call("pim_search_events", range);
   const listed = byRange.items.find(
     (event: Result) => event.title === `${marker} meeting`,
+  );
+  check(
+    listed?.time_zone === "Asia/Seoul",
+    `a new event is in the time zone of the setting: ${listed?.time_zone}`,
   );
   check(
     listed && listed.utc_start?.startsWith("2030-03-04T00:30:00"),
@@ -2807,6 +2839,16 @@ await step("calendar", async () => {
     event.locations[0] === "Room 1" && event.participants.length === 0,
     "details",
   );
+  for (const time_zone of ["+09:00", "PST"])
+    await rejected("unknown IANA time zone", "pim_update_event", {
+      event_id,
+      time_zone,
+    });
+  await call("pim_update_event", { event_id, time_zone: "asia/tokyo" });
+  check(
+    (await call("pim_get_event", { event_id })).time_zone === "Asia/Tokyo",
+    "a time zone in small letters",
+  );
   await call("pim_update_event", {
     event_id,
     title: `${marker} moved`,
@@ -2824,7 +2866,8 @@ await step("calendar", async () => {
     all_day: true,
   });
   check(
-    (await call("pim_get_event", { event_id: day.event_id })).all_day,
+    (await call("pim_get_event", { event_id: day.event_id })).all_day &&
+      (await calendarFile(day.uid)).includes("DTSTART;VALUE=DATE:20300305"),
     "all day",
   );
   await call("pim_delete_event", { event_id: day.event_id });
@@ -2893,6 +2936,7 @@ await step("a new calendar and its new name", async () => {
   const kept = await call("pim_search_events", {
     after: "2030-06-30T00:00:00Z",
     before: "2030-07-03T00:00:00Z",
+    time_zone: "Asia/Seoul",
     calendar_id,
   });
   check(
@@ -2916,10 +2960,562 @@ await step("a new calendar and its new name", async () => {
   check(destroyed?.length === 1, "the calendar is empty and gone");
 });
 
+await step("what overlaps a range", async () => {
+  const calendar_id = (await call("pim_list_calendars")).items[0].calendar_id;
+  const title = `${marker} leave`;
+  const between = async (
+    time_zone: string,
+    after: string,
+    before: string,
+    more: Result = {},
+  ): Promise<Result[]> =>
+    (
+      await call("pim_search_events", {
+        after: `2027-${after}`,
+        before: `2027-${before}`,
+        time_zone,
+        ...more,
+      })
+    ).items.filter((event: Result) => event.title.startsWith(marker));
+  const days = async (...range: Parameters<typeof between>) =>
+    (await between(...range))
+      .filter((event) => event.title === title)
+      .map((event) => event.start.slice(5, 10))
+      .join();
+  const { event_id, uid } = await call("pim_create_event", {
+    calendar_id,
+    title,
+    start: "2027-06-01T00:00:00",
+    duration: "P1D",
+    all_day: true,
+  });
+  const early = await call("pim_create_event", {
+    calendar_id,
+    title: `${marker} early`,
+    start: "2027-06-01T08:10:00",
+    duration: "PT10M",
+    time_zone: "Asia/Seoul",
+  });
+  const eight = [
+    "Asia/Seoul",
+    "06-01T08:00:00+09:00",
+    "06-01T08:30:00+09:00",
+  ] as const;
+  const morning = await between(...eight);
+  check(
+    morning.map((event) => event.title).join() === `${title},${marker} early`,
+    `a morning in Seoul: ${JSON.stringify(morning)}`,
+  );
+  check(
+    morning[0]!.all_day &&
+      morning[0]!.time_zone === null &&
+      morning[0]!.start === "2027-06-01T00:00:00" &&
+      morning[0]!.utc_start === "2027-05-31T15:00:00Z",
+    `the all-day event: ${JSON.stringify(morning[0])}`,
+  );
+  const { items: unnamed } = await call("pim_search_events", {
+    after: "2027-06-01T08:00:00+09:00",
+    before: "2027-06-01T08:30:00+09:00",
+  });
+  check(
+    unnamed.some(
+      (event: Result) =>
+        event.title === title && event.utc_start === "2027-05-31T15:00:00Z",
+    ),
+    `the time zone of the setting: ${JSON.stringify(unnamed)}`,
+  );
+  check((await days(...eight, { calendar_id })) === "06-01", "in its calendar");
+  await until("all-day event in the search index", async () =>
+    (await days(...eight, { text: marker })) === "06-01" ? true : undefined,
+  );
+  for (const [zone, after, before, expected] of [
+    ["Asia/Seoul", "05-31T22:00:00+09:00", "06-01T00:00:00+09:00", ""],
+    ["Asia/Seoul", "05-31T22:00:00+09:00", "06-01T00:00:01+09:00", "06-01"],
+    ["Asia/Seoul", "06-01T23:59:00+09:00", "06-02T09:00:00+09:00", "06-01"],
+    ["Asia/Seoul", "06-02T00:00:00+09:00", "06-02T09:00:00+09:00", ""],
+    ["America/New_York", "05-31T21:00:00-04:00", "05-31T23:00:00-04:00", ""],
+    [
+      "America/New_York",
+      "06-01T21:00:00-04:00",
+      "06-01T23:00:00-04:00",
+      "06-01",
+    ],
+    ["America/New_York", "11-07T05:20:00Z", "11-07T06:40:00Z", ""],
+    ["Pacific/Kiritimati", "05-31T09:30:00Z", "05-31T10:00:00.500Z", "06-01"],
+  ] as const) {
+    const found = await days(zone, after, before);
+    check(found === expected, `${after} in ${zone}: ${found}`);
+  }
+
+  const { event_id: sunday } = await call("pim_create_event", {
+    calendar_id,
+    title,
+    start: "2027-09-05T00:00:00",
+    duration: "P1D",
+    all_day: true,
+  });
+  for (const [after, before, expected] of [
+    ["09-05T03:30:00Z", "09-05T04:00:00Z", ""],
+    ["09-05T04:00:00Z", "09-05T04:30:00Z", "09-05"],
+    ["09-06T02:30:00Z", "09-06T03:00:00Z", "09-05"],
+    ["09-06T03:00:00Z", "09-06T03:30:00Z", ""],
+  ] as const) {
+    const found = await days("America/Santiago", after, before);
+    check(found === expected, `a midnight that is skipped, ${after}: ${found}`);
+  }
+  await call("pim_delete_event", { event_id: sunday });
+
+  const store = (name: string, ...entries: string[][]) =>
+    caldav(
+      `${marker}-${name}`,
+      [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//pim-mcp//vm//EN",
+        ...entries.flatMap((lines) => [
+          "BEGIN:VEVENT",
+          `UID:${marker}-${name}`,
+          "DTSTAMP:20270101T000000Z",
+          `SUMMARY:${marker} ${name}`,
+          ...lines,
+          "END:VEVENT",
+        ]),
+        "END:VCALENDAR",
+        "",
+      ].join("\r\n"),
+    );
+  const twice = "RRULE:FREQ=DAILY;COUNT=2";
+  await store("utc", ["DTSTART:20270701T090000Z", "DURATION:PT1H", twice]);
+  await store("floating", ["DTSTART:20270701T090000", "DURATION:PT1H", twice]);
+  await store("flight", [
+    "DTSTART;TZID=America/New_York:20270701T090000",
+    "DTEND;TZID=America/Los_Angeles:20270701T120000",
+    twice,
+  ]);
+  await store("night", [
+    "DTSTART;TZID=America/New_York:20270314T003000",
+    "DURATION:PT3H",
+  ]);
+  await store("weekend", [
+    "DTSTART;TZID=America/New_York:20270312T100000",
+    "DTEND;TZID=America/New_York:20270315T100000",
+  ]);
+  await store("moment", ["DTSTART:20270715T100000Z", "DTEND:20270715T100000Z"]);
+  await store(
+    "standup",
+    ["DTSTART:20270712T090000Z", "DURATION:PT1H", twice],
+    [
+      "RECURRENCE-ID:20270713T090000Z",
+      "DTSTART;VALUE=DATE:20270713",
+      "DTEND;VALUE=DATE:20270714",
+      "DESCRIPTION:pomelo",
+    ],
+  );
+  await store(
+    "briefing",
+    ["DTSTART;TZID=America/New_York:20270719T090000", "DURATION:PT1H", twice],
+    [
+      "RECURRENCE-ID;TZID=America/New_York:20270720T090000",
+      "DTSTART;VALUE=DATE:20270720",
+      "DTEND;VALUE=DATE:20270721",
+    ],
+  );
+  await store(
+    "visit",
+    [
+      "DTSTART;TZID=Asia/Seoul:20270721T140000",
+      "DTEND;TZID=Asia/Seoul:20270721T150000",
+      twice,
+    ],
+    [
+      "RECURRENCE-ID;TZID=Asia/Seoul:20270722T140000",
+      "DTSTART;TZID=America/New_York:20270722T080000",
+      "DTEND;TZID=America/New_York:20270722T110000",
+    ],
+  );
+  await store(
+    "focus",
+    [
+      "DTSTART;TZID=Asia/Seoul:20270726T100000",
+      "DTEND;TZID=Asia/Seoul:20270726T120000",
+      "RRULE:FREQ=DAILY;COUNT=3",
+    ],
+    [
+      "RECURRENCE-ID;TZID=Asia/Seoul:20270727T100000",
+      "DTSTART;TZID=Asia/Seoul:20270728T100000",
+      "DTEND;TZID=Asia/Seoul:20270728T101500",
+    ],
+  );
+  await store(
+    "retreat",
+    ["DTSTART;VALUE=DATE:20270705", "DTEND;VALUE=DATE:20270706", twice],
+    [
+      "RECURRENCE-ID;VALUE=DATE:20270706",
+      "DTSTART;TZID=Asia/Seoul:20270706T100000",
+      "DTEND;TZID=Asia/Seoul:20270706T110000",
+    ],
+  );
+  const named = async (name: string, ...range: Parameters<typeof between>) =>
+    (await between(...range)).filter(
+      (event) => event.title === `${marker} ${name}`,
+    );
+  for (const [name, zone, after, before, expected] of [
+    ["utc", "Asia/Seoul", "07-02T18:00:00+09:00", "07-02T18:30:00+09:00", 1],
+    ["utc", "Asia/Seoul", "07-02T09:00:00+09:00", "07-02T09:30:00+09:00", 0],
+    [
+      "floating",
+      "Asia/Seoul",
+      "07-02T09:00:00+09:00",
+      "07-02T09:30:00+09:00",
+      1,
+    ],
+    [
+      "floating",
+      "Asia/Seoul",
+      "07-02T18:00:00+09:00",
+      "07-02T18:30:00+09:00",
+      0,
+    ],
+    ["flight", "Etc/UTC", "07-02T13:00:00Z", "07-02T13:30:00Z", 1],
+    ["flight", "Etc/UTC", "07-02T18:30:00Z", "07-02T19:00:00Z", 1],
+    ["flight", "Etc/UTC", "07-02T19:00:00Z", "07-02T19:30:00Z", 0],
+    ["night", "Etc/UTC", "03-14T08:00:00Z", "03-14T08:30:00Z", 1],
+    ["night", "Etc/UTC", "03-14T08:30:00Z", "03-14T09:00:00Z", 0],
+    ["weekend", "Etc/UTC", "03-15T13:30:00Z", "03-15T13:45:00Z", 1],
+    ["weekend", "Etc/UTC", "03-15T14:00:00Z", "03-15T14:30:00Z", 0],
+    ["moment", "Etc/UTC", "07-15T09:30:00Z", "07-15T10:30:00Z", 1],
+    ["moment", "Etc/UTC", "07-16T09:00:00Z", "07-16T09:30:00Z", 0],
+    ["standup", "Asia/Seoul", "07-12T23:00:00Z", "07-12T23:30:00Z", 1],
+    ["standup", "Asia/Seoul", "07-13T23:00:00Z", "07-13T23:30:00Z", 0],
+    ["briefing", "Asia/Seoul", "07-19T23:00:00Z", "07-19T23:30:00Z", 1],
+    ["briefing", "Asia/Seoul", "07-20T23:00:00Z", "07-20T23:30:00Z", 0],
+    ["visit", "Asia/Seoul", "07-22T14:30:00Z", "07-22T14:45:00Z", 1],
+    ["visit", "Asia/Seoul", "07-22T15:00:00Z", "07-22T15:30:00Z", 0],
+    ["focus", "Asia/Seoul", "07-28T01:05:00Z", "07-28T01:10:00Z", 2],
+    ["focus", "Asia/Seoul", "07-28T02:00:00Z", "07-28T02:30:00Z", 1],
+  ] as const) {
+    const found = await named(name, zone, after, before);
+    check(
+      found.length === expected,
+      `${name} after ${after}: ${JSON.stringify(found)}`,
+    );
+  }
+  const [flight] = await named(
+    "flight",
+    "Etc/UTC",
+    "07-02T18:30:00Z",
+    "07-02T19:00:00Z",
+  );
+  check(
+    flight!.duration === "PT6H" &&
+      flight!.utc_start === "2027-07-02T13:00:00Z" &&
+      flight!.utc_end === "2027-07-02T19:00:00Z",
+    `the second flight: ${JSON.stringify(flight)}`,
+  );
+  const [briefing] = await named(
+    "briefing",
+    "Asia/Seoul",
+    "07-19T23:00:00Z",
+    "07-19T23:30:00Z",
+  );
+  check(
+    briefing!.all_day &&
+      briefing!.time_zone === null &&
+      briefing!.start === "2027-07-20T00:00:00" &&
+      briefing!.duration === "P1D" &&
+      briefing!.utc_start === "2027-07-19T15:00:00Z" &&
+      briefing!.utc_end === "2027-07-20T15:00:00Z",
+    `a date that alone is all-day: ${JSON.stringify(briefing)}`,
+  );
+  await until("the text of another date in the search index", async () =>
+    (
+      await named("standup", "Etc/UTC", "07-12T09:00:00Z", "07-12T10:00:00Z", {
+        text: "pomelo",
+      })
+    ).length
+      ? true
+      : undefined,
+  );
+  const retreat = async (after: string, before: string) =>
+    (await named("retreat", "Asia/Seoul", after, before)).map((event) => [
+      event.all_day,
+      event.time_zone,
+      event.utc_start,
+      event.utc_end,
+    ]);
+  const allDay = [true, null, "2027-07-05T15:00:00Z", "2027-07-06T15:00:00Z"];
+  const own = [
+    false,
+    "Asia/Seoul",
+    "2027-07-06T01:00:00Z",
+    "2027-07-06T02:00:00Z",
+  ];
+  const changed = [
+    await retreat("07-06T10:30:00+09:00", "07-06T10:40:00+09:00"),
+    await retreat("07-06T15:00:00+09:00", "07-06T15:10:00+09:00"),
+  ];
+  check(
+    isDeepStrictEqual(changed, [[allDay, own], [allDay]]),
+    `Stalwart 0.15 keeps the all-day date beside the changed one: ${JSON.stringify(changed)}`,
+  );
+  const [meeting] = (
+    await named(
+      "retreat",
+      "Asia/Seoul",
+      "07-06T10:30:00+09:00",
+      "07-06T10:40:00+09:00",
+    )
+  ).filter((event) => !event.all_day);
+  const read = await call("pim_get_event", { event_id: meeting!.event_id });
+  check(
+    read.time_zone === "Asia/Seoul" &&
+      read.utc_start === "2027-07-06T01:00:00Z",
+    `a changed date read alone: ${JSON.stringify(read)}`,
+  );
+
+  const paged: string[] = [];
+  let pages = 0;
+  for (let cursor: string | null | undefined; cursor !== null; pages += 1) {
+    const page: Result = await call("pim_search_events", {
+      after: "2027-07-01T09:00:00+09:00",
+      before: "2027-07-02T18:30:00+09:00",
+      time_zone: "Asia/Seoul",
+      limit: 1,
+      ...(cursor ? { cursor } : {}),
+    });
+    for (const event of page.items)
+      if (event.title.startsWith(marker))
+        paged.push(`${event.title.split(" ").at(-1)} ${event.utc_start}`);
+    cursor = page.next_cursor;
+  }
+  const expected = [
+    "floating 2027-07-01T00:00:00Z",
+    "floating 2027-07-02T00:00:00Z",
+    "flight 2027-07-01T13:00:00Z",
+    "utc 2027-07-01T09:00:00Z",
+    "utc 2027-07-02T09:00:00Z",
+  ];
+  check(
+    isDeepStrictEqual(paged.toSorted(), expected.toSorted()) &&
+      pages > expected.length,
+    `${pages} pages: ${paged.join()}`,
+  );
+  const year = await between(
+    "Asia/Seoul",
+    "01-01T00:00:00+09:00",
+    "12-31T23:59:59+09:00",
+  );
+  check(year.length > paged.length, "a range of a whole year");
+  for (const name of ["utc", "floating", "flight", "night", "retreat"])
+    await caldav(`${marker}-${name}`);
+
+  const { event_id: dose } = early;
+  await rejected("longer than zero", "pim_update_event", {
+    event_id: dose,
+    duration: "PT0S",
+  });
+  await jmap("CalendarEvent/set", { update: { [dose]: { duration: "PT0S" } } });
+  const doseIn = async (after: string, before: string) =>
+    (
+      await between(
+        "Asia/Seoul",
+        `06-01T${after}:00+09:00`,
+        `06-01T${before}:00+09:00`,
+      )
+    ).filter((event) => event.title === `${marker} early`).length;
+  const { list: doses } = await jmap("CalendarEvent/get", {
+    ids: [dose],
+    properties: ["utcEnd"],
+  });
+  check(
+    doses[0].utcEnd === "2027-06-01T14:59:59Z" &&
+      (await doseIn("08:10", "08:20")) === 1 &&
+      (await doseIn("15:00", "15:30")) === 0,
+    `Stalwart 0.15 lets an event without a length last until midnight: ${JSON.stringify(doses)}`,
+  );
+  await call("pim_delete_event", { event_id: dose });
+
+  const dates = async (id: string) =>
+    (await calendarFile(id))
+      .filter((line) =>
+        /^(DT(START|END)|DURATION|RRULE|RECURRENCE-ID|SHOW-)/.test(line),
+      )
+      .toSorted()
+      .join();
+  const isDated = async (date: string, length: string) => {
+    const found = await dates(uid);
+    check(
+      found === `DTSTART;VALUE=DATE:${date},DURATION:${length}`,
+      `a date in the calendar file: ${found}`,
+    );
+  };
+  await isDated("20270601", "P1D");
+  await call("pim_update_event", { event_id, description: "Bring card" });
+  await isDated("20270601", "P1D");
+  check((await between(...eight))[0]?.all_day, "all-day after a change");
+  await call("pim_update_event", {
+    event_id,
+    start: "2027-06-08T00:00:00",
+    duration: "P2D",
+  });
+  await isDated("20270608", "P2D");
+  const week = [
+    "Asia/Seoul",
+    "06-07T00:00:00+09:00",
+    "06-14T00:00:00+09:00",
+  ] as const;
+  check((await days(...week)) === "06-08", "moved");
+  await call("pim_update_event", {
+    event_id,
+    start: "2027-06-08T09:00:00",
+    duration: "PT1H",
+    time_zone: "Asia/Seoul",
+    all_day: false,
+  });
+  check(
+    (await dates(uid)).startsWith(
+      "DTSTART;TZID=Asia/Seoul:20270608T090000,DURATION:PT1H",
+    ),
+    `a time in the calendar file: ${await dates(uid)}`,
+  );
+  await call("pim_update_event", {
+    event_id,
+    start: "2027-06-08T00:00:00",
+    duration: "P1D",
+    all_day: true,
+  });
+  await isDated("20270608", "P1D");
+  await call("pim_delete_event", { event_id });
+
+  const phone = `${marker}-leave`;
+  const component = (...lines: string[]) => [
+    "BEGIN:VEVENT",
+    `UID:${phone}`,
+    "DTSTAMP:20270101T000000Z",
+    `SUMMARY:${title}`,
+    ...lines,
+    "END:VEVENT",
+  ];
+  const series = component(
+    "DTSTART;VALUE=DATE:20270608",
+    "DTEND;VALUE=DATE:20270609",
+    "RRULE:FREQ=DAILY;COUNT=3",
+  );
+  const movedDate = component(
+    "RECURRENCE-ID;VALUE=DATE:20270609",
+    "DTSTART;VALUE=DATE:20270612",
+    "DTEND;VALUE=DATE:20270613",
+  );
+  const storeLeave = (...components: string[][]) =>
+    caldav(
+      phone,
+      [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//phone//EN",
+        ...components.flat(),
+        "END:VCALENDAR",
+        "",
+      ].join("\r\n"),
+    );
+  const stored = async () =>
+    (await between(...week)).find((event) => event.title === title)!
+      .base_event_id;
+  await storeLeave(series, movedDate);
+  const leave = await stored();
+  const file = await dates(phone);
+  for (const change of [
+    { start: "2027-06-15T00:00:00" },
+    { all_day: false, time_zone: "Asia/Seoul" },
+  ])
+    await refused("EXCEPTIONS_REFUSED", "pim_update_event", {
+      event_id: leave,
+      ...change,
+    });
+  await call("pim_update_event", { event_id: leave, description: "Rest" });
+  check((await dates(phone)) === file, "every date in the file stays");
+  check(
+    (await days(...week)) === "06-08,06-10,06-12",
+    `the moved date stays: ${await days(...week)}`,
+  );
+  await jmap("CalendarEvent/set", {
+    update: { [leave]: { start: "2027-06-15T00:00:00" } },
+  });
+  const june = ["Asia/Seoul", "06-07T00:00:00Z", "06-21T00:00:00Z"] as const;
+  check(
+    (await days(...june)) === "06-12,06-15,06-16,06-17",
+    `Stalwart 0.15 leaves a date that was moved alone behind: ${await days(...june)}`,
+  );
+  await storeLeave(movedDate, series);
+  await refused("EXCEPTIONS_REFUSED", "pim_update_event", {
+    event_id: await stored(),
+    description: "Rest",
+  });
+  const guest = component(
+    "RECURRENCE-ID;VALUE=DATE:20270609",
+    "DTSTART;VALUE=DATE:20270609",
+    "DTEND;VALUE=DATE:20270610",
+    "ORGANIZER:mailto:boss@example.com",
+    "ATTENDEE:mailto:ada@example.com",
+  );
+  for (const [first, second] of [
+    [series, guest],
+    [guest, series],
+  ] as const) {
+    await storeLeave(first, second);
+    const event_id = await stored();
+    for (const change of [{ title: "x" }, { calendar_id }])
+      await refused("PARTICIPANTS_REFUSED", "pim_update_event", {
+        event_id,
+        ...change,
+      });
+    await refused("PARTICIPANTS_REFUSED", "pim_delete_event", { event_id });
+  }
+
+  await storeLeave(series);
+  const work = `/dav/cal/${encodeURIComponent(user)}/${marker}-work/`;
+  const inWork = (method: string, path = "", body?: string) =>
+    fetch(`${stalwart}${work}${path}`, {
+      method,
+      headers: { authorization, "content-type": "text/calendar" },
+      ...(body ? { body } : {}),
+    });
+  check((await inWork("MKCALENDAR")).ok, "a second calendar");
+  const copy = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//phone//EN",
+    ...series,
+    ...movedDate,
+    "END:VCALENDAR",
+    "",
+  ].join("\r\n");
+  check((await inWork("PUT", "copy.ics", copy)).ok, "a copy with one UID");
+  const { items: calendars } = await call("pim_list_calendars");
+  const other = calendars.find(
+    (calendar: Result) => calendar.calendar_id !== calendar_id,
+  );
+  const [there] = await between(...week, { calendar_id: other.calendar_id });
+  check(there, "the copy is an event of its own");
+  for (const event_id of [there.base_event_id, await stored()])
+    await refused("EXCEPTIONS_REFUSED", "pim_update_event", {
+      event_id,
+      start: "2027-06-15T00:00:00",
+    });
+  check((await inWork("DELETE")).ok, "the second calendar removed");
+  await call("pim_update_event", {
+    event_id: await stored(),
+    start: "2027-06-09T00:00:00",
+  });
+  check((await days(...week)) === "06-09,06-10,06-11", "a series without one");
+  await caldav(phone);
+});
+
 await step("events of other clients", async () => {
   const range = {
     after: "2030-04-01T00:00:00Z",
     before: "2030-04-30T00:00:00Z",
+    time_zone: "Etc/UTC",
   };
   const listed = async (name: string) =>
     (await call("pim_search_events", range)).items.filter(
@@ -3127,6 +3723,13 @@ await step("events of other clients", async () => {
     (await call("pim_get_event", { event_id: day.base_event_id })).all_day,
     "made all-day from what is stored",
   );
+  const oneDay = await calendarFile(`${marker}-one-day`);
+  check(
+    oneDay.includes("DTSTART;VALUE=DATE:20300407") &&
+      oneDay.includes("DURATION:P1D") &&
+      !oneDay.some((line) => /^(DTEND|SHOW-WITHOUT)/.test(line)),
+    `a date in the file: ${JSON.stringify(oneDay)}`,
+  );
 
   await store("date", ["VEVENT", "DTSTART;VALUE=DATE:20300408"]);
   const [date] = await listed("date");
@@ -3135,12 +3738,52 @@ await step("events of other clients", async () => {
     await call("pim_get_event", { event_id: date.event_id }),
   ])
     check(
-      !event.all_day &&
-        event.time_zone === "Etc/UTC" &&
+      event.all_day &&
+        event.time_zone === null &&
         event.start === "2030-04-08T00:00:00" &&
         event.duration === "P1D",
       `what the descriptions say of a date: ${JSON.stringify(event)}`,
     );
+
+  await store("range", [
+    "VEVENT",
+    "DTSTART;VALUE=DATE:20300408",
+    "DTEND;VALUE=DATE:20300409",
+  ]);
+  for (const name of ["date", "range"]) {
+    const [{ event_id }] = await listed(name);
+    if (name === "range")
+      await call("pim_update_event", { event_id, description: "Renamed" });
+    const times = {
+      start: "2030-04-09T10:00:00",
+      duration: "PT1H",
+      time_zone: "Asia/Seoul",
+    };
+    await refused("ALL_DAY_REFUSED", "pim_update_event", {
+      event_id,
+      ...times,
+    });
+    await call("pim_update_event", { event_id, ...times, all_day: false });
+    const file = await calendarFile(`${marker}-${name}`);
+    for (const line of [
+      "DTSTART;TZID=Asia/Seoul:20300409T100000",
+      "DURATION:PT1H",
+    ])
+      check(file.includes(line), `${line} in ${JSON.stringify(file)}`);
+    check(
+      !file.some((line) => line.startsWith("DTEND")),
+      `${name} has one end: ${JSON.stringify(file)}`,
+    );
+  }
+
+  await store("open", ["VEVENT", "DTSTART:20300408T090000Z"]);
+  const [open] = await listed("open");
+  check(
+    open.utc_end === "2030-04-08T23:59:59Z" &&
+      (await call("pim_get_event", { event_id: open.base_event_id }))
+        .duration === null,
+    "Stalwart 0.15 shows an event without an end until the end of its day",
+  );
 
   await store("place", [
     "VEVENT",
@@ -3932,6 +4575,7 @@ await step("the ID of an occurrence elsewhere", async () => {
   const range = {
     after: "2030-07-31T00:00:00Z",
     before: "2030-08-03T00:00:00Z",
+    time_zone: "Asia/Seoul",
   };
   const [found] = (await call("pim_search_events", range)).items;
   check(

@@ -78,6 +78,7 @@ export async function startHttp(jmap: Jmap, options: HttpOptions) {
       logger: options.logger,
       timeoutMs: options.timeoutMs,
       tools: options.tools,
+      timeZone: options.timeZone,
     });
     await mcp.connect(transport);
     // The transport ignores request.signal; closing the server aborts its handlers.

@@ -46,7 +46,11 @@ const event = {
   time_zone: "Asia/Seoul",
   duration: "PT1H",
 };
-const range = { after: "2026-01-01T00:00:00Z", before: "2026-02-01T00:00:00Z" };
+const range = {
+  after: "2026-01-01T00:00:00Z",
+  before: "2026-02-01T00:00:00Z",
+  time_zone: "Asia/Seoul",
+};
 
 const methods = () =>
   env.stalwart.jmapRequests

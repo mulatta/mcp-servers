@@ -22,7 +22,7 @@ const messages = {
   LOCATION_REFUSED:
     "The event has several locations, or one with more than a name, and a new location would drop them. Leave location out. Nothing was changed.",
   EXCEPTIONS_REFUSED:
-    "Single dates of this recurring event were cancelled, changed or added. They would stay at the old time while the series moves, so a cancelled date would come back. Leave start, time_zone and all_day out. Nothing was changed.",
+    "Single dates of this recurring event were cancelled, changed or added. They would stay at the old time while the series moves, so a cancelled date would come back. For an all-day series only its calendar file shows them, and this error also means that the file could not be read or begins with such a date. Leave start, time_zone and all_day out. If the call has none of them, call again once, and otherwise the person can change the event in a calendar app. Nothing was changed.",
   CONTACT_ENTRY_REFUSED:
     "replaces has to equal one current value of its field exactly, as pim_get_contact shows it, and a value cannot be in the field twice. Read the contact again. If the card already holds the same value twice, change it in another client. Nothing was changed.",
   CONTACT_NAME_REFUSED:
