@@ -50,6 +50,9 @@ export async function checkTools(client: Client): Promise<CheckReport[]> {
   let playlistId = "WL";
   // The account's own channel is readable even when no subscription is listed.
   let channelId: string | undefined;
+  // A fixed public video with comments, whose own comment is found below.
+  const videoId = "dQw4w9WgXcQ";
+  let commentId: string | undefined;
   const reports: CheckReport[] = [];
   for (const name of toolNames) {
     const started = performance.now();
@@ -63,7 +66,11 @@ export async function checkTools(client: Client): Promise<CheckReport[]> {
             ? { playlist_id: playlistId }
             : name === "youtube_get_channel_videos"
               ? { channel_id: channelId ?? accountId }
-              : {}),
+              : name === "youtube_get_comments"
+                ? { video_id: videoId }
+                : name === "youtube_get_comment_replies"
+                  ? { video_id: videoId, comment_id: commentId }
+                  : {}),
         },
       });
       if (response.isError) throw failure(response.content);
@@ -85,6 +92,13 @@ export async function checkTools(client: Client): Promise<CheckReport[]> {
         );
         if (first && "channel_id" in first && first.channel_id)
           channelId = first.channel_id;
+      }
+      if (name === "youtube_get_comments") {
+        const first = result.items.find(
+          (item) => "reply_count_text" in item && item.reply_count_text !== "0",
+        );
+        if (first && "comment_id" in first && first.comment_id)
+          commentId = first.comment_id;
       }
       // shortcut: field moves inside known lockups are caught only by this live check,
       // move field extraction onto youtubei.js parsers if another such fix is needed.

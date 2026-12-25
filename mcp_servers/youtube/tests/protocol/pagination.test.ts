@@ -30,7 +30,7 @@ test("100 upstream items with limit 20 retain leftovers, order, duplicates and r
       all.push(...result.items);
     }
     expect(all).toHaveLength(103);
-    expect(all.map((x) => x.title)).toEqual(
+    expect(all.map((x) => "title" in x && x.title)).toEqual(
       Array.from({ length: 103 }, (_, i) => `Fixture ${i}`),
     );
     expect(f.reads).toBe(2);
@@ -74,7 +74,7 @@ test("empty intermediate pages can be followed without dropping later items", as
   const pager = new Paginator(f.sessions);
   try {
     const result = await pager.read(parse({ limit: 2 }), signal());
-    expect(result.items.map((x) => x.title)).toEqual([
+    expect(result.items.map((x) => "title" in x && x.title)).toEqual([
       "Fixture 0",
       "Fixture 1",
     ]);
@@ -104,7 +104,9 @@ test("a cursor survives a failed page and its retry loses and repeats nothing", 
       signal(),
     );
     expect(
-      [first, second, last].flatMap((page) => page.items.map((x) => x.title)),
+      [first, second, last].flatMap((page) =>
+        page.items.map((x) => "title" in x && x.title),
+      ),
     ).toEqual(titles(7));
     expect(last.has_more).toBe(false);
   } finally {
@@ -139,7 +141,9 @@ test("a cursor survives the cancellation of one of its concurrent callers", asyn
       signal(),
     );
     expect(
-      [first, a, last].flatMap((page) => page.items.map((x) => x.title)),
+      [first, a, last].flatMap((page) =>
+        page.items.map((x) => "title" in x && x.title),
+      ),
     ).toEqual(titles(6));
   } finally {
     f.close();

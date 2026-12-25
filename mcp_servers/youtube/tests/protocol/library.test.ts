@@ -8,8 +8,9 @@ import notifications from "../fixtures/library/notifications.json" with { type: 
 import subscriptionFeed from "../fixtures/library/subscription-feed.json" with { type: "json" };
 import { normalize, resultEnvelope } from "../../src/youtube/normalize.ts";
 import { YoutubeClient } from "../../src/youtube/client.ts";
+import { commentsPage, requiredArguments } from "../fixtures/comments.ts";
 import { accountPage } from "../fixtures/account.ts";
-import { toolNames, type ToolName } from "../../src/server.ts";
+import { toolNames } from "../../src/server.ts";
 import { serve } from "../../src/serve.ts";
 import { readTools } from "../../src/request.ts";
 
@@ -20,7 +21,7 @@ test("library reads select fixed endpoints and emit account-bound envelopes", as
     port: 0,
     async fetch(req) {
       const body = await req.json();
-      seen.push(body.browseId);
+      seen.push(body.browseId ?? "comments");
       return Response.json(
         body.browseId === "SPaccount_advanced"
           ? accountPage("UCaaaaaaaaaaaaaaaaaaaaaa")
@@ -36,7 +37,9 @@ test("library reads select fixed endpoints and emit account-bound envelopes", as
                     ? subscriptionFeed
                     : body.browseId === "FEnotifications_inbox"
                       ? notifications
-                      : playlist,
+                      : body.continuation
+                        ? commentsPage
+                        : playlist,
       );
     },
   });
@@ -47,13 +50,9 @@ test("library reads select fixed endpoints and emit account-bound envelopes", as
       signal,
       (req) => fetch(new Request(`http://127.0.0.1:${server.port}/`, req)),
     );
-    const targets: Partial<Record<ToolName, object>> = {
-      youtube_get_playlist: { playlist_id: "PLfixture" },
-      youtube_get_channel_videos: { channel_id: "UCfixture000000000000001" },
-    };
     for (const name of toolNames) {
       const page = await session.value.page(
-        readTools[name].parse(targets[name] ?? {}).source,
+        readTools[name].parse(requiredArguments[name] ?? {}).source,
         signal,
       );
       const result = resultEnvelope(session.accountId, page.items, null);
@@ -72,6 +71,8 @@ test("library reads select fixed endpoints and emit account-bound envelopes", as
       "UCfixture000000000000001",
       "FEsubscriptions",
       "FEnotifications_inbox",
+      "comments",
+      "comments",
     ]);
   } finally {
     server.stop();

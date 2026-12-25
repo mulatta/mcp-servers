@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { requiredArguments } from "../fixtures/comments.ts";
 import { libraryServer } from "../fixtures/library-server.ts";
 import { resultSchema } from "../../src/youtube/normalize.ts";
 import { readToolNames, toolNames } from "../../src/server.ts";
@@ -74,11 +75,7 @@ for (const level of ["info", "debug"] as const)
           name,
           arguments: {
             limit: 1,
-            ...(name === "youtube_get_playlist"
-              ? { playlist_id: "PLfixture" }
-              : name === "youtube_get_channel_videos"
-                ? { channel_id: "UCfixture000000000000001" }
-                : {}),
+            ...requiredArguments[name],
           },
         });
         responses.push(result);
@@ -91,7 +88,8 @@ for (const level of ["info", "debug"] as const)
         ]);
         if (output.next_cursor) forbidden.add(output.next_cursor);
         for (const item of output.items) {
-          if (item.title) forbidden.add(item.title);
+          if ("title" in item && item.title) forbidden.add(item.title);
+          if ("text" in item && item.text) forbidden.add(item.text);
           if ("video_id" in item && item.video_id) forbidden.add(item.video_id);
           if ("playlist_id" in item && item.playlist_id)
             forbidden.add(item.playlist_id);
@@ -126,9 +124,9 @@ for (const level of ["info", "debug"] as const)
         .callTool({ name: "youtube_delete_playlist", arguments: {} })
         .catch(() => undefined);
       expect(f.reads).toBe(count);
-      expect(f.paths.every((path) => path === "/youtubei/v1/browse")).toBe(
-        true,
-      );
+      expect(
+        f.paths.every((path) => /^\/youtubei\/v1\/(browse|next)$/.test(path)),
+      ).toBe(true);
       expect(f.browser.forbidden).toBe(false);
       for (const value of [
         secret,

@@ -45,6 +45,7 @@ test("a client sees one flat closed object per read tool", async () => {
     min_duration_seconds: seconds,
     max_duration_seconds: seconds,
   };
+  const video_id = { type: "string", pattern: "^[A-Za-z0-9_-]{11}$" };
   const flat = (properties: object, required?: string[]) => ({
     $schema: "http://json-schema.org/draft-07/schema#",
     type: "object",
@@ -79,6 +80,22 @@ test("a client sees one flat closed object per read tool", async () => {
       ),
       youtube_get_subscription_feed: flat(paging),
       youtube_get_notifications: flat(paging),
+      youtube_get_comments: flat(
+        {
+          ...paging,
+          video_id,
+          sort: { type: "string", enum: ["top", "newest"] },
+        },
+        ["video_id"],
+      ),
+      youtube_get_comment_replies: flat(
+        {
+          ...paging,
+          video_id,
+          comment_id: { type: "string", pattern: "^Ug[A-Za-z0-9_-]{8,60}$" },
+        },
+        ["video_id", "comment_id"],
+      ),
       youtube_get_playlist_details: flat({ playlist_id }, ["playlist_id"]),
     });
   } finally {
@@ -215,8 +232,10 @@ test("a cursor the server could not have issued is CURSOR_INVALID and logged", a
 });
 
 test("each list tool browses its own upstream page", () => {
-  const body = (name: ToolName, args: object = {}) =>
-    browseBody(readTools[name].parse(args).source);
+  const body = (
+    name: Exclude<ToolName, `youtube_get_comment${string}`>,
+    args: object = {},
+  ) => browseBody(readTools[name].parse(args).source);
   expect(body("youtube_list_playlists")).toEqual({
     browseId: "FEplaylist_aggregation",
   });
@@ -285,6 +304,14 @@ const samples: {
   },
   youtube_get_subscription_feed: { base: {}, changed: { limit: 2 } },
   youtube_get_notifications: { base: {}, changed: { limit: 2 } },
+  youtube_get_comments: {
+    base: { video_id: "v0000000001" },
+    changed: { limit: 2, video_id: "v0000000002", sort: "newest" },
+  },
+  youtube_get_comment_replies: {
+    base: { video_id: "v0000000001", comment_id: "Ugfixture1" },
+    changed: { limit: 2, video_id: "v0000000002", comment_id: "Ugfixture2" },
+  },
 };
 
 test("every argument but the cursor changes the cursor key", () => {

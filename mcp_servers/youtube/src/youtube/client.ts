@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { Innertube, Log, YTNodes } from "youtubei.js";
 import { SafeError } from "../errors.ts";
 import {
+  comments,
   normalize,
   notifications,
   playlistDetails,
@@ -11,7 +12,13 @@ import {
   type Page,
 } from "./normalize.ts";
 import { checkResponse } from "./response.ts";
-import { browseBody, type PlaylistId, type Source } from "./source.ts";
+import {
+  browseBody,
+  commentsBody,
+  isCommentSource,
+  type PlaylistId,
+  type Source,
+} from "./source.ts";
 import { stage } from "../observability/trace.ts";
 
 Log.setLevel(Log.Level.NONE);
@@ -21,6 +28,7 @@ export type Network = (request: Request) => Promise<Response>;
 // Every authenticated request must name its route; nothing else leaves with cookies.
 const routes = {
   browse: "/youtubei/v1/browse",
+  next: "/youtubei/v1/next",
   edit_playlist: "/youtubei/v1/browse/edit_playlist",
   create_playlist: "/youtubei/v1/playlist/create",
   delete_playlist: "/youtubei/v1/playlist/delete",
@@ -149,6 +157,20 @@ export class YoutubeClient {
     signal: AbortSignal,
     continuation?: ContinuationToken,
   ): Promise<Page> {
+    if (isCommentSource(source))
+      return this.use(
+        signal,
+        async (client) => {
+          const { data } = await stage("upstream.request", () =>
+            client.actions.execute("/next", {
+              ...(continuation ? { continuation } : commentsBody(source)),
+              parse: false,
+            }),
+          );
+          return stage("normalize", () => comments(data));
+        },
+        ["next"],
+      );
     return this.use(signal, async (client) => {
       const execute = async (body: Record<string, unknown>) =>
         (

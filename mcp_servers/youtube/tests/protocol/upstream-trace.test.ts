@@ -47,7 +47,7 @@ test("real authentication and list reads trace identity, browse and normalizatio
     ])
       expect(text).not.toContain(forbidden);
     for (const item of result.items)
-      if (item.title) expect(text).not.toContain(item.title);
+      if ("title" in item && item.title) expect(text).not.toContain(item.title);
   } finally {
     f.close();
   }

@@ -222,14 +222,14 @@ test("a filtered read that lost a page continues without a gap or repeat", async
   const titles = [];
   try {
     let result = await page();
-    titles.push(...result.items.map((x) => x.title));
+    titles.push(...result.items.map((x) => "title" in x && x.title));
     f.failedRead = 4;
     await expect(page(result.next_cursor!)).rejects.toMatchObject({
       code: "UPSTREAM_UNAVAILABLE",
     });
     while (result.next_cursor) {
       result = await page(result.next_cursor);
-      titles.push(...result.items.map((x) => x.title));
+      titles.push(...result.items.map((x) => "title" in x && x.title));
     }
     expect(titles).toEqual(
       [1, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].map((n) => `Fixture ${n}`),

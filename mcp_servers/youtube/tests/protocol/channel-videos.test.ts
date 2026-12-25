@@ -5,7 +5,7 @@ import channelVideos from "../fixtures/library/channel-videos.json" with { type:
 import channelSearch from "../fixtures/library/channel-search.json" with { type: "json" };
 import { accountPage } from "../fixtures/account.ts";
 import { normalize, resultSchema } from "../../src/youtube/normalize.ts";
-import type { Kind } from "../../src/youtube/source.ts";
+import type { BrowseSource } from "../../src/youtube/source.ts";
 import { YoutubeClient } from "../../src/youtube/client.ts";
 import { createServer } from "../../src/server.ts";
 import { captureDiagnostics } from "../fixtures/diagnostic-capture.ts";
@@ -478,7 +478,7 @@ test("only a channel search accepts the shapes of a channel search", () => {
     ["no match", message, true],
   ];
   const others: Record<
-    Exclude<Kind, "channel_search" | "notifications">,
+    Exclude<BrowseSource["kind"], "channel_search" | "notifications">,
     string[]
   > = {
     playlists: ["search tab", "no match"],
@@ -488,7 +488,7 @@ test("only a channel search accepts the shapes of a channel search", () => {
     channel_videos: ["search tab", "playlist", "no match"],
     subscription_feed: ["search tab", "playlist", "no match"],
   };
-  const refused = (kind: Exclude<Kind, "notifications">) =>
+  const refused = (kind: Exclude<BrowseSource["kind"], "notifications">) =>
     shapes
       .filter(([, shape, continuation]) => {
         try {

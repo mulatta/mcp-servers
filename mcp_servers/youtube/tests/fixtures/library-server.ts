@@ -1,3 +1,4 @@
+import { commentsPage } from "./comments.ts";
 import { accountPage } from "./account.ts";
 import playlists from "./library/playlists.json" with { type: "json" };
 import history from "./library/history.json" with { type: "json" };
@@ -43,6 +44,10 @@ export async function libraryServer(
       const path = new URL(req.url).pathname;
       paths.push(path);
       const body = await req.json();
+      if (req.method === "POST" && path === "/youtubei/v1/next") {
+        reads++;
+        return Response.json(commentsPage);
+      }
       if (
         req.method === "POST" &&
         path !== "/youtubei/v1/browse" &&

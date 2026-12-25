@@ -131,5 +131,43 @@
     ],
     "next_cursor": null,
     "has_more": false
+  },
+  "youtube_get_comments": {
+    "account_id": "UCaaaaaaaaaaaaaaaaaaaaaa",
+    "items": [
+      {
+        "comment_id": "UgxExampleComment000000001",
+        "author_name": "@example",
+        "author_channel_id": "UCexample000000000000001",
+        "is_channel_owner": false,
+        "is_mine": false,
+        "is_pinned": false,
+        "text": "An example comment",
+        "published_text": "2 days ago",
+        "like_count_text": "1.2K",
+        "reply_count_text": "3"
+      }
+    ],
+    "next_cursor": "00000000-0000-4000-8000-000000000000",
+    "has_more": true
+  },
+  "youtube_get_comment_replies": {
+    "account_id": "UCaaaaaaaaaaaaaaaaaaaaaa",
+    "items": [
+      {
+        "comment_id": "UgxExampleComment000000001.Example0000000000000001",
+        "author_name": "@example",
+        "author_channel_id": "UCexample000000000000001",
+        "is_channel_owner": false,
+        "is_mine": false,
+        "is_pinned": false,
+        "text": "An example reply",
+        "published_text": "2 days ago",
+        "like_count_text": "0",
+        "reply_count_text": "0"
+      }
+    ],
+    "next_cursor": null,
+    "has_more": false
   }
 }

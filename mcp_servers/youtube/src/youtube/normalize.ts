@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { SafeError } from "../errors.ts";
 import type { Cursor } from "../request.ts";
-import { channelVideosParams, type ChannelSort, type Kind } from "./source.ts";
+import {
+  channelVideosParams,
+  type BrowseSource,
+  type ChannelSort,
+} from "./source.ts";
 
 const playlistSummary = z.strictObject({
   playlist_id: z.string().nullable(),
@@ -40,6 +44,18 @@ const notificationSummary = z.strictObject({
   video_id: z.string().nullable(),
   url: z.string().nullable(),
 });
+const commentSummary = z.strictObject({
+  comment_id: z.string().nullable(),
+  author_name: z.string().nullable(),
+  author_channel_id: z.string().nullable(),
+  is_channel_owner: z.boolean().nullable(),
+  is_mine: z.boolean().nullable(),
+  is_pinned: z.boolean(),
+  text: z.string().nullable(),
+  published_text: z.string().nullable(),
+  like_count_text: z.string().nullable(),
+  reply_count_text: z.string().nullable(),
+});
 export const resultSchema = z.strictObject({
   account_id: z.string().min(1),
   items: z.array(
@@ -48,6 +64,7 @@ export const resultSchema = z.strictObject({
       videoSummary,
       channelSummary,
       notificationSummary,
+      commentSummary,
     ]),
   ),
   next_cursor: z.string().nullable(),
@@ -57,7 +74,8 @@ export type Item =
   | z.infer<typeof playlistSummary>
   | z.infer<typeof videoSummary>
   | z.infer<typeof channelSummary>
-  | z.infer<typeof notificationSummary>;
+  | z.infer<typeof notificationSummary>
+  | z.infer<typeof commentSummary>;
 const tokenSchema = z.string().min(1).brand<"ContinuationToken">();
 export type ContinuationToken = z.output<typeof tokenSchema>;
 export type Page = { items: Item[]; continuation: ContinuationToken | null };
@@ -316,7 +334,10 @@ function list(value: unknown): unknown[] {
   return value;
 }
 
-function continuationToken(endpoint: unknown): ContinuationToken {
+function continuationToken(
+  endpoint: unknown,
+  request = "CONTINUATION_REQUEST_TYPE_BROWSE",
+): ContinuationToken {
   const tokens = new Set<string>();
   let visited = 0;
   function visit(value: unknown, depth = 0) {
@@ -326,7 +347,7 @@ function continuationToken(endpoint: unknown): ContinuationToken {
     if (typeof continuation.token === "string" && continuation.token) {
       if (
         continuation.request !== undefined &&
-        continuation.request !== "CONTINUATION_REQUEST_TYPE_BROWSE"
+        continuation.request !== request
       )
         throw new SafeError("UPSTREAM_CHANGED");
       tokens.add(continuation.token);
@@ -338,7 +359,7 @@ function continuationToken(endpoint: unknown): ContinuationToken {
     if (commands !== undefined)
       for (const nested of list(commands)) visit(nested, depth + 1);
   }
-  // Extract only the browse token; UI and mutation commands are never executed.
+  // Extract only the token; UI and mutation commands are never executed.
   visit(endpoint);
   if (tokens.size !== 1) throw new SafeError("UPSTREAM_CHANGED");
   return tokenSchema.parse([...tokens][0]);
@@ -346,7 +367,7 @@ function continuationToken(endpoint: unknown): ContinuationToken {
 
 export function normalize(
   raw: unknown,
-  kind: Exclude<Kind, "notifications">,
+  kind: Exclude<BrowseSource["kind"], "notifications">,
   options: { continuation?: boolean } = {},
 ): Page {
   const page: Page = { items: [], continuation: null };
@@ -715,6 +736,87 @@ export function notifications(raw: unknown): Page {
     }
     if (openPopupAction && !page.items.length)
       throw new SafeError("UPSTREAM_CHANGED");
+    recognized = true;
+  }
+  if (!recognized) throw new SafeError("UPSTREAM_CHANGED");
+  return page;
+}
+
+function flag(value: unknown): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
+// YouTube sends an empty or blank label for zero.
+function countText(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  return value.trim() || "0";
+}
+
+export function comments(raw: unknown): Page {
+  const response = object(raw);
+  // Turned-off comments, an unknown video or comment, and a comment without
+  // replies all answer without endpoints.
+  if (response.onResponseReceivedEndpoints === undefined)
+    throw new SafeError("COMMENTS_UNAVAILABLE");
+  const mutations = object(
+    object(response.frameworkUpdates).entityBatchUpdate,
+  ).mutations;
+  const entities = new Map<unknown, Record<string, unknown>>();
+  for (const mutation of Array.isArray(mutations) ? mutations : []) {
+    const entity = object(
+      object(object(mutation).payload).commentEntityPayload,
+    );
+    if (typeof entity.key === "string") entities.set(entity.key, entity);
+  }
+  const page: Page = { items: [], continuation: null };
+  let recognized = false;
+  for (const action of list(response.onResponseReceivedEndpoints)) {
+    const { reloadContinuationItemsCommand, appendContinuationItemsAction } =
+      object(action);
+    const command = object(
+      reloadContinuationItemsCommand ?? appendContinuationItemsAction,
+    );
+    if (command.slot === "RELOAD_CONTINUATION_SLOT_HEADER") continue;
+    // A video without comments gets a body without items.
+    const empty =
+      command.slot === "RELOAD_CONTINUATION_SLOT_BODY" &&
+      command.continuationItems === undefined;
+    for (const entry of empty ? [] : list(command.continuationItems)) {
+      const item = object(entry);
+      if (item.commentFilterContextViewModel) continue;
+      if (item.continuationItemRenderer && page.continuation === null) {
+        const more = object(item.continuationItemRenderer);
+        page.continuation = continuationToken(
+          more.continuationEndpoint ??
+            object(object(more.button).buttonRenderer).command,
+          "CONTINUATION_REQUEST_TYPE_WATCH_NEXT",
+        );
+        continue;
+      }
+      const view = object(
+        item.commentThreadRenderer
+          ? object(object(item.commentThreadRenderer).commentViewModel)
+              .commentViewModel
+          : item.commentViewModel,
+      );
+      const entity = entities.get(view.commentKey);
+      if (!entity) throw new SafeError("UPSTREAM_CHANGED");
+      const properties = object(entity.properties);
+      const author = object(entity.author);
+      const toolbar = object(entity.toolbar);
+      page.items.push({
+        comment_id: id(properties.commentId, /^Ug[A-Za-z0-9_.-]+$/),
+        author_name: text({ simpleText: author.displayName }),
+        author_channel_id: id(author.channelId, /^UC[A-Za-z0-9_-]{22}$/),
+        is_channel_owner: flag(author.isCreator),
+        is_mine: flag(author.isCurrentUser),
+        is_pinned: view.pinnedText !== undefined,
+        text: text(properties.content),
+        published_text: text({ simpleText: properties.publishedTime }),
+        like_count_text: countText(toolbar.likeCountNotliked),
+        reply_count_text: countText(toolbar.replyCount),
+      });
+    }
     recognized = true;
   }
   if (!recognized) throw new SafeError("UPSTREAM_CHANGED");

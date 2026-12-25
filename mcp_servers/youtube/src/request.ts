@@ -10,8 +10,11 @@ import type { ReadToolName, ToolName } from "./tools.ts";
 import {
   channelId,
   channelSort,
+  commentId,
+  commentSort,
   playlistId,
   queryText,
+  videoId,
   type Source,
 } from "./youtube/source.ts";
 
@@ -129,6 +132,24 @@ export const readTools = {
     "youtube_get_notifications",
     z.strictObject(paging),
     () => ({ source: { kind: "notifications" } }),
+  ),
+  youtube_get_comments: list(
+    "youtube_get_comments",
+    z.strictObject({
+      ...paging,
+      video_id: videoId,
+      sort: commentSort.optional(),
+    }),
+    ({ video_id, sort }) => ({
+      source: { kind: "comments", video_id, sort: sort ?? "top" },
+    }),
+  ),
+  youtube_get_comment_replies: list(
+    "youtube_get_comment_replies",
+    z.strictObject({ ...paging, video_id: videoId, comment_id: commentId }),
+    ({ video_id, comment_id }) => ({
+      source: { kind: "comment_replies", video_id, comment_id },
+    }),
   ),
   youtube_get_playlist_details: {
     input: detailsInput,

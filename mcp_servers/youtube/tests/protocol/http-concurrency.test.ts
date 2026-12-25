@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "vitest";
 import { startHttp } from "../../src/http.ts";
 import { createReader } from "../../src/reader.ts";
+import { requiredArguments } from "../fixtures/comments.ts";
 import { toolNames } from "../../src/server.ts";
 import { captureDiagnostics } from "../fixtures/diagnostic-capture.ts";
 import { callTool } from "../fixtures/http.ts";
@@ -36,11 +37,7 @@ test("concurrent HTTP clients share one browser refresh and account", async () =
   const calls = [...toolNames, ...toolNames].map((name) =>
     callTool(url, token, name, {
       limit: 1,
-      ...(name === "youtube_get_playlist"
-        ? { playlist_id: "PLfixture" }
-        : name === "youtube_get_channel_videos"
-          ? { channel_id: "UCfixture000000000000001" }
-          : {}),
+      ...requiredArguments[name],
     }),
   );
   const results = await Promise.all(calls);

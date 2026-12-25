@@ -22,7 +22,7 @@ test("documented MCP traversal follows all pages and requires explicit expiry re
     for await (const page of walk(client, "youtube_get_watch_later", {
       limit: 20,
     }))
-      titles.push(...page.items.map((x) => x.title));
+      titles.push(...page.items.map((x) => "title" in x && x.title));
     expect(titles).toEqual(
       Array.from({ length: 103 }, (_, i) => `Fixture ${i}`),
     );

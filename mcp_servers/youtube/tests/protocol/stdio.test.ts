@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const names = [
   "youtube_get_channel_videos",
+  "youtube_get_comment_replies",
+  "youtube_get_comments",
   "youtube_get_liked_videos",
   "youtube_get_notifications",
   "youtube_get_playlist",

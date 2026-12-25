@@ -11,6 +11,8 @@ export const toolNames = [
   "youtube_get_channel_videos",
   "youtube_get_subscription_feed",
   "youtube_get_notifications",
+  "youtube_get_comments",
+  "youtube_get_comment_replies",
 ] as const;
 export type ToolName = (typeof toolNames)[number];
 // Read tools that return one object instead of a page of items.
