@@ -99,7 +99,7 @@ test("captured structural fixtures normalize playlist and video summaries", () =
   const records = normalize(history, "history");
   expect(records.items).toHaveLength(5);
   for (const item of records.items)
-    expect(item).toMatchObject({ watched_at: null, group_label: "Fixture" });
+    expect(item).toMatchObject({ group_label: "Fixture" });
   expect(records.continuation).toBe("fixture-next");
 });
 

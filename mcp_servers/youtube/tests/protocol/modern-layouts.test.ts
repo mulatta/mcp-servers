@@ -113,7 +113,6 @@ test("history preserves shorts, duplicates, date groups and mixed video order", 
   expect(result.items[0]).toMatchObject({
     title: "Fixture short",
     channel_name: null,
-    watched_at: null,
     group_label: "Today",
   });
   expect(result.items[0]).toEqual(result.items[1]);
@@ -162,12 +161,10 @@ test("history reads shorts sent as video lockups and refuses unknown lockups", (
   expect(result.items[0]).toEqual({
     video_id: "s0000000002",
     title: "Fixture short",
-    url: "https://www.youtube.com/watch?v=s0000000002",
     channel_name: "Fixture channel",
     availability: "available",
     watched_percent: null,
     duration_seconds: null,
-    watched_at: null,
     group_label: "Today",
   });
   expect(() =>

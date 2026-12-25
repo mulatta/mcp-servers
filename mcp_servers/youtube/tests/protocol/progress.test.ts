@@ -73,5 +73,5 @@ test("history entries carry watched_percent beside their group label", () => {
     },
     "history",
   ).items;
-  expect(item).toMatchObject({ watched_percent: 12, watched_at: null });
+  expect(item).toMatchObject({ watched_percent: 12 });
 });

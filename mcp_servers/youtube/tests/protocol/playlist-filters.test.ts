@@ -17,7 +17,6 @@ const video = (
 ) => ({
   video_id: null,
   title: null,
-  url: null,
   channel_name: null,
   availability: null,
   watched_percent: null,

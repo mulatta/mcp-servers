@@ -74,8 +74,8 @@ list tool.
 | Tool | Item fields |
 | ---------------------------- | ---------------------------------------------------------------------------------- |
 | `youtube_list_playlists` | `playlist_id`, `title`, `video_count` |
-| video lists | `video_id`, `title`, `url`, `channel_name`, `availability`, `watched_percent`, `duration_seconds` |
-| `youtube_get_watch_history` | video fields plus `watched_at`, `group_label` |
+| video lists | `video_id`, `title`, `channel_name`, `availability`, `watched_percent`, `duration_seconds` |
+| `youtube_get_watch_history` | video fields plus `group_label` |
 | `youtube_get_channel_videos` | video fields plus `published_text`; `channel_name` is `null` |
 | `youtube_get_subscription_feed` | video fields plus `published_text`, `channel_id`, `is_upcoming` |
 | `youtube_get_notifications` | `title`, `message`, `sent_text`, `is_read`, `video_id`, `url` |
@@ -89,8 +89,9 @@ An unknown value is `null`. The server never guesses one from display text.
   progress bar it is `null`, never `0`.
 - `duration_seconds` is `null` when YouTube sends no exact length. Live
   streams have none, and Shorts usually have none.
-- `watched_at` is always `null`, because the history has no exact times.
-  `group_label` holds YouTube's label, such as `Today`.
+- `video_id` opens at `https://www.youtube.com/watch?v=<video_id>`, for Shorts too.
+- `group_label` in the watch history is YouTube's label, such as `Today`, because the
+  history has no exact times.
 - `published_text` is YouTube's relative label, such as `2 days ago`.
 - `channel_id` in the subscription feed is `null` for collaborations, which name
   several channels.

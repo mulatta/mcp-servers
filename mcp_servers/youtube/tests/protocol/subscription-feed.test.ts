@@ -9,7 +9,6 @@ test("the feed reads only its chronological items, skipping the shelves", () => 
     {
       video_id: "v0000000021",
       title: "Fixture",
-      url: "https://www.youtube.com/watch?v=v0000000021",
       channel_name: "Fixture channel",
       channel_id: "UCfixture000000000000001",
       availability: "available",
@@ -21,7 +20,6 @@ test("the feed reads only its chronological items, skipping the shelves", () => 
     {
       video_id: "v0000000022",
       title: "Fixture",
-      url: "https://www.youtube.com/watch?v=v0000000022",
       // A collaboration opens a dialog instead of naming one channel.
       channel_name: "Fixture channel and Fixture",
       channel_id: null,

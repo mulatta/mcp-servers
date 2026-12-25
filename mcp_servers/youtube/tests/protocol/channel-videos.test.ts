@@ -96,7 +96,6 @@ test("channel uploads normalize renderers and lockups with publish labels", () =
     {
       video_id: "v0000000011",
       title: "Fixture",
-      url: "https://www.youtube.com/watch?v=v0000000011",
       // The channel is the requested one; lockup rows here hold views, not a name.
       channel_name: null,
       availability: "available",
@@ -107,7 +106,6 @@ test("channel uploads normalize renderers and lockups with publish labels", () =
     {
       video_id: "v0000000012",
       title: "Fixture",
-      url: "https://www.youtube.com/watch?v=v0000000012",
       channel_name: null,
       availability: "available",
       watched_percent: null,
@@ -399,14 +397,12 @@ test("a channel search keeps the videos and skips the playlists", () => {
       {
         ...video,
         video_id: "v0000000021",
-        url: "https://www.youtube.com/watch?v=v0000000021",
         duration_seconds: 65,
         published_text: "2 days ago",
       },
       {
         ...video,
         video_id: "v0000000022",
-        url: "https://www.youtube.com/watch?v=v0000000022",
         duration_seconds: 3600,
         published_text: "3 weeks ago",
       },
@@ -660,7 +656,6 @@ for (const [form, menu] of Object.entries(menus))
         {
           video_id: "v0000000031",
           title: null,
-          url: "https://www.youtube.com/watch?v=v0000000031",
           channel_name: null,
           availability: "available",
           watched_percent: null,

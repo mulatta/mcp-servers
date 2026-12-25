@@ -16,7 +16,6 @@ const playlistSummary = z.strictObject({
 const videoSummary = z.strictObject({
   video_id: z.string().nullable(),
   title: z.string().nullable(),
-  url: z.string().nullable(),
   channel_name: z.string().nullable(),
   availability: z
     .enum(["available", "private", "deleted", "unavailable"])
@@ -24,7 +23,6 @@ const videoSummary = z.strictObject({
   // Null means YouTube showed no progress, which covers both unwatched and unknown.
   watched_percent: z.number().int().min(0).max(100).nullable(),
   duration_seconds: z.number().int().nonnegative().nullable(),
-  watched_at: z.string().nullable().optional(),
   group_label: z.string().nullable().optional(),
   published_text: z.string().nullable().optional(),
   channel_id: z.string().nullable().optional(),
@@ -611,7 +609,6 @@ export function normalize(
       page.items.push({
         video_id: vid,
         title,
-        url: vid ? `https://www.youtube.com/watch?v=${vid}` : null,
         // On a channel's own tab the first lockup row holds views, not the channel.
         channel_name:
           kind === "channel_videos" || kind === "channel_search"
@@ -626,7 +623,7 @@ export function normalize(
         availability,
         watched_percent: watchedPercent(v, lockup),
         duration_seconds: duration(v, lockup),
-        ...(kind === "history" ? { watched_at: null, group_label: group } : {}),
+        ...(kind === "history" ? { group_label: group } : {}),
         ...(kind === "channel_videos" || kind === "channel_search"
           ? { published_text: published(v, rows) }
           : {}),
