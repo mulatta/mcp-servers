@@ -18,23 +18,25 @@ const hidden =
 const blockTag =
   /(<\/?(?:address|article|aside|blockquote|body|caption|center|d[dlt]|details|dialog|dir|div|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|legend|li|main|menu|nav|[ou]l|option|p|pre|section|summary|t[dhr]|table|tbody|tfoot|thead)\b[^<>]*>)/i;
 
+export const withoutEntities = (html: string) =>
+  html.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, name: string) => {
+    if (name[0] === "#") {
+      const code =
+        name[1] === "x" || name[1] === "X"
+          ? Number.parseInt(name.slice(2), 16)
+          : Number.parseInt(name.slice(1), 10);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    }
+    return entities[name.toLowerCase()] ?? match;
+  });
+
 const inlineText = (html: string) =>
-  html
-    .replace(/<img\b[^<>]*>/gi, descriptionOf)
-    .replace(/<br\b[^<>]*>/gi, "\n")
-    .replace(/<[^<>]*>/g, "")
-    .replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, name: string) => {
-      if (name[0] === "#") {
-        const code =
-          name[1] === "x" || name[1] === "X"
-            ? Number.parseInt(name.slice(2), 16)
-            : Number.parseInt(name.slice(1), 10);
-        return code > 0 && code <= 0x10ffff
-          ? String.fromCodePoint(code)
-          : match;
-      }
-      return entities[name.toLowerCase()] ?? match;
-    })
+  withoutEntities(
+    html
+      .replace(/<img\b[^<>]*>/gi, descriptionOf)
+      .replace(/<br\b[^<>]*>/gi, "\n")
+      .replace(/<[^<>]*>/g, ""),
+  )
     .replace(/(?<![ \t])[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

@@ -395,6 +395,7 @@ describe("IDs of something else", () => {
   test.each<[string, Record<string, unknown>]>([
     ["pim_create_draft", { ...letter, reply_to_email_id: "t1" }],
     ["pim_send_email", { ...letter, reply_to_email_id: "t1" }],
+    ["pim_send_email", { ...letter, forward_email_id: "t1" }],
     [
       "pim_create_draft",
       {

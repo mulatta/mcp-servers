@@ -390,13 +390,14 @@ Shown by the VM test, except where the source of 0.15.5 is named.
 - `Email/query` finds nothing by a `header` such as `Message-ID`, because the search
   index has no headers unless the operator turns that field on
   (`crates/email/src/message/index/search.rs`). This server therefore looks for the
-  original of a reply in the thread of the reply. `Email/get` takes at most 500 IDs by
+  original of a reply or a forward in the thread of the sent email. `Email/get` takes at most 500 IDs by
   default, so that fails for a longer thread.
 - The cache of an account keeps each keyword that is not a system flag, also after its
   last email lost it, and has room for 99 (`crates/email/src/cache/email.rs`, source
   only).
+- `Email/get` without `maxBodyValueBytes` returns a text whole, whatever its size.
 - Stalwart puts an email into a thread when a message ID and the subject without
-  its `Re:` match (`crates/email/src/message/ingest.rs`). A reply draft whose
+  its `Re:` or `Fwd:` match (`crates/email/src/message/ingest.rs`). A reply draft whose
   subject changes therefore leaves its thread, and a draft that is not a reply
   gets a new thread ID with each change.
 

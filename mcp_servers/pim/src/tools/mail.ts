@@ -292,6 +292,35 @@ export const isUndecoded = (
     (!charset || charset === "us-ascii") &&
     /[^\x00-\x7f]|\x1b/.test(value) &&
     namesOtherCharset(value));
+const readable = z.object({
+  textBody: z.array(bodyPart),
+  htmlBody: z.array(bodyPart).optional(),
+  bodyValues: z.record(z.string(), bodyValue),
+});
+
+/** The body as text, and the parts of its HTML version, of which some can be text. */
+export function bodyOf(email: unknown) {
+  const { textBody, htmlBody = [], bodyValues } = expect(readable, email);
+  const read = (list: z.infer<typeof bodyPart>[]) =>
+    list.flatMap((part) => {
+      const body = part.partId && bodyValues[part.partId];
+      if (!body) return [];
+      const isHtml = part.type === "text/html";
+      const value = isHtml ? body.value : textOf(part, body.value);
+      return [{ ...body, value, isHtml, undecoded: isUndecoded(part, body) }];
+    });
+  const parts = read(textBody);
+  const pages = read(htmlBody);
+  return {
+    text: parts
+      .map(({ value, isHtml }) => (isHtml ? htmlToText(value) : value))
+      .join("\n\n"),
+    format: parts.some(({ isHtml }) => isHtml) ? "html_converted" : "text",
+    truncated: [...parts, ...pages].some(({ isTruncated }) => isTruncated),
+    undecoded: [...parts, ...pages].some(({ undecoded }) => undecoded),
+    pages,
+  };
+}
 const fullEmail = z.object({
   cc: addresses,
   bcc: addresses,
@@ -300,9 +329,6 @@ const fullEmail = z.object({
   messageId: z.array(z.string()).nullable(),
   inReplyTo: z.array(z.string()).nullable(),
   references: z.array(z.string()).nullable(),
-  textBody: z.array(bodyPart),
-  htmlBody: z.array(bodyPart).optional(),
-  bodyValues: z.record(z.string(), bodyValue),
   attachments,
 });
 
@@ -364,20 +390,8 @@ export const getEmail = tool({
     const value = entry(list, input.email_id);
     if (!value) throw new SafeError("NOT_FOUND");
     const email = expect(fullEmail, value);
-    const hasValue = (part: z.infer<typeof bodyPart>) =>
-      !!part.partId && !!email.bodyValues[part.partId];
-    const parts = email.textBody.filter(hasValue);
-    const pages = (email.htmlBody ?? []).filter(
-      (part) => part.type === "text/html" && hasValue(part),
-    );
-    const html = parts.some((part) => part.type === "text/html");
-    const text = parts
-      .map((part) => {
-        const body = email.bodyValues[part.partId!]!.value;
-        if (part.type === "text/html") return htmlToText(body);
-        return textOf(part, body);
-      })
-      .join("\n\n");
+    const { pages, ...body } = bodyOf(value);
+    const html = pages.flatMap(({ value, isHtml }) => (isHtml ? [value] : []));
     return {
       ...summarize(value),
       cc: people(email.cc),
@@ -388,22 +402,9 @@ export const getEmail = tool({
       in_reply_to: email.inReplyTo ?? [],
       references: email.references ?? [],
       body: {
-        text,
-        format: html ? "html_converted" : "text",
-        truncated: [...parts, ...pages].some(
-          (part) => email.bodyValues[part.partId!]!.isTruncated,
-        ),
-        undecoded: [...parts, ...pages].some((part) =>
-          isUndecoded(part, email.bodyValues[part.partId!]!),
-        ),
+        ...body,
         ...(input.include_html
-          ? {
-              html: pages.length
-                ? pages
-                    .map((part) => email.bodyValues[part.partId!]!.value)
-                    .join("\n")
-                : null,
-            }
+          ? { html: html.length ? html.join("\n") : null }
           : {}),
       },
       attachments: email.attachments.map(({ blobId, name, type, size }) => ({

@@ -5,18 +5,18 @@ import type { ToolContext } from "./define.ts";
 import { expect, getList } from "./schema.ts";
 import { outcome } from "./set.ts";
 
-export type Original = { flag: "answered" } & (
+export type Original = { flag: "answered" | "forwarded" } & (
   { email_id: string } | { messageIds: string[] }
 );
 
 export function originalOf({
   inReplyTo,
-}: {
-  inReplyTo?: string[] | null | undefined;
-}): Original | undefined {
-  return inReplyTo?.length
-    ? { flag: "answered", messageIds: inReplyTo }
-    : undefined;
+  references,
+}: Partial<Record<"inReplyTo" | "references", string[] | null | undefined>>):
+  Original | undefined {
+  if (inReplyTo?.length) return { flag: "answered", messageIds: inReplyTo };
+  const forwarded = references?.at(-1);
+  return forwarded ? { flag: "forwarded", messageIds: [forwarded] } : undefined;
 }
 
 const identified = z.object({

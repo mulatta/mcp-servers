@@ -3,7 +3,7 @@ import { SafeError } from "../errors.ts";
 import { reported } from "./recipients.ts";
 import { expect } from "./schema.ts";
 
-interface Person {
+export interface Person {
   name?: string | undefined;
   email: string;
 }

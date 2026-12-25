@@ -46,13 +46,13 @@ allowed by name. It:
    that another client wrote, and that Stalwart refuses an old `ifInState`;
 1. runs `tests/vm/driver.ts` over HTTP, which exercises every tool except the
    two that report spam: drafts, sending to the second account and to refused
-   addresses, replies to one person and to all, the mark on their originals,
-   HTML bodies, flags and tags, attachments, mailboxes, trash and destroy,
-   Sieve, vacation, calendar and contacts, then removes what it made. With the
-   `phone` password it also acts as another client: it stores calendar entries
-   over CalDAV, which are recurring events, events with participants and a task,
-   and it stores drafts through JMAP, with another sender, with the HTML and
-   attachments that Bulwark writes, and with parts and headers that
+   addresses, replies to one person and to all, forwards, the mark on the
+   originals, HTML bodies, flags and tags, attachments, mailboxes, trash and
+   destroy, Sieve, vacation, calendar and contacts, then removes what it made.
+   With the `phone` password it also acts as another client: it stores calendar
+   entries over CalDAV, which are recurring events, events with participants and
+   a task, and it stores drafts through JMAP, with another sender, with the HTML
+   and attachments that Bulwark writes, and with parts and headers that
    `pim_update_draft` would lose. It sends each of five drafts with 16 calls at
    the same moment, checks that Stalwart holds one submission for each, and
    checks that a draft with an unfinished send is refused. It imports mail in
@@ -125,7 +125,7 @@ that receives the run's mail; both must be allowed to use mail on the server.
    pim-mcp on a loopback port with a throwaway token and every tool, and runs
    the same driver as the VM test, without the steps that send to an address
    nobody has and that sign in as the second account. The run leaves the second
-   account with sixteen received messages; everything else it creates it
+   account with eighteen received messages; everything else it creates it
    deletes. Delete the run's password afterwards.
 
 The driver turns the vacation reply on and off, activates and deletes a Sieve

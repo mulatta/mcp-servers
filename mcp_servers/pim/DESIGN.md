@@ -93,8 +93,7 @@ the blob, no client lists it, and it expires after
 
 | Area | Read | Write |
 | --- | --- | --- |
-| Mail | Search, one email, the contents of an attachment, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, reporting spam and taking a report back, trash, permanent deletion, drafts, replies to one person or to all, and sending with HTML and attachments |
-| Mail, **not built yet** | | Forwarding |
+| Mail | Search, one email, the contents of an attachment, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, reporting spam and taking a report back, trash, permanent deletion, drafts, replies to one person or to all, forwards, and sending with HTML and attachments |
 | Calendar | Calendars, events in a time range, one event | Create, change and delete events without participants, create, rename and colour a calendar |
 | Calendar, **not built yet** | Reminders | Recurring events, reminders |
 | Contacts | Address books, search, one card, the members of a group | Create, change, move and delete a card, create a group, add and remove members, create and rename an address book |
@@ -262,19 +261,22 @@ accepted submission is not a sent mail.
   its encoded subject, in a location or in a Message-ID, so the tools replace it where
   they build an email, for every header at once. In the input of a call they refuse it,
   as they do in the name of a file, because the caller can correct it.
-- A sent reply marks the email that it answers with `$answered`, as other mail
-  clients do. This comes last. The result reports the mark on its own, and a mark that
-  fails or runs out of time never makes an error of a sent email.
+- A sent reply marks its original with `$answered` and a forward marks it with
+  `$forwarded`, as other mail clients do. This comes last. The result reports the mark
+  on its own, and a mark that fails or runs out of time never makes an error of a sent
+  email.
 - A draft that is sent later finds its original by the Message-ID in its `In-Reply-To`,
-  among the emails of its own thread. The draft holds nothing else for this, because a
-  header of our own would reach the recipients. A keyword with the ID of the original
-  would stay hidden, but Stalwart keeps room for only 99 different keywords per
-  account, and each reply would take one until a restart.
+  among the emails of its own thread. A forward has only `References` with that one
+  Message-ID, so it is told from a reply. Recipients see this standard header, as they
+  do in a reply. The draft holds nothing else for this, because a header of our own
+  would reach the recipients too. A keyword with the ID of the original would stay
+  hidden, but Stalwart keeps room for only 99 different keywords per
+  account, and each draft would take one until a restart.
 - Stalwart files the message in Sent as part of the submission. Filing it
   afterwards would leave a sent message in Drafts if the server stopped in
   between, and the agent could then send it twice.
 
-### Replies
+### Replies and forwards
 
 - A reply to all goes to `Reply-To`, or else the sender, and to everybody in To, with
   a copy to everybody in Cc. It never adds the people in Bcc, because the others do not
@@ -287,6 +289,21 @@ accepted submission is not a sent mail.
   from the address of the account, and its `Reply-To` is the person who asks.
 - An address stands in one field only, compared as Stalwart compares it. The field that
   the caller chose wins, so the caller can move a person from Cc to Bcc.
+- A forward quotes the text of the original in its text and the HTML in its HTML, as mail
+  clients do. The original is quoted whole or the call fails. The quote never names the
+  people in Bcc, and the whole original is not attached, because its headers can name
+  them.
+- The HTML of the original stays as it is. Only what describes a whole document goes,
+  such as the title and the tags around the head and the body. A container of its own
+  gets the attributes of the body. Making the HTML of a stranger safe is the task of the
+  client that shows an email, since any sender can write such HTML directly.
+- A body that Stalwart could not read goes along as a file too, with its stored bytes. The
+  new email is in UTF-8, so the quote alone would lose the letters for good. A browser can
+  still find the charset in the file.
+- Every attachment of the original goes along, with a name or without. A picture that the
+  HTML shows by its content ID keeps this ID and its disposition, so it appears in its
+  place. Any other picture becomes a plain attachment, because Bulwark hides an inline
+  picture that has a content ID, also when no HTML shows it.
 - `to` may be left out only for a reply to all. Everywhere else the caller names the
   recipients, so that a call without them fails before it writes.
 
@@ -321,8 +338,9 @@ deletes the old one, and three rules follow.
   text lacks it, so a text that stays gets each paragraph as one line, and each line
   break of a text in the call stays one. The lines are joined before the edits. An edit
   can leave a space at the end of a line, which would then look like a break that the
-  client added. `pim_get_email` joins them in the same way, so that an agent can name
-  the words that it has seen. HTML may have no parameter but its charset.
+  client added. `pim_get_email` and the quote of a forward join them in the same way, so
+  that an agent can name the words that it has seen. HTML may have no parameter but its
+  charset.
 - A body that stays is refused when Stalwart cut it or could not read its encoding or
   its charset, because the new draft would hold the damaged text.
 - An attachment keeps its name, type, charset, disposition, content ID, language
