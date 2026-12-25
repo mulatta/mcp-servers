@@ -9,15 +9,16 @@ import {
   sortToken,
   sortedChannelVideos,
   type ContinuationToken,
+  type ListKind,
   type Page,
 } from "./normalize.ts";
 import { checkResponse } from "./response.ts";
 import {
   browseBody,
   commentsBody,
-  isCommentSource,
+  type Kind,
   type PlaylistId,
-  type Source,
+  type SourceOf,
 } from "./source.ts";
 import { stage } from "../observability/trace.ts";
 
@@ -49,6 +50,49 @@ export type Attempt = {
   dispatched: boolean;
   rejected: boolean;
   status?: number;
+};
+
+type Read<K extends Kind> = {
+  route: "browse" | "next";
+  body: (source: SourceOf<K>) => Record<string, unknown>;
+  read: (raw: unknown, continued: boolean) => Page<K>;
+  // An order that YouTube offers only as a link on the first page.
+  reorder?: {
+    token: (source: SourceOf<K>, first: unknown) => ContinuationToken | null;
+    read: (raw: unknown) => Page<K>;
+  };
+};
+
+function library<K extends ListKind>(kind: K): Read<K> {
+  return {
+    route: "browse",
+    body: browseBody,
+    read: (raw, continued) => normalize(raw, kind, { continuation: continued }),
+  };
+}
+
+const reads: { [K in Kind]: Read<K> } = {
+  playlists: library("playlists"),
+  videos: library("videos"),
+  history: library("history"),
+  channels: library("channels"),
+  channel_videos: {
+    ...library("channel_videos"),
+    reorder: {
+      token({ sort }, first) {
+        if (sort === "latest") return null;
+        const token = sortToken(first, sort);
+        if (!token) throw new SafeError("SORT_UNAVAILABLE");
+        return token;
+      },
+      read: sortedChannelVideos,
+    },
+  },
+  channel_search: library("channel_search"),
+  subscription_feed: library("subscription_feed"),
+  notifications: { route: "browse", body: browseBody, read: notifications },
+  comments: { route: "next", body: commentsBody, read: comments },
+  comment_replies: { route: "next", body: commentsBody, read: comments },
 };
 
 const active = new AsyncLocalStorage<{
@@ -155,52 +199,34 @@ export class YoutubeClient {
     });
   }
 
-  async page(
-    source: Source,
+  async page<K extends Kind>(
+    source: SourceOf<K>,
     signal: AbortSignal,
     continuation?: ContinuationToken,
-  ): Promise<Page> {
-    if (isCommentSource(source))
-      return this.use(
-        signal,
-        async (client) => {
-          const { data } = await stage("upstream.request", () =>
-            client.actions.execute("/next", {
-              ...(continuation ? { continuation } : commentsBody(source)),
-              parse: false,
-            }),
-          );
-          return stage("normalize", () => comments(data));
-        },
-        ["next"],
-      );
-    return this.use(signal, async (client) => {
-      const execute = async (body: Record<string, unknown>) =>
-        (
-          await stage("upstream.request", () =>
-            client.actions.execute("/browse", { ...body, parse: false }),
-          )
-        ).data as unknown;
-      const read = (raw: unknown, options?: { continuation: boolean }) =>
-        stage("normalize", () =>
-          source.kind === "notifications"
-            ? notifications(raw)
-            : normalize(raw, source.kind, options),
+  ): Promise<Page<K>> {
+    const { route, body, read, reorder }: Read<K> = reads[source.kind as K];
+    return this.use(
+      signal,
+      async (client) => {
+        const execute = async (request: Record<string, unknown>) =>
+          (
+            await stage("upstream.request", () =>
+              client.actions.execute(`/${route}`, { ...request, parse: false }),
+            )
+          ).data as unknown;
+        const raw = await execute(
+          continuation ? { continuation } : body(source),
         );
-      if (continuation) {
-        const raw = await execute({ continuation });
-        return read(raw, { continuation: true });
-      }
-      const raw = await execute(browseBody(source));
-      const first = await read(raw);
-      if (source.kind !== "channel_videos" || source.sort === "latest")
-        return first;
-      if (!first.items.length && !first.continuation) return first;
-      const chosen = sortToken(raw, source.sort);
-      if (!chosen) throw new SafeError("SORT_UNAVAILABLE");
-      const sorted = await execute({ continuation: chosen });
-      return stage("normalize", () => sortedChannelVideos(sorted));
-    });
+        const first = await stage("normalize", () => read(raw, !!continuation));
+        if (continuation || (!first.items.length && !first.continuation))
+          return first;
+        const order = reorder?.token(source, raw);
+        if (!order) return first;
+        const reordered = await execute({ continuation: order });
+        return stage("normalize", () => reorder!.read(reordered));
+      },
+      [route],
+    );
   }
 
   async details(playlistId: PlaylistId, signal: AbortSignal) {
