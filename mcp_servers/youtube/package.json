@@ -26,7 +26,7 @@
     "@hono/node-server": "2.1.13",
     "@modelcontextprotocol/sdk": "1.32.1",
     "youtubei.js": "18.3.0",
-    "zod": "4.6.5"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "24.19.5",
