@@ -77,10 +77,11 @@ export const itemSchemas = {
 export type Item<K extends Kind = Kind> = z.output<(typeof itemSchemas)[K]>;
 const tokenSchema = z.string().min(1).brand<"ContinuationToken">();
 export type ContinuationToken = z.output<typeof tokenSchema>;
-export type Page<K extends Kind = Kind> = {
-  items: Item<K>[];
+interface PageOf<I> {
+  items: I[];
   continuation: ContinuationToken | null;
-};
+}
+export type Page<K extends Kind = Kind> = PageOf<Item<K>>;
 
 export type PlaylistDetails = {
   title: string | null;
@@ -357,7 +358,7 @@ function continuationToken(
 }
 
 type Node = Record<string, unknown>;
-type ListKind = Exclude<BrowseSource["kind"], "notifications">;
+export type ListKind = Exclude<BrowseSource["kind"], "notifications">;
 
 function channelItem(n: Node): Item<"channels"> {
   if (!n.channelRenderer) throw new SafeError("UPSTREAM_CHANGED");

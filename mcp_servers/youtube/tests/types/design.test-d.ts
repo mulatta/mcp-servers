@@ -20,6 +20,7 @@ import {
   sortToken,
   type ContinuationToken,
   type Item,
+  type Page,
 } from "../../src/youtube/normalize.ts";
 import {
   browseBody,
@@ -44,6 +45,7 @@ declare const cursor: Cursor;
 declare const token: ContinuationToken;
 declare const signal: AbortSignal;
 declare const request: ListRequest;
+declare const history: ReadRequest<"youtube_get_watch_history">;
 declare const details: ReadRequest<"youtube_get_playlist_details">;
 declare const query: QueryText;
 declare const raw: unknown;
@@ -89,6 +91,7 @@ export const legal = () => [
   reader(readTools.youtube_get_playlist_details.parse({}), signal),
   paginator.read(request, signal),
   client.page(request.source, signal, token),
+  client.page(history.source, signal) satisfies Promise<Page<"history">>,
   client.details(details.playlist_id, signal),
 ];
 
@@ -151,6 +154,8 @@ export const illegal = () => [
   // @ts-expect-error Watch Later is filtered, not searched
   { query: "a" } satisfies ReadArguments<"youtube_get_watch_later">,
 
+  // @ts-expect-error a history read gives no comments
+  client.page(history.source, signal) satisfies Promise<Page<"comments">>,
   // @ts-expect-error the caller's cursor never goes to YouTube
   client.page(request.source, signal, cursor),
   // @ts-expect-error YouTube's token is never handed out as a cursor

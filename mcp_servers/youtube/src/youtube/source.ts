@@ -57,10 +57,7 @@ export type CommentSource =
   | { kind: "comment_replies"; video_id: VideoId; comment_id: CommentId };
 export type Source = BrowseSource | CommentSource;
 export type Kind = Source["kind"];
-
-export function isCommentSource(source: Source): source is CommentSource {
-  return source.kind === "comments" || source.kind === "comment_replies";
-}
+export type SourceOf<K extends Kind> = Extract<Source, { kind: K }>;
 
 // Browse params selecting a channel's Videos tab, newest first.
 export const channelVideosParams = "EgZ2aWRlb3PyBgQKAjoA";
