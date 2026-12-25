@@ -357,14 +357,45 @@ describe("contacts", () => {
     expect(sent().using).toContain("urn:ietf:params:jmap:contacts");
   });
 
-  test("a search without conditions sends no filter", async () => {
-    // Stalwart rejects `filter: null` with invalidArguments.
+  test("contacts are sorted by the date the caller names", async () => {
+    env.stalwart.jmap = answer({
+      "ContactCard/query": { ids: ["k1"], position: 0, total: 2 },
+      "ContactCard/get": { list: [card], notFound: [] },
+    });
+    for (const [index, [input, property, isAscending]] of (
+      [
+        [{}, "created", false],
+        [{ order: "asc" }, "created", true],
+        [{ sort: "updated" }, "updated", false],
+        [{ sort: "updated", order: "asc" }, "updated", true],
+      ] as const
+    ).entries()) {
+      await env.call("pim_search_contacts", input);
+      expect(sent(index).calls[0]![1].sort).toEqual([
+        { property, isAscending },
+      ]);
+    }
+    const { structured } = await env.call("pim_search_contacts", {});
+    expect(
+      (
+        await env.call("pim_search_contacts", {
+          sort: "updated",
+          cursor: structured!.next_cursor,
+        })
+      ).error?.code,
+    ).toBe("CURSOR_INVALID");
+  });
+
+  test("a search without conditions sends a filter that every contact matches", async () => {
     env.stalwart.jmap = answer({
       "ContactCard/query": { ids: [], position: 0, total: 0 },
       "ContactCard/get": { list: [], notFound: [] },
     });
     await env.call("pim_search_contacts", {});
-    expect("filter" in sent().calls[0]![1]).toBe(false);
+    expect(sent().calls[0]![1].filter).toEqual({
+      operator: "NOT",
+      conditions: [{ createdBefore: "1970-01-01T00:00:00Z" }],
+    });
   });
 
   test("names fall back to their components", async () => {

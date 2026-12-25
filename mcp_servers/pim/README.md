@@ -109,7 +109,7 @@ in front.
 | Tool | Returns | Required input |
 | ------------------------ | ----------------------------------------------------- | -------------- |
 | `pim_list_mailboxes` | Mailboxes with role, parent and counts | None |
-| `pim_search_emails` | Email summaries, newest first | None |
+| `pim_search_emails` | Email summaries, newest received first unless `sort` and `order` say otherwise | None |
 | `pim_get_email` | One email: headers, readable body, attachment metadata, and its HTML on request | `email_id` |
 | `pim_get_thread` | A conversation's summaries, oldest first | `thread_id` |
 | `pim_list_identities` | Addresses the account may send as | None |
@@ -117,7 +117,7 @@ in front.
 | `pim_search_events` | Event occurrences in a time range | `after`, `before` |
 | `pim_get_event` | One event with description, recurrence rule, organizer and participants | `event_id` |
 | `pim_list_address_books` | Address books and the default one | None |
-| `pim_search_contacts` | Contact summaries | None |
+| `pim_search_contacts` | Contact summaries, newest created first unless `sort` and `order` say otherwise | None |
 | `pim_get_contact` | One contact with notes and the whole JSContact card | `contact_id` |
 | `pim_get_vacation` | Vacation reply state, dates, subject, text and HTML body | None |
 | `pim_list_sieve_scripts` | Sieve scripts, which one is active and which one belongs to the vacation reply | None |
@@ -130,20 +130,27 @@ is the next position bound to the inputs, not a snapshot.
 
 - Email summaries carry `flags` (`seen`, `flagged`, `answered`, `draft`),
   `tags` and other `keywords`. `pim_search_emails` filters by `mailbox_id`,
-  `text`, `from`, `to`, `subject`, `after`, `before`, `tag`, `unread` and
+  `not_in_mailbox_id`, `text`, `from`, `to`, `cc`, `bcc`, `subject`, `body`,
+  `after`, `before`, `min_size`, `max_size`, `tag`, `keyword`, `unread` and
   `flagged`. A mailbox that does not exist is `NOT_FOUND`. The result field
   `has_attachment` is not a filter, because Stalwart 0.15 does not find a PDF by
   it.
+- `sort` takes `received`, `sent`, `size`, `from`, `to` or `subject`, and `order`
+  takes `desc`, the default, or `asc`. Equal emails are newest received first.
+  Emails without the sorted value, such as a sent date, come first in `desc` and
+  last in `asc`. `from` and `to` compare all the people in the field, not only the
+  first one.
 - Text filters on emails match whole words, and English words also in another
   form, such as `invoices` for `invoice`. An email address matches only in full.
-- `text` and `subject` ignore common English words, such as `it`, beside
+- `text`, `subject` and `body` ignore common English words, such as `it`, beside
   another word. `IT audit` therefore finds every audit. Alone, such a word finds
   only mail that is not in English. `text` also finds mail that has the word in the
   name or address of a person, in any language.
-- `text` sees the first 650,000 bytes of a body. A search does not say
+- `text` and `body` see the first 650,000 bytes of a body. A search does not say
   that a word after them was missed.
 - No filter finds the words of a part in brackets at the start of a subject, such
-  as `[Notice]`.
+  as `[Notice]`. `sort` by `subject` leaves that part out too, as it does `Re:`
+  and `Fwd:`.
 - **Tags** are Bulwark webmail labels, stored as the keyword `$label:<id>`. Only
   the ID is shown; tag names and colours live in Bulwark's own settings.
 - `pim_get_email` returns the whole text of the body. An HTML-only body is converted
@@ -171,7 +178,8 @@ is the next position bound to the inputs, not a snapshot.
   `pim_search_events` can therefore hold fewer events than `limit`, or none, and
   `total` can count tasks. Follow `next_cursor` to the end.
 - Contact search matches whole words; name search covers given names and
-  surnames, not display names.
+  surnames, not display names. `sort` takes `created` or `updated`, and `order`
+  takes `desc`, the default, or `asc`.
 
 ## Allowed tools
 

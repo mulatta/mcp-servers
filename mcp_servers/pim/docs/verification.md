@@ -1,6 +1,6 @@
 # Verification record
 
-## 2026-12-25: VM test of words in mail
+## 2026-12-25: VM test of words, sort orders and filters
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes against
 Stalwart 0.15.5 on PostgreSQL, with every tool allowed by name:
@@ -9,7 +9,17 @@ Stalwart 0.15.5 on PostgreSQL, with every tool allowed by name:
 - a common English word in a search, and a word at the end of an email of 700 KB,
   as the tool description says;
 - a word in brackets at the start of an English and of a Korean subject, which no
-  filter finds.
+  filter finds;
+- `pim_search_emails` in each of the six orders, ascending and descending, with
+  and without a mailbox, over two pages, and with each new filter alone and
+  combined;
+- a keyword in Korean with a space, and the order of two emails with the same
+  first recipient;
+- `pim_search_contacts` by both dates, ascending and descending, without a
+  filter, with an address book and with a text.
+
+The database of the VM has one locale, so the order of capitals under another
+one is not shown.
 
 ## 2026-12-25: VM test of IDs
 
