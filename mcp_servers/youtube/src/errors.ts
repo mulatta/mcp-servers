@@ -11,6 +11,9 @@ const messages = {
   CHANNEL_UNAVAILABLE: "Channel does not exist or is unavailable.",
   COMMENTS_UNAVAILABLE:
     "No comments to read: the video or comment does not exist, comments are turned off, or the comment has no replies.",
+  COMMENT_NOT_FOUND: "The comment is not on this video. Nothing was sent.",
+  COMMENT_NOT_OWNED:
+    "Another account wrote this comment, so it was not deleted.",
   SORT_UNAVAILABLE:
     "YouTube shows no such order for this channel. Read it again without sort for newest first.",
   PLAYLIST_ITEM_NOT_FOUND: "A requested video is not in this playlist.",

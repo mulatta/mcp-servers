@@ -14,6 +14,7 @@ export type LiveEnv = {
   cdpUrl: string;
   accountId: string;
   personalAccountId: string;
+  commentVideoId: string;
   reads: boolean;
   writes: boolean;
 };
@@ -78,6 +79,12 @@ export function liveEnv(env: Env): LiveEnv {
       "YOUTUBE_LIVE_ACCOUNT_ID equals YOUTUBE_LIVE_PERSONAL_ACCOUNT_ID; live writes must not touch the personal account",
     );
 
+  const commentVideoId = env.YOUTUBE_LIVE_COMMENT_VIDEO_ID ?? "";
+  if (commentVideoId && !/^[A-Za-z0-9_-]{11}$/.test(commentVideoId))
+    throw new Error(
+      "YOUTUBE_LIVE_COMMENT_VIDEO_ID must be an 11-character video ID",
+    );
+
   const cdpPort = ports.YOUTUBE_LIVE_NEKO_CDP_PORT;
   const cdpUrl = env.YOUTUBE_LIVE_CDP_URL || `http://127.0.0.1:${cdpPort}`;
   const reads = env.YOUTUBE_LIVE === "1";
@@ -104,6 +111,7 @@ export function liveEnv(env: Env): LiveEnv {
     cdpUrl,
     accountId,
     personalAccountId,
+    commentVideoId,
     reads,
     writes,
   };

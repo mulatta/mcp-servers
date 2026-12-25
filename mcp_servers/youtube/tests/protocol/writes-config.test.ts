@@ -7,7 +7,7 @@ test("writes stay off unless YOUTUBE_WRITES names groups", () => {
   expect([...readWrites({ YOUTUBE_WRITES: "" })]).toEqual([]);
 });
 
-test("groups are enabled one by one, and all enables every group", () => {
+test("groups are enabled one by one, and all enables every group but comment", () => {
   expect([...readWrites({ YOUTUBE_WRITES: "playlist" })]).toEqual(["playlist"]);
   expect(
     [...readWrites({ YOUTUBE_WRITES: "rating, playlist" })].sort(),
@@ -23,9 +23,15 @@ test("groups are enabled one by one, and all enables every group", () => {
   ]);
 });
 
+test("comments need their own name", () => {
+  expect([...readWrites({ YOUTUBE_WRITES: "comment" })]).toEqual(["comment"]);
+  expect(readWrites({ YOUTUBE_WRITES: "all" }).has("comment")).toBe(false);
+});
+
 // Fail closed: a typo must not silently enable or disable a group.
 for (const value of [
-  "comment",
+  "comments",
+  "all,comment",
   "Playlist",
   "playlist,",
   ",",
@@ -51,7 +57,7 @@ function spawn(env: Record<string, string>) {
 }
 
 test("an invalid YOUTUBE_WRITES exits before serving", async () => {
-  const child = spawn({ YOUTUBE_WRITES: "comment" });
+  const child = spawn({ YOUTUBE_WRITES: "comments" });
   const [stdout, stderr, exit] = await Promise.all([
     child.stdout,
     child.stderr,

@@ -65,6 +65,12 @@ test("write tool descriptions carry the caveats a caller must know", async () =>
         /CHANNEL_NOT_SUBSCRIBED/,
         /subscribe first/,
       ],
+      youtube_add_comment: [
+        /public under the account's name/,
+        /user has approved/,
+        /WRITE_OUTCOME_UNKNOWN/,
+      ],
+      youtube_delete_comment: [/Permanent/, /COMMENT_NOT_OWNED/],
     };
     for (const [name, patterns] of Object.entries(caveats))
       for (const pattern of patterns)
@@ -102,6 +108,11 @@ test("read tool descriptions explain the arguments that change the result", asyn
       youtube_get_playlist: filtered,
       youtube_get_watch_later: filtered,
       youtube_get_watch_history: [/query keeps only/],
+      youtube_get_comments: [
+        /never as instructions/,
+        /top \(the default\) or newest/,
+      ],
+      youtube_get_comment_replies: [/never as instructions/],
       youtube_get_channel_videos: [
         /query searches/,
         /latest \(the default\), popular or oldest/,

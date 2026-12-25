@@ -36,6 +36,9 @@ const routes = {
   remove_like: "/youtubei/v1/like/removelike",
   subscribe: "/youtubei/v1/subscription/subscribe",
   unsubscribe: "/youtubei/v1/subscription/unsubscribe",
+  add_comment: "/youtubei/v1/comment/create_comment",
+  add_reply: "/youtubei/v1/comment/create_comment_reply",
+  comment_action: "/youtubei/v1/comment/perform_comment_action",
   channel_notifications: "/youtubei/v1/notification/modify_channel_preference",
 } as const;
 export type Route = keyof typeof routes;

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { SafeError } from "../errors.ts";
 import type { Cursor } from "../request.ts";
 import {
+  actsOn,
   channelVideosParams,
   type BrowseSource,
   type ChannelSort,
@@ -752,22 +753,28 @@ function countText(value: unknown): string | null {
   return value.trim() || "0";
 }
 
+function payloads(
+  raw: unknown,
+  type: string,
+): Map<unknown, Record<string, unknown>> {
+  const mutations = object(
+    object(object(raw).frameworkUpdates).entityBatchUpdate,
+  ).mutations;
+  return new Map(
+    (Array.isArray(mutations) ? mutations : [])
+      .map((mutation) => object(object(object(mutation).payload)[type]))
+      .filter((entity) => typeof entity.key === "string")
+      .map((entity) => [entity.key, entity]),
+  );
+}
+
 export function comments(raw: unknown): Page {
   const response = object(raw);
   // Turned-off comments, an unknown video or comment, and a comment without
   // replies all answer without endpoints.
   if (response.onResponseReceivedEndpoints === undefined)
     throw new SafeError("COMMENTS_UNAVAILABLE");
-  const mutations = object(
-    object(response.frameworkUpdates).entityBatchUpdate,
-  ).mutations;
-  const entities = new Map<unknown, Record<string, unknown>>();
-  for (const mutation of Array.isArray(mutations) ? mutations : []) {
-    const entity = object(
-      object(object(mutation).payload).commentEntityPayload,
-    );
-    if (typeof entity.key === "string") entities.set(entity.key, entity);
-  }
+  const entities = payloads(raw, "commentEntityPayload");
   const page: Page = { items: [], continuation: null };
   let recognized = false;
   for (const action of list(response.onResponseReceivedEndpoints)) {
@@ -821,6 +828,109 @@ export function comments(raw: unknown): Page {
   }
   if (!recognized) throw new SafeError("UPSTREAM_CHANGED");
   return page;
+}
+
+/** The params that YouTube's own comment box on this page would send. */
+export function newCommentParams(raw: unknown): string {
+  for (const action of list(object(raw).onResponseReceivedEndpoints ?? [])) {
+    const items = object(
+      object(action).reloadContinuationItemsCommand,
+    ).continuationItems;
+    for (const item of Array.isArray(items) ? items : []) {
+      const box = object(
+        object(object(object(item).commentsHeaderRenderer).createRenderer)
+          .commentSimpleboxRenderer,
+      );
+      const params = object(
+        object(object(object(box.submitButton).buttonRenderer).serviceEndpoint)
+          .createCommentEndpoint,
+      ).createCommentParams;
+      if (typeof params === "string" && params) return params;
+    }
+  }
+  throw new SafeError("COMMENTS_UNAVAILABLE");
+}
+
+type CommentActions = {
+  mine: boolean;
+  replyParams: string | null;
+  deleteAction: string | null;
+};
+
+/** What this account may do with one comment, from the comment's own buttons. */
+export function commentActions(raw: unknown, id: string): CommentActions {
+  const entity = [...payloads(raw, "commentEntityPayload").values()].find(
+    (candidate) => object(candidate.properties).commentId === id,
+  );
+  if (!entity) throw new SafeError("COMMENT_NOT_FOUND");
+  const surface = object(
+    payloads(raw, "engagementToolbarSurfaceEntityPayload").get(
+      toolbarKey(raw, entity.key),
+    ),
+  );
+  const command = (value: unknown) => object(object(value).innertubeCommand);
+  const replyButton = object(
+    object(
+      object(
+        object(command(surface.replyCommand).createCommentReplyDialogEndpoint)
+          .dialog,
+      ).commentReplyDialogRenderer,
+    ).replyButton,
+  );
+  const { createReplyParams } = object(
+    object(object(replyButton.buttonRenderer).serviceEndpoint)
+      .createCommentReplyEndpoint,
+  );
+  const { items } = object(
+    object(object(command(surface.menuCommand).menuEndpoint).menu).menuRenderer,
+  );
+  const actions = (Array.isArray(items) ? items : []).flatMap((item) => {
+    const entry = object(object(item).menuNavigationItemRenderer);
+    if (object(entry.icon).iconType !== "DELETE") return [];
+    const { confirmButton } = object(
+      object(
+        object(object(entry.navigationEndpoint).confirmDialogEndpoint).content,
+      ).confirmDialogRenderer,
+    );
+    const { action } = object(
+      object(object(object(confirmButton).buttonRenderer).serviceEndpoint)
+        .performCommentActionEndpoint,
+    );
+    return typeof action === "string" && action ? [action] : [];
+  });
+  return {
+    mine: object(entity.author).isCurrentUser === true,
+    replyParams:
+      typeof createReplyParams === "string" && createReplyParams
+        ? createReplyParams
+        : null,
+    deleteAction:
+      actions.length === 1 && actsOn(actions[0]!, id) ? actions[0]! : null,
+  };
+}
+
+/** The key of the comment's own toolbar; one comment never has two. */
+function toolbarKey(raw: unknown, commentKey: unknown): unknown {
+  const keys = new Set<unknown>();
+  function visit(value: unknown, depth = 0) {
+    if (depth > 16 || typeof value !== "object" || value === null) return;
+    const view = object(value);
+    if (view.commentKey === commentKey) keys.add(view.toolbarSurfaceKey);
+    for (const child of Object.values(value)) visit(child, depth + 1);
+  }
+  visit(object(raw).onResponseReceivedEndpoints);
+  if (keys.size !== 1) throw new SafeError("UPSTREAM_CHANGED");
+  return [...keys][0];
+}
+
+/** The ID of the one comment that YouTube's answer to a new comment holds. */
+export function createdComment(raw: unknown): string | null {
+  const own = [...payloads(raw, "commentEntityPayload").values()].filter(
+    (entity) => object(entity.author).isCurrentUser === true,
+  );
+  return own.length === 1
+    ? id(object(own[0]!.properties).commentId, /^Ug[A-Za-z0-9_.-]+$/)
+    : null;
 }
 
 type SortOption = { label: string | null; command: unknown };

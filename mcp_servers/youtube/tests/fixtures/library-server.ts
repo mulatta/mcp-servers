@@ -19,6 +19,7 @@ export async function libraryServer(
     cookieValue?: string;
     onChannelSearch?: (body: Record<string, unknown>) => unknown;
     channelPage?: unknown;
+    onComments?: (body: Record<string, unknown>) => unknown;
     // Answers non-browse (write) routes; without it they fail like before.
     onWrite?: (
       path: string,
@@ -46,7 +47,7 @@ export async function libraryServer(
       const body = await req.json();
       if (req.method === "POST" && path === "/youtubei/v1/next") {
         reads++;
-        return Response.json(commentsPage);
+        return Response.json(options.onComments?.(body) ?? commentsPage);
       }
       if (
         req.method === "POST" &&

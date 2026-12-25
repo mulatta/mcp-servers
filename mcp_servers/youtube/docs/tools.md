@@ -159,8 +159,9 @@ list can change between two pages, because the server takes no snapshot.
 
 ## Write tools
 
-Set `YOUTUBE_WRITES` to `all`, or to a comma-separated list of `playlist`, `rating`,
-`subscription` and `notification`. Unset or empty, the server only reads. It refuses
+Set `YOUTUBE_WRITES` to a comma-separated list of `playlist`, `rating`, `subscription`,
+`notification` and `comment`, or to `all`. `all` stands for every group but `comment`,
+because comments are public under the account's name. Unset or empty, the server only reads. It refuses
 to start on any other value, `all` beside a group name included. A tool
 whose group is off is neither listed nor callable.
 
@@ -177,10 +178,11 @@ whose group is off is neither listed nor callable.
 | `subscription` | `youtube_subscribe` | `channel_id` | No |
 | `subscription` | `youtube_unsubscribe` | `channel_id` | Yes |
 | `notification` | `youtube_set_channel_notifications` | `channel_id`, `setting` (`all`, `personalized`, `none`) | No |
+| `comment` | `youtube_add_comment` | `video_id`, `text` (1–10000), optional `reply_to` (a comment, not a reply) | No |
+| `comment` | `youtube_delete_comment` | `video_id`, `comment_id` (a comment or a reply) | Yes |
 
 Mixes, uploads lists and liked videos (`LL`) cannot be edited as playlists. Change
-likes with the rating tools. There are no tools for dislikes, or for
-writing comments.
+likes with the rating tools. There is no tool for dislikes.
 
 ### How a write behaves
 
@@ -194,6 +196,8 @@ YouTube's answer proves the change:
 | like, remove rating | the video's new like status, `LIKE` or `INDIFFERENT` |
 | subscribe, unsubscribe | a subscribe-button update for that channel with the new state |
 | notification bell | the channel's new notification state |
+| add comment | `status: STATUS_SUCCEEDED` and the ID of the new comment |
+| delete comment | a removal of that comment with `STATUS_SUCCEEDED` |
 | delete | a successful response (YouTube returns no further detail) |
 
 **An unknown outcome.** `WRITE_OUTCOME_UNKNOWN` means that the write was sent and
@@ -212,6 +216,10 @@ nothing if a video is missing or listed twice, or if the playlist is longer.
 **Bells.** The server first looks for the channel in the subscription list. It sends
 nothing and returns `CHANNEL_NOT_SUBSCRIBED` if the channel is not there.
 
+**Comments.** The server first opens the comment box, or the comment to answer or delete,
+and uses the values that YouTube puts there. It deletes only comments that the account
+wrote. On the account's own videos, YouTube would also let it remove those of others.
+
 A result names the target and the new state, such as `account_id`, `channel_id` and
 `notification`. Each tool's description repeats its own caveats, because some
 clients pass only descriptions and error messages to the model.
@@ -227,6 +235,8 @@ observed:
 | Watch Later add, remove or move | about 11–16 s |
 | like or rating removed, in liked videos | about 3–6 s |
 | subscribe, unsubscribe, bell, in subscriptions | about 6 s |
+| comment or reply added | about 3–5 s |
+| comment deleted | about 1 s |
 
 A newly created playlist may briefly read as `PLAYLIST_UNAVAILABLE`, then as
 empty.

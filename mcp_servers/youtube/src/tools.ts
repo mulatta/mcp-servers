@@ -37,6 +37,8 @@ export const writeToolGroups = {
   youtube_subscribe: "subscription",
   youtube_unsubscribe: "subscription",
   youtube_set_channel_notifications: "notification",
+  youtube_add_comment: "comment",
+  youtube_delete_comment: "comment",
 } as const satisfies Record<string, WriteGroup>;
 export type WriteToolName = keyof typeof writeToolGroups;
 export const writeToolNames = Object.keys(writeToolGroups) as WriteToolName[];

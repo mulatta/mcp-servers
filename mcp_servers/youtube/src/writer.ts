@@ -4,7 +4,18 @@ import { keyName } from "./observability/logger.ts";
 import { recordWrite } from "./observability/trace.ts";
 import { userPlaylistId, type WriteToolName } from "./tools.ts";
 import type { Attempt, Route, YoutubeClient } from "./youtube/client.ts";
-import { normalize } from "./youtube/normalize.ts";
+import {
+  commentActions,
+  createdComment,
+  newCommentParams,
+  normalize,
+} from "./youtube/normalize.ts";
+import {
+  commentOrReplyId,
+  commentsBody,
+  linkedCommentBody,
+  videoId,
+} from "./youtube/source.ts";
 
 export type WriteInput = Record<string, unknown>;
 export type Writer = (
@@ -26,8 +37,8 @@ export function settle(error: unknown, attempt: Attempt): unknown {
 
 type Operation = {
   routes: Route[];
-  path: string;
-  // Reads needed before the write, such as entry set IDs; runs with browse only.
+  path: string | ((input: WriteInput) => string);
+  // Reads needed before the write, such as entry set IDs; runs with read routes only.
   prepare?: (
     client: YoutubeClient,
     input: WriteInput,
@@ -147,6 +158,76 @@ const operations: Record<WriteToolName, Operation> = {
       return { channel_id: input.channel_id, notification: input.setting };
     },
   },
+  // YouTube.js encodes these params itself; here they come from the comment
+  // box and the buttons that YouTube shows this account.
+  youtube_add_comment: {
+    routes: ["add_comment", "add_reply"],
+    path: (input) =>
+      input.reply_to === undefined
+        ? "/comment/create_comment"
+        : "/comment/create_comment_reply",
+    prepare: async (client, input, signal) => {
+      if (input.reply_to === undefined) {
+        const video_id = videoId.parse(input.video_id);
+        const box = await readComments(
+          client,
+          signal,
+          commentsBody({ kind: "comments", video_id, sort: "newest" }),
+        );
+        return { createCommentParams: newCommentParams(box) };
+      }
+      const { replyParams } = await linkedComment(
+        client,
+        input.video_id,
+        input.reply_to,
+        signal,
+      );
+      if (!replyParams) throw new SafeError("COMMENTS_UNAVAILABLE");
+      return { createReplyParams: replyParams };
+    },
+    body: (input, prepared) => ({ ...prepared, commentText: input.text }),
+    result: (data, input) => {
+      const { status } = (data.actionResult ?? {}) as Record<string, unknown>;
+      const comment_id = createdComment(data);
+      if (status !== "STATUS_SUCCEEDED" || !comment_id)
+        throw new SafeError("WRITE_OUTCOME_UNKNOWN");
+      return { video_id: input.video_id, comment_id };
+    },
+  },
+  youtube_delete_comment: {
+    routes: ["comment_action"],
+    path: "/comment/perform_comment_action",
+    prepare: async (client, input, signal) => {
+      const { mine, deleteAction } = await linkedComment(
+        client,
+        input.video_id,
+        input.comment_id,
+        signal,
+      );
+      // A video's owner may remove comments of others, which this tool must not.
+      if (!mine) throw new SafeError("COMMENT_NOT_OWNED");
+      if (!deleteAction) throw new SafeError("UPSTREAM_CHANGED");
+      return { action: deleteAction };
+    },
+    body: (_input, prepared) => ({ actions: [prepared.action] }),
+    result: (data, input) => {
+      const actions = Array.isArray(data.actions) ? data.actions : [];
+      const confirmed = actions.some((action) => {
+        const removed = (action as Record<string, unknown>)
+          .removeCommentAction as Record<string, unknown> | undefined;
+        const { status } = (removed?.actionResult ?? {}) as Record<
+          string,
+          unknown
+        >;
+        return (
+          removed?.commentId === input.comment_id &&
+          status === "STATUS_SUCCEEDED"
+        );
+      });
+      if (!confirmed) throw new SafeError("WRITE_OUTCOME_UNKNOWN");
+      return { video_id: input.video_id, comment_id: input.comment_id };
+    },
+  },
   // YouTube.js 18.3.0 setName() sends `playlist_id` instead of `playlistId`,
   // so the edit body is built here for both fields.
   youtube_update_playlist: {
@@ -221,6 +302,34 @@ const operations: Record<WriteToolName, Operation> = {
     },
   },
 };
+
+async function readComments(
+  client: YoutubeClient,
+  signal: AbortSignal,
+  body: { continuation: string },
+): Promise<unknown> {
+  const response = await client.use(
+    signal,
+    (yt) => yt.actions.execute("/next", { ...body, parse: false }),
+    ["next"],
+  );
+  return response.data;
+}
+
+async function linkedComment(
+  client: YoutubeClient,
+  video: unknown,
+  comment: unknown,
+  signal: AbortSignal,
+) {
+  const id = commentOrReplyId.parse(comment);
+  const page = await readComments(
+    client,
+    signal,
+    linkedCommentBody(videoId.parse(video), id),
+  );
+  return commentActions(page, id);
+}
 
 // YouTube answers a rating with the video's new likeStatusEntity.
 function rate(
@@ -485,12 +594,16 @@ export function createWriter(sessions: SessionProvider<YoutubeClient>): Writer {
       const prepared = operation.prepare
         ? await operation.prepare(snapshot.value, input, signal)
         : {};
+      const path =
+        typeof operation.path === "string"
+          ? operation.path
+          : operation.path(input);
       let data: Record<string, unknown> = {};
       try {
         const response = await snapshot.value.use(
           signal,
           (client) =>
-            client.actions.execute(operation.path, {
+            client.actions.execute(path, {
               ...operation.body(input, prepared),
               parse: false,
             }),

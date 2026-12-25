@@ -24,6 +24,13 @@ export const commentId = z
   .brand<"CommentId">();
 export type CommentId = z.output<typeof commentId>;
 
+// A reply's ID is its comment's ID, a dot and its own part.
+export const commentOrReplyId = z
+  .string()
+  .regex(/^Ug[A-Za-z0-9_-]{8,60}(\.[A-Za-z0-9_-]{8,60})?$/)
+  .brand<"CommentOrReplyId">();
+export type CommentOrReplyId = z.output<typeof commentOrReplyId>;
+
 export const commentSort = z.enum(["top", "newest"]);
 export type CommentSort = z.output<typeof commentSort>;
 
@@ -102,37 +109,54 @@ function field(id: number, value: number | string | Buffer): Buffer {
 
 // Field numbers are those of GetCommentsSectionParams in YouTube.js 18.3.0,
 // which encodes no token for the replies.
-export function commentsBody(source: CommentSource): { continuation: string } {
-  const [list, target] =
-    source.kind === "comments"
-      ? [
-          field(
-            4,
-            Buffer.concat([
-              field(4, source.video_id),
-              field(6, { top: 0, newest: 1 }[source.sort]),
-              field(15, 2),
-            ]),
-          ),
-          "comments-section",
-        ]
-      : [
-          field(
-            3,
-            Buffer.concat([
-              field(2, source.comment_id),
-              field(4, field(1, 0)),
-              field(6, source.video_id),
-              field(8, 1),
-              field(9, 10),
-            ]),
-          ),
-          `comment-replies-item-${source.comment_id}`,
-        ];
+function commentsToken(
+  video: VideoId,
+  list: Buffer,
+  target: string,
+): { continuation: string } {
   const token = Buffer.concat([
-    field(2, field(2, source.video_id)),
+    field(2, field(2, video)),
     field(3, 6),
     field(6, Buffer.concat([list, field(8, target)])),
   ]);
   return { continuation: encodeURIComponent(token.toString("base64")) };
+}
+
+function commentList(video: VideoId, sort: CommentSort, ...more: Buffer[]) {
+  const list = Buffer.concat([
+    field(4, video),
+    field(6, { top: 0, newest: 1 }[sort]),
+    field(15, 2),
+    ...more,
+  ]);
+  return commentsToken(video, field(4, list), "comments-section");
+}
+
+export function commentsBody(source: CommentSource): { continuation: string } {
+  if (source.kind === "comments")
+    return commentList(source.video_id, source.sort);
+  const list = Buffer.concat([
+    field(2, source.comment_id),
+    field(4, field(1, 0)),
+    field(6, source.video_id),
+    field(8, 1),
+    field(9, 10),
+  ]);
+  return commentsToken(
+    source.video_id,
+    field(3, list),
+    `comment-replies-item-${source.comment_id}`,
+  );
+}
+
+/** Asks for the comment list as a link to one comment or reply opens it. */
+export function linkedCommentBody(video: VideoId, comment: CommentOrReplyId) {
+  return commentList(video, "top", field(16, comment));
+}
+
+/** Whether a comment action names exactly this comment, in its field 3. */
+export function actsOn(action: string, comment: string): boolean {
+  return Buffer.from(decodeURIComponent(action), "base64").includes(
+    field(3, comment),
+  );
 }

@@ -38,6 +38,7 @@
           "rating"
           "subscription"
           "notification"
+          "comment"
           "all"
         ]
       );

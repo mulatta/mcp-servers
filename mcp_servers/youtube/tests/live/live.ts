@@ -8,6 +8,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { liveEnv } from "./env.ts";
+import { writeGroups } from "../../src/config.ts";
 import { serve } from "../../src/serve.ts";
 
 /**
@@ -19,7 +20,14 @@ import { serve } from "../../src/serve.ts";
  * IDs or titles.
  */
 export const env = liveEnv(process.env);
-export const { cdpUrl, accountId, personalAccountId, reads, writes } = env;
+export const {
+  cdpUrl,
+  accountId,
+  personalAccountId,
+  commentVideoId,
+  reads,
+  writes,
+} = env;
 export const timeout = 180_000;
 export const prefix = "youtube-mcp live test";
 
@@ -48,7 +56,7 @@ function serverEnv(extra: Record<string, string> = {}) {
     PATH: process.env.PATH ?? "",
     YOUTUBE_CDP_URL: cdpUrl,
     YOUTUBE_LOG_LEVEL: logFile ? "debug" : "error",
-    ...(writes ? { YOUTUBE_WRITES: "all" } : {}),
+    ...(writes ? { YOUTUBE_WRITES: writeGroups.join(",") } : {}),
     ...extra,
   };
 }

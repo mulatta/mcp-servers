@@ -177,6 +177,8 @@ because the whole path is compared.
 | move in playlist | `browse/edit_playlist` | `ACTION_MOVE_VIDEO_AFTER` with `setVideoId`, `movedSetVideoIdPredecessor`, or `ACTION_MOVE_VIDEO_BEFORE` with `setVideoId`, `movedSetVideoIdSuccessor` | `status: STATUS_SUCCEEDED` |
 | like, remove rating | `like/like`, `like/removelike` | `target: { videoId }` | a `likeStatusEntity` mutation with `LIKE` / `INDIFFERENT` |
 | subscribe, unsubscribe | `subscription/subscribe`, `/unsubscribe` | `channelIds`, `params` `EgIIAhgA` / `CgIIAhgA` | `actions[].updateSubscribeButtonAction` with the channel and new state |
+| add comment | `comment/create_comment`, or `comment/create_comment_reply` for a reply | `createCommentParams` or `createReplyParams` from the page, `commentText` | `actionResult.status: STATUS_SUCCEEDED` and one `commentEntityPayload` of the account |
+| delete comment | `comment/perform_comment_action` | `actions` with the action behind the comment's delete button | a `removeCommentAction` for the comment with `STATUS_SUCCEEDED` |
 | notification bell | `notification/modify_channel_preference` | `params` from the channel's bell menu | a `subscriptionNotificationStateEntity.state` of `…_ALL`, `…_OCCASIONAL` (personalized) or `…_OFF` |
 
 - `ACTION_MOVE_VIDEO_BEFORE` and `ACTION_SET_PLAYLIST_PRIVACY` are not in YouTube.js.
@@ -189,6 +191,12 @@ because the whole path is compared.
   session is WEB and sends `{ target: { videoId } }`.
 - The bell tool posts the params that the channel's own bell menu offers for the wanted
   icon. YouTube.js encodes these params itself.
+- A comment token with a comment ID in field 16 opens the list as a link to that comment
+  does. The comment comes first, and a reply is found the same way. This spares a search
+  through all pages. For a deleted comment the list comes without it.
+- Repeating the delete of a deleted comment reported no error. The server does not reach
+  that point, because it no longer finds the comment.
+- Two short test comments needed no attestation value. The answer asked for one afterwards.
 - The answers to create, like and subscribe also hold `runAttestationCommand` actions. The
   server never executes them.
 

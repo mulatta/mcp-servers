@@ -14,7 +14,11 @@ import {
 import { readTools } from "../../src/request.ts";
 import { YoutubeClient } from "../../src/youtube/client.ts";
 import { comments } from "../../src/youtube/normalize.ts";
-import { commentsBody } from "../../src/youtube/source.ts";
+import {
+  commentOrReplyId,
+  commentsBody,
+  linkedCommentBody,
+} from "../../src/youtube/source.ts";
 
 const video_id = "v0000000001";
 
@@ -108,6 +112,18 @@ test("an answer without endpoints is COMMENTS_UNAVAILABLE", () => {
   );
 });
 
+const otherData = [
+  { payload: { engagementToolbarSurfaceEntityPayload: { key: "fixture" } } },
+];
+test.each([
+  ["an unknown entry", [{ fixture: {} }]],
+  ["a second continuation", [thread("Uga"), more("a"), more("b")]],
+])("%s is refused beside data of other kinds", (_, items) => {
+  expect(() =>
+    comments(firstPage(items, [entity("Uga"), ...otherData])),
+  ).toThrow(expect.objectContaining({ code: "UPSTREAM_CHANGED" }));
+});
+
 test.each([
   ["a comment without its data", firstPage([thread("Uga")])],
   ["an unknown entry", firstPage([{ fixture: {} }])],
@@ -157,7 +173,14 @@ test("the first request names the video, the order and the comment", () => {
     `${video_id}0\x01x\x02B\x10`,
   );
   expect(token(commentsBody(replies.source))).toContain(
-    `comment-replies-item-${commentId}`,
+    `\x1a2\x12\x1b${commentId}"\x02\x08\x002\x0b${video_id}@\x01H\nB0comment-replies-item-${commentId}`,
+  );
+  const linked = linkedCommentBody(
+    top.source.video_id,
+    commentOrReplyId.parse(commentId),
+  );
+  expect(token(linked)).toContain(
+    `${video_id}0\x00x\x02\x82\x01\x1b${commentId}B\x10`,
   );
 });
 

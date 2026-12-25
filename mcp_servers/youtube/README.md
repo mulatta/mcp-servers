@@ -6,7 +6,8 @@ An MCP server for your own YouTube account. An assistant can use it to:
   subscription feed and the notification inbox
 - search the watch history, search or sort a channel's videos, and filter a playlist
 - read the comments on a video and their replies
-- change playlists, likes, subscriptions and notification bells, if you allow it
+- change playlists, likes, subscriptions and notification bells, and write comments, if you
+  allow it
 
 ## How it works
 
@@ -145,6 +146,8 @@ Ask the assistant, for example:
 | `subscription` | `youtube_subscribe` | Write | Subscribe to a channel |
 | `subscription` | `youtube_unsubscribe` | Write, destructive | Unsubscribe from a channel |
 | `notification` | `youtube_set_channel_notifications` | Write | Set a channel's bell to all, personalized or none |
+| `comment` | `youtube_add_comment` | Write | Post a public comment or reply |
+| `comment` | `youtube_delete_comment` | Write, destructive | Delete your own comment or reply |
 
 [Tools](docs/tools.md) describes the inputs and results.
 
@@ -152,6 +155,8 @@ Ask the assistant, for example:
 
 The server only reads by default. Name the groups that you need in `YOUTUBE_WRITES`, separated
 by commas, or use `all`. Keep the list short, because the destructive tools delete or undo things.
+`all` leaves out `comment`, because comments are public under your name. To use it, write out every
+group that you need.
 
 In a local setup, set it in the client, next to `command`:
 

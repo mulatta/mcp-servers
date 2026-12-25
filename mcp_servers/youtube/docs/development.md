@@ -114,6 +114,7 @@ stops if that is your own account or any other than the test account.
 | `reads.test.ts` | reads; needs a watch history, and a Watch Later video of 1 to 20 minutes with an "a" in its title |
 | `e2e.test.ts` | every write tool, each change read back |
 | `http.test.ts` | the HTTP transport: instructions, tool list, a read, a refused token, closed connections, a playlist write |
+| `comments.test.ts` | a comment and a reply, read back and deleted; needs `YOUTUBE_LIVE_COMMENT_VIDEO_ID` |
 | `outcome.test.ts` | `WRITE_OUTCOME_UNKNOWN`, by dropping or delaying YouTube's answer |
 
 **`e2e.test.ts` clears the test account** at the start and at the end. It deletes the

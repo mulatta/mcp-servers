@@ -91,4 +91,30 @@ export const appended = (
   ],
   frameworkUpdates: { entityBatchUpdate: { mutations } },
 });
+export const commentBox = (createCommentParams: string) => ({
+  onResponseReceivedEndpoints: [
+    {
+      reloadContinuationItemsCommand: {
+        slot: "RELOAD_CONTINUATION_SLOT_HEADER",
+        continuationItems: [
+          {
+            commentsHeaderRenderer: {
+              createRenderer: {
+                commentSimpleboxRenderer: {
+                  submitButton: {
+                    buttonRenderer: {
+                      serviceEndpoint: {
+                        createCommentEndpoint: { createCommentParams },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        ],
+      },
+    },
+  ],
+});
 export const commentsPage = firstPage([thread(commentId)], [entity(commentId)]);

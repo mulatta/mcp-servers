@@ -85,6 +85,7 @@ export const writeGroups = [
   "rating",
   "subscription",
   "notification",
+  "comment",
 ] as const;
 export type WriteGroup = (typeof writeGroups)[number];
 
@@ -96,7 +97,9 @@ export function readWrites(
   const raw = env.YOUTUBE_WRITES ?? "";
   if (raw === "") return new Set();
   const tokens = raw.split(",").map((token) => token.trim());
-  if (tokens.length === 1 && tokens[0] === "all") return new Set(writeGroups);
+  // Comments speak in public under the account's name, so only their own name enables them.
+  if (tokens.length === 1 && tokens[0] === "all")
+    return new Set(writeGroups.filter((group) => group !== "comment"));
   const groups = new Set<WriteGroup>();
   for (const token of tokens) {
     if (!(writeGroups as readonly string[]).includes(token))

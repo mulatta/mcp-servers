@@ -16,6 +16,7 @@ import {
 import { readTools, type ReadRequest } from "./request.ts";
 import type { WriteGroup } from "./config.ts";
 import { settle, type Writer } from "./writer.ts";
+import { commentId, commentOrReplyId } from "./youtube/source.ts";
 import type { Attempt } from "./youtube/client.ts";
 
 export { readToolNames, toolNames, type ToolName } from "./tools.ts";
@@ -57,7 +58,7 @@ export const instructions = [
   "This server reads and changes one YouTube account.",
   "Writes are sent once and never retried.",
   "After a write, lists show the change only after a delay (playlists a few seconds, Watch Later up to ~20 s, likes and subscriptions ~6 s); re-read without an old cursor and retry the read, not the write.",
-  "WRITE_OUTCOME_UNKNOWN means the write may have happened: read the target first, because repeating a create or add makes duplicates.",
+  "WRITE_OUTCOME_UNKNOWN means the write may have happened: read the target first, because repeating a create, add or comment makes duplicates.",
   "Removing a video removes all its entries in that playlist.",
   "Moves name the video to follow (after_video_id) or to precede (before_video_id); before_video_id with the first video moves to the top.",
   "Notification bells exist only for subscribed channels.",
@@ -279,5 +280,21 @@ const writeTools: Record<
       setting: z.enum(["all", "personalized", "none"]),
     },
     destructive: false,
+  },
+  youtube_add_comment: {
+    description:
+      "Post a comment on a video, or a reply when reply_to names a comment. It is public under the account's name, so post only text the user has approved. Not idempotent: on WRITE_OUTCOME_UNKNOWN, read the newest comments before retrying, or it is posted twice. It appears in reads after ~5 s.",
+    input: {
+      video_id: videoId,
+      text: z.string().trim().min(1).max(10_000),
+      reply_to: commentId.optional(),
+    },
+    destructive: false,
+  },
+  youtube_delete_comment: {
+    description:
+      "Delete one of the account's own comments or replies by its comment_id. Permanent: it cannot be restored. Comments by others fail with COMMENT_NOT_OWNED, even on the account's own videos.",
+    input: { video_id: videoId, comment_id: commentOrReplyId },
+    destructive: true,
   },
 };
