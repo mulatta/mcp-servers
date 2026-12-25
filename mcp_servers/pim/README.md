@@ -133,6 +133,16 @@ is the next position bound to the inputs, not a snapshot.
   `text`, `from`, `to`, `subject`, `after`, `before`, `tag`, `unread` and
   `flagged`. The result field `has_attachment` is not a filter, because Stalwart
   0.15 does not find a PDF by it.
+- Text filters on emails match whole words, and English words also in another
+  form, such as `invoices` for `invoice`. An email address matches only in full.
+- `text` and `subject` ignore common English words, such as `it`, beside
+  another word. `IT audit` therefore finds every audit. Alone, such a word finds
+  only mail that is not in English. `text` also finds mail that has the word in the
+  name or address of a person, in any language.
+- `text` sees the first 650,000 bytes of a body. A search does not say
+  that a word after them was missed.
+- No filter finds the words of a part in brackets at the start of a subject, such
+  as `[Notice]`.
 - **Tags** are Bulwark webmail labels, stored as the keyword `$label:<id>`. Only
   the ID is shown; tag names and colours live in Bulwark's own settings.
 - `pim_get_email` returns the whole text of the body. An HTML-only body is converted

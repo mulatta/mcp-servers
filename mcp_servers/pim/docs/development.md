@@ -51,9 +51,14 @@ allowed by name. It:
    client: it stores calendar entries over CalDAV, which are recurring events,
    events with participants and a task, and it stores drafts through JMAP, with
    another sender, an attachment, an HTML part and headers that
-   `pim_update_draft` would lose. It also checks that Stalwart 0.15 does not find
-   a PDF by `hasAttachment` and ignores `ifInState` for events and contacts. When
-   an upgrade makes one of these two checks fail, the server can use the feature;
+   `pim_update_draft` would lose. It imports mail in English and in Korean and
+   finds the same word in both. It checks which mail a common English word
+   finds, and that Stalwart misses the last word of a very long email and a word
+   in brackets at the start of a subject. It also checks that Stalwart 0.15 does
+   not find a PDF by `hasAttachment`, ignores `ifInState` for events and
+   contacts, and looks for a word in one language only. When an upgrade makes
+   one of these checks fail, the server can use the feature or drop its
+   workaround;
 1. checks that the second account received the mail;
 1. purges the second account and checks that Stalwart deletes mail that is in
    Trash or Junk, also when it is in the Inbox too;

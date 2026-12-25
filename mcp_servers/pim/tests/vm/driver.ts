@@ -627,6 +627,173 @@ await step("flags and tags", async () => {
   await tag({ remove_tags: ["work"] });
 });
 
+/** Stores a message as another client would and returns its ID. */
+async function importMail({
+  mailboxes,
+  keywords = [],
+  received,
+  headers,
+  body,
+}: Result): Promise<string> {
+  const text = [
+    ...headers,
+    `Message-ID: <${crypto.randomUUID()}@client.example.org>`,
+    "MIME-Version: 1.0",
+    "Content-Type: text/plain; charset=UTF-8",
+    "Content-Transfer-Encoding: 8bit",
+    "",
+    `${body} ${marker}`,
+    "",
+  ].join("\r\n");
+  const { created } = await jmap("Blob/upload", {
+    create: {
+      raw: { data: [{ "data:asText": text }], type: "message/rfc822" },
+    },
+  });
+  const all = (keys: string[]) =>
+    Object.fromEntries(keys.map((key) => [key, true]));
+  const answer = await jmap("Email/import", {
+    emails: {
+      mail: {
+        blobId: created.raw.id,
+        mailboxIds: all(mailboxes),
+        keywords: all(keywords),
+        receivedAt: received,
+      },
+    },
+  });
+  check(answer.created?.mail, `imported: ${JSON.stringify(answer)}`);
+  return answer.created.mail.id;
+}
+const english =
+  "We should talk about the plan before the end of the week because the customers are waiting for an answer from our team. ";
+const korean =
+  "내일 오전에 회의를 합니다. 자료는 다음 주에 다시 정리해서 보내 드리겠습니다. 감사합니다. ";
+
+await step("words in mail of any language", async () => {
+  const { mailbox_id } = await call("pim_create_mailbox", {
+    name: `${marker} words`,
+  });
+  const mail = { mailboxes: [mailbox_id], received: "2030-01-01T00:00:00Z" };
+  const ids = [
+    await importMail({
+      ...mail,
+      headers: ["Subject: invoices"],
+      body: `${english.repeat(3)} Two invoices.`,
+    }),
+    await importMail({
+      ...mail,
+      headers: ["Subject: invoice =?UTF-8?B?7ZqM7J2Y66W8?="],
+      body: `${korean.repeat(3)} invoice`,
+    }),
+  ].sort();
+  const found = async (filter: Record<string, string>) =>
+    (await call("pim_search_emails", { mailbox_id, ...filter })).items
+      .map((email: Result) => email.email_id)
+      .sort()
+      .join();
+  await until("both in the search index", async () =>
+    (await found({ text: marker })) === ids.join() ? true : undefined,
+  );
+  for (const filter of [{ text: "invoice" }, { subject: "invoice" }] as Record<
+    string,
+    string
+  >[])
+    check(
+      (await found(filter)) === ids.join(),
+      `an English word in Korean mail: ${JSON.stringify(filter)}`,
+    );
+  check(
+    (await found({ subject: "회의를" })) ===
+      (await found({ text: "감사합니다" })),
+    "a Korean word",
+  );
+  const raw = await jmap("Email/query", {
+    filter: {
+      operator: "AND",
+      conditions: [{ inMailbox: mailbox_id }, { text: "invoice" }],
+    },
+  });
+  check(
+    raw.ids.length === 1,
+    "Stalwart 0.15 looks for a word in one language only",
+  );
+
+  const subject = (text: string) =>
+    `Subject: =?UTF-8?B?${Buffer.from(text).toString("base64")}?=`;
+  const add = async (text: string, body: string, headers: string[] = []) => {
+    const id = await importMail({
+      ...mail,
+      headers: [subject(text), ...headers],
+      body,
+    });
+    ids.push(id);
+    return id;
+  };
+  const audits = [
+    await add("IT audit 결과", korean.repeat(3)),
+    await add("회계 audit 결과", korean.repeat(3)),
+    await add("The IT audit report", english.repeat(3)),
+    await add("The accounting audit report", english.repeat(3)),
+  ];
+  const noticed = [
+    await add("[Notice] elevator works", english.repeat(3)),
+    await add("[공지] 승강기 점검", korean.repeat(3)),
+    await add("elevator [Notice] again", english.repeat(3)),
+  ];
+  const support = await add("Maintenance", english.repeat(3), [
+    "From: IT Support <support@example.org>",
+  ]);
+  const long = await add("history", `rollout ${english.repeat(6000)} rollback`);
+  await until("the rest in the search index", async () =>
+    (await found({ subject: "history" })) === long &&
+    (await found({ subject: "maintenance" })) === support &&
+    (await found({ subject: "audit" })) === audits.toSorted().join() &&
+    (await found({ subject: "승강기" })) === noticed[1] &&
+    (await found({ subject: "elevator" })) ===
+      [noticed[0], noticed[2]].toSorted().join()
+      ? true
+      : undefined,
+  );
+  for (const filter of [
+    { subject: "Notice" },
+    { subject: "[Notice]" },
+    { text: "Notice" },
+  ])
+    check(
+      (await found(filter)) === noticed[2],
+      `Stalwart 0.15 leaves [Notice] at the start of a subject out: ${JSON.stringify(filter)}`,
+    );
+  check(
+    (await found({ subject: "공지" })) + (await found({ text: "공지" })) === "",
+    "Stalwart 0.15 leaves [공지] at the start of a subject out",
+  );
+  check(
+    (await found({ subject: "IT audit" })) === audits.toSorted().join(),
+    "beside another word, IT is ignored",
+  );
+  check(
+    (await found({ subject: "IT" })) === audits[0],
+    "alone, IT finds only mail that is not in English",
+  );
+  check(
+    (await found({ text: "IT" })) === [audits[0], support].toSorted().join(),
+    "in any field, IT also finds the name of a sender",
+  );
+  check(
+    (await found({ subject: "회계 audit" })) === audits[1],
+    "a word that is not a common English one counts",
+  );
+  check(
+    (await found({ text: "rollout" })) === long &&
+      (await found({ text: "rollback" })) === "",
+    "Stalwart 0.15 finds no word after the first 650,000 bytes",
+  );
+  await call("pim_trash_emails", { email_ids: ids });
+  await call("pim_destroy_emails", { email_ids: ids });
+  await call("pim_delete_mailbox", { mailbox_id });
+});
+
 await step("mailboxes and filing", async () => {
   const { mailbox_id } = await call("pim_create_mailbox", {
     name: `${marker} folder`,

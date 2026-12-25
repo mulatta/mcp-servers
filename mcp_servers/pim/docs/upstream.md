@@ -78,6 +78,7 @@ them.
 | Identities are created on first `Identity/get` only for addresses that pass `sanitize_email`, which checks the public suffix list | Test accounts use a reserved domain with a real suffix (`example.org`) | 0.16.6 also accepts reserved domains such as `.test`. Other unknown suffixes are still refused in 1.3.2 |
 | A delivered message whose Message-ID the account already holds is skipped as a duplicate, unless the copy is in the first mailbox of this delivery or in Junk (the exception: source only) | Mail sent to the account itself never reaches its Inbox; tests send to a second account | 0.16.0, which skips only when the copy is in one of these two |
 | Text search reads the search index, written shortly after an object | Tests poll; descriptions warn that new items appear in text searches after a moment | Not in 1.3.2, by design |
+| On PostgreSQL, `Email/query` compares `text`, `subject` and `body` in the one language that Stalwart detects in the query. The words of an email are stored in the language detected there. `invoice` is reduced to a stem in English and kept in the other languages, so an English query misses it in a Korean email. A prefix such as `en:` or `ko:` names the language of the query (`crates/nlp/src/language/mod.rs`) | `pim_search_emails` looks for the words in English and in Korean, which stands for every language without stems. This covers all mail while `store.<id>.languages` of the PostgreSQL store is unset, which means English only | Not checked |
 | `Email/query` finds a message by `hasAttachment` only when Stalwart indexed the text of an attachment, so it misses a PDF or an image (the image: source only, `crates/email/src/message/index/search.rs`). `Email/get` reports `hasAttachment` correctly | `pim_search_emails` has no such filter | 0.16.0 |
 | `CalendarEvent/set`, `ContactCard/set` and `EmailSubmission/set` ignore `ifInState` without an error (submissions: source only, `crates/jmap/src/submission/set.rs`) | A change between the check of an event and the write goes unnoticed | 0.16.14 for events and contacts, 1.2.0 for submissions |
 | Missing calendar properties are omitted rather than null | Event schemas treat them as optional | Not in 1.3.2 |
@@ -85,6 +86,30 @@ them.
 | `VacationResponse/set` without `isEnabled` turns the reply off | `pim_set_vacation` always sends `isEnabled` | 0.16.13 |
 | A reply that is turned on before it has any content is an empty script, and Stalwart stops delivering the account's mail | `pim_set_vacation` always sends the bodies and refuses to turn the reply on without one | 0.16.26, which sends a default text |
 | `VacationResponse/set` refuses a subject of 512 bytes or more and a body of 2048 bytes or more (exact limits: source only, `crates/jmap/src/vacation/set.rs`) | The input schema has the same limits | Not in 1.3.2 |
+
+## Words in emails
+
+Shown by the VM test for PostgreSQL, except where the source of 0.15.5 is named.
+
+- PostgreSQL drops common words, such as `it`, `for` and `the`
+  (`tsearch_data/english.stop`), from English mail and from an English query. It
+  stores all words of a Korean email.
+- `pim_search_emails` asks in both languages, and one of the two is enough. In
+  English, `IT audit` is only `audit`, which finds a Korean email without `IT`. No
+  filter tells in which language an email was stored, so the English question
+  cannot be kept to English mail. Without it, or with each word asked for on its
+  own, a search for `IT audit` would miss the English mail that has both words.
+  Finding too much is the smaller harm, and the tool description says so.
+- `IT` alone is an empty question in English, so it finds only mail in other
+  languages. `text` compares names and addresses too, and PostgreSQL keeps common
+  words there. It therefore finds an English email from `IT Support`.
+- Stalwart passes the first 650,000 bytes of a field to PostgreSQL and drops the
+  rest without a sign (`crates/store/src/backend/postgres/search.rs`, the number:
+  source only, also in 1.3.2). A later word is not found.
+- Stalwart stores a subject without a part in brackets at its start, such as
+  `[Notice]` (`thread_name` in mail-parser 0.11.2). Neither `subject` nor `text`
+  finds the words in it, and no other filter reads the subject. The part stays
+  when it is the whole subject (source only) or stands later in it.
 
 ## Tags
 

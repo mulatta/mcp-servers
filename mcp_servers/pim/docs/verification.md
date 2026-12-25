@@ -1,5 +1,16 @@
 # Verification record
 
+## 2026-12-25: VM test of words in mail
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes against
+Stalwart 0.15.5 on PostgreSQL, with every tool allowed by name:
+
+- an English word found in an English and in a Korean email;
+- a common English word in a search, and a word at the end of an email of 700 KB,
+  as the tool description says;
+- a word in brackets at the start of an English and of a Korean subject, which no
+  filter finds.
+
 ## 2026-12-25: whole emails
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes. An email with
