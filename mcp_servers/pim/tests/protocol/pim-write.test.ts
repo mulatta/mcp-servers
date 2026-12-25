@@ -82,6 +82,47 @@ describe("calendar", () => {
     });
   });
 
+  test.each([
+    [{}, "Asia/Seoul"],
+    [{ time_zone: "America/New_York" }, "America/New_York"],
+    [{ start: "2026-11-20T00:00:00", duration: "P1D", all_day: true }, null],
+  ])("with a configured time zone, %j is in %s", async (input, zone) => {
+    env = await connected({
+      tools: ["pim_create_event"],
+      timeZone: "Asia/Seoul",
+    });
+    env.stalwart.jmap = answer({
+      "CalendarEvent/set": { created: { new: { id: "ev9" } } },
+    });
+    await env.call("pim_create_event", {
+      calendar_id: "c1",
+      title: "Dentist",
+      start: "2026-11-12T09:30:00",
+      duration: "PT1H",
+      ...input,
+    });
+    expect(setArgs("CalendarEvent/set").create.new.timeZone).toBe(zone);
+    const [tool] = (await env.client.listTools()).tools;
+    expect(tool!.description).toContain("which is Asia/Seoul");
+  });
+
+  test("a change without a time zone keeps the stored one", async () => {
+    env = await connected({
+      tools: ["pim_update_event"],
+      timeZone: "America/New_York",
+    });
+    env.stalwart.jmap = answer({
+      "CalendarEvent/get": { list: [stored], notFound: [] },
+      "CalendarEvent/set": { updated: { ev1: null } },
+    });
+    await env.call("pim_update_event", {
+      event_id: "ev1",
+      start: "2026-11-13T10:00:00",
+    });
+    const [patch] = Object.values(setArgs("CalendarEvent/set").update);
+    expect(patch).toEqual({ start: "2026-11-13T10:00:00" });
+  });
+
   const writing = async (...list: object[]) => {
     env = await connected({ tools: ["pim_update_event", "pim_delete_event"] });
     env.stalwart.jmap = answer({

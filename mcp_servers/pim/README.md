@@ -420,7 +420,8 @@ pass only descriptions and error messages to the model.
 - **Time zones.** `time_zone` is a region and a city, such as `Asia/Seoul`, or
   `Etc/UTC`. Offsets and abbreviations are refused, because Stalwart drops them. An
   older name of the same zone can come back, such as `Asia/Calcutta` for
-  `Asia/Kolkata`.
+  `Asia/Kolkata`. A new event without `time_zone` is in `PIM_TIME_ZONE`. A change
+  without it keeps the zone that the event has.
 - **Checked before sending.** `pim_destroy_emails` reads every email first and
   refuses the whole batch with `NOT_IN_TRASH` unless each is solely in Trash or
   Junk. `pim_delete_mailbox` never deletes the mail in it.

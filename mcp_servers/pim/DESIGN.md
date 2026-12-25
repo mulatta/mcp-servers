@@ -385,10 +385,11 @@ deletes the old one, and three rules follow.
 - **A day belongs to the person.** The same date begins at another moment in each time
   zone. Where the person lives is a fact about the account, so the operator sets it in
   `PIM_TIME_ZONE` and an agent need not know it. The tool descriptions name the zone, and
-  a call gives another one when the person is elsewhere. Without both, a search is
-  refused. A guess, such as UTC, would leave out the all-day events of a morning in Seoul
-  without a sign. The offset in the range is no answer either, since an agent can
-  give any range in UTC.
+  a call gives another one when the person is elsewhere. A new event is in that zone
+  too. A change without `time_zone` leaves the stored zone as it is. Without both, a
+  search or a new event is refused. A guess, such as UTC, would leave out the all-day
+  events of a morning in Seoul without a sign. The offset in the range is no answer
+  either, since an agent can give any range in UTC.
 - **The server decides which events are in a range.** Stalwart shows an occurrence
   without a time zone like one in UTC, and it gets the end wrong when the clocks change
   or when a series ends in another zone than it starts in. It therefore only chooses

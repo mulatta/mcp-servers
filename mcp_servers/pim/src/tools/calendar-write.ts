@@ -6,6 +6,7 @@ import { tool } from "./define.ts";
 import type { EventFields } from "./event-properties.ts";
 import { requireShortId } from "./ids.ts";
 import { localDateTime, timeZone } from "./local-time.ts";
+import { zoneNote, zoneRule } from "./person-zone.ts";
 import { changesSomething, id } from "./schema.ts";
 import { created, single } from "./set.ts";
 
@@ -36,7 +37,8 @@ const limits =
 export const createEvent = tool({
   name: "pim_create_event",
   effect: "change",
-  description: `Create a calendar event without participants. start is local time (YYYY-MM-DDTHH:MM:SS) in time_zone (IANA, required unless all_day); duration is ISO 8601 (PT1H, P1D). all_day events start at T00:00:00 and last whole days. Not idempotent: on WRITE_OUTCOME_UNKNOWN, search the time range before retrying. Nobody is invited or told.`,
+  description: (settings) =>
+    `Create a calendar event without participants. start is local time (YYYY-MM-DDTHH:MM:SS) in time_zone; duration is ISO 8601 (PT1H, P1D). ${zoneNote(settings, " unless all_day")} all_day events start at T00:00:00, last whole days and take no time_zone. Not idempotent: on WRITE_OUTCOME_UNKNOWN, search the time range before retrying. Nobody is invited or told.`,
   input: {
     calendar_id: id,
     title: z.string().min(1).max(1000),
@@ -47,13 +49,13 @@ export const createEvent = tool({
     description: text.optional(),
     location: z.string().min(1).max(1000).optional(),
   },
-  check(input) {
+  check(input, settings) {
     if (!input.all_day)
-      return input.time_zone ? undefined : "Give time_zone, or set all_day";
+      return (input.time_zone ?? settings.timeZone) ? undefined : zoneRule;
     if (!wholeDays(input)) return wholeDaysRule;
     return input.time_zone ? noZoneRule : undefined;
   },
-  async run(input, { jmap, signal, attempt }) {
+  async run(input, { jmap, settings, signal, attempt }) {
     requireShortId(input.calendar_id);
     const uid = crypto.randomUUID();
     const event: EventFields = {
@@ -62,7 +64,7 @@ export const createEvent = tool({
       calendarIds: { [input.calendar_id]: true },
       title: input.title,
       start: input.start,
-      timeZone: input.all_day ? null : input.time_zone,
+      timeZone: input.all_day ? null : (input.time_zone ?? settings.timeZone),
       duration: input.duration,
       showWithoutTime: input.all_day,
       ...(input.description !== undefined

@@ -2786,7 +2786,6 @@ await step("calendar", async () => {
     calendar_id,
     title: `${marker} meeting`,
     start: "2030-03-04T09:30:00",
-    time_zone: "Asia/Seoul",
     duration: "PT1H",
     location: "Room 1",
   });
@@ -2798,6 +2797,10 @@ await step("calendar", async () => {
   const byRange = await call("pim_search_events", range);
   const listed = byRange.items.find(
     (event: Result) => event.title === `${marker} meeting`,
+  );
+  check(
+    listed?.time_zone === "Asia/Seoul",
+    `a new event is in the time zone of the setting: ${listed?.time_zone}`,
   );
   check(
     listed && listed.utc_start?.startsWith("2030-03-04T00:30:00"),

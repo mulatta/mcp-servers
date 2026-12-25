@@ -147,7 +147,7 @@ test.each<[string, Record<string, unknown>, string]>([
   [
     "pim_create_event",
     { ...event, start: "2026-11-20T09:00:00" },
-    "Give time_zone",
+    "The operator can set a default in PIM_TIME_ZONE",
   ],
   [
     "pim_create_event",
