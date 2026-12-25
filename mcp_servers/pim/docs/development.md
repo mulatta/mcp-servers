@@ -57,7 +57,9 @@ allowed by name. It:
    long email and a word in brackets at the start of a subject. It searches
    imported mail in every order and with every filter. It gives IDs that
    Stalwart takes for an email or a mailbox that they do not name, and checks
-   that nothing changes. It sorts contacts by both dates. It also checks that
+   that nothing changes. It sorts contacts by both dates. It gives the ID of an
+   occurrence to each tool that takes the ID of a calendar, an address book, a
+   contact or a script, and checks that nothing changes. It also checks that
    Stalwart 0.15 does not find a PDF by `hasAttachment`, ignores `ifInState` for
    events and contacts, looks for a word in one language only, wraps a large
    `minSize` around, and sorts no contacts without a filter. When an upgrade

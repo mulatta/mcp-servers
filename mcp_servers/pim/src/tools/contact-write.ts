@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { tool } from "./define.ts";
+import { requireShortId } from "./ids.ts";
 import { changesSomething, id } from "./schema.ts";
 import { created, single } from "./set.ts";
 
@@ -80,6 +81,7 @@ export const createContact = tool({
   check: (input) =>
     hasName(input) ? undefined : "Give name, given_name or surname",
   async run(input, { jmap, signal, attempt }) {
+    requireShortId(input.address_book_id);
     const uid = `urn:uuid:${crypto.randomUUID()}`;
     const card = Object.fromEntries(
       Object.entries({
@@ -124,6 +126,7 @@ export const updateContact = tool({
   check: changesSomething("contact_id"),
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
+    requireShortId(input.contact_id);
     const patch: Record<string, unknown> = {};
     if (hasName(input)) patch.name = nameOf(input);
     if (input.emails !== undefined) patch.emails = emails(input.emails);
@@ -149,6 +152,7 @@ export const deleteContact = tool({
   input: { contact_id: id },
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
+    requireShortId(input.contact_id);
     const [result] = await jmap.call(
       ["contacts"],
       [["ContactCard/set", { destroy: [input.contact_id] }]],

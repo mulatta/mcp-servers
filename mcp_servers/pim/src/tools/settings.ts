@@ -2,6 +2,7 @@ import { z } from "zod";
 import { SafeError } from "../errors.ts";
 import type { Call } from "../jmap/client.ts";
 import { tool, type ToolContext } from "./define.ts";
+import { requireShortId } from "./ids.ts";
 import {
   changesSomething,
   entry,
@@ -99,6 +100,7 @@ async function readScripts({ jmap, signal }: ToolContext) {
 }
 
 async function readOwnScript({ jmap, signal }: ToolContext, wanted: string) {
+  requireShortId(wanted);
   const [result] = await jmap.call(
     ["sieve"],
     [["SieveScript/get", { ids: [wanted] }]],
@@ -134,6 +136,7 @@ export const getSieveScript = tool({
   description: "Read one Sieve filter script by ID, including its source text.",
   input: { script_id: id },
   async run(input, { jmap, signal }) {
+    requireShortId(input.script_id);
     const [scripts, blobs] = await jmap.call(
       ["sieve", "blob"],
       [

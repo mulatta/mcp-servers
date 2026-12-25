@@ -4,6 +4,7 @@
 // spam filter, removes what it made, and prints step names and codes only.
 import { setTimeout as sleep } from "node:timers/promises";
 import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 
 const url = new URL(process.env.PIM_VM_URL ?? "http://127.0.0.1:8766/mcp");
 const token = readFileSync(process.env.PIM_VM_TOKEN_FILE!, "utf8").trim();
@@ -1763,6 +1764,113 @@ await step("contacts by date", async () => {
   );
   for (const contact_id of contact_ids)
     await call("pim_delete_contact", { contact_id });
+});
+
+await step("the ID of an occurrence elsewhere", async () => {
+  /** The ID of the first occurrence of the event that has the number of `id`. */
+  const occurrence = (id: string) => `e${id.padStart(6, "a")}`;
+  const add = async (type: string) => {
+    const create = { new: { name: `${marker} named` } };
+    return (await jmap(`${type}/set`, { create })).created.new.id as string;
+  };
+  const calendar_id = await add("Calendar");
+  const [{ address_book_id }] = (await call("pim_list_address_books")).items;
+  const event = {
+    title: `${marker} occurrence`,
+    start: "2030-08-01T09:00:00",
+    time_zone: "Asia/Seoul",
+    duration: "PT1H",
+  };
+  const { event_id } = await call("pim_create_event", {
+    calendar_id,
+    ...event,
+  });
+  const range = {
+    after: "2030-07-31T00:00:00Z",
+    before: "2030-08-03T00:00:00Z",
+  };
+  const [found] = (await call("pim_search_events", range)).items;
+  check(
+    found.base_event_id === event_id && found.event_id === occurrence(event_id),
+    `the form of an occurrence ID: ${JSON.stringify(found)}`,
+  );
+  const wrong = occurrence(calendar_id);
+  const { list } = await jmap("Calendar/get", { ids: [wrong] });
+  check(
+    list[0]?.id === wrong && list[0].name === `${marker} named`,
+    "Stalwart 0.15 answers with a calendar for the ID of an occurrence",
+  );
+
+  const { contact_id } = await call("pim_create_contact", {
+    address_book_id,
+    name: `${marker} named`,
+  });
+  const { script_id } = await call("pim_save_sieve_script", {
+    name: `${marker} named`,
+    content: "keep;",
+  });
+  const objects = async (): Promise<Result[]> => {
+    const found = [(await call("pim_list_sieve_scripts")).items];
+    for (const type of [
+      "Calendar",
+      "AddressBook",
+      "CalendarEvent",
+      "ContactCard",
+    ])
+      found.push((await jmap(`${type}/get`, { ids: null })).list);
+    return found.flat();
+  };
+  const before = await objects();
+  const acted: string[] = [];
+  const name = "taken";
+  const book = occurrence(address_book_id);
+  const contact = occurrence(contact_id);
+  for (const [tool, args] of [
+    ["pim_create_event", { calendar_id: wrong, ...event }],
+    ["pim_update_event", { calendar_id: wrong, event_id }],
+    ["pim_search_events", { calendar_id: wrong, ...range }],
+    ["pim_create_contact", { address_book_id: book, name }],
+    ["pim_search_contacts", { address_book_id: book }],
+    ["pim_get_contact", { contact_id: contact }],
+    ["pim_update_contact", { contact_id: contact, note: name }],
+    ["pim_get_sieve_script", { script_id: occurrence(script_id) }],
+    ["pim_activate_sieve_script", { script_id: occurrence(script_id) }],
+    [
+      "pim_save_sieve_script",
+      { script_id: occurrence(script_id), name, content: "keep;" },
+    ],
+    ["pim_delete_sieve_script", { script_id: occurrence(script_id) }],
+    ["pim_delete_contact", { contact_id: contact }],
+  ] as [string, Result][]) {
+    const code = await call(tool, args).then(
+      () => "done",
+      (error: unknown) => {
+        if (error instanceof ToolError) return error.code;
+        throw error;
+      },
+    );
+    if (code !== "NOT_FOUND")
+      acted.push(`${tool}(${Object.keys(args)[0]}): ${code}`);
+  }
+  const after = await objects();
+  if (after.length !== before.length) acted.push("an object more or less");
+  for (const [index, object] of before.entries())
+    if (!isDeepStrictEqual(object, after[index]))
+      acted.push(`${object["@type"] ?? object.name} ${object.id} changed`);
+  check(acted.length === 0, `acted on something else: ${acted.join("; ")}`);
+
+  await call("pim_update_event", {
+    event_id: found.event_id,
+    title: `${marker} renamed`,
+  });
+  check(
+    (await call("pim_get_event", { event_id })).title === `${marker} renamed`,
+    "event tools take the ID of an occurrence",
+  );
+  await call("pim_delete_event", { event_id: found.event_id });
+  await call("pim_delete_sieve_script", { script_id });
+  await call("pim_delete_contact", { contact_id });
+  await jmap("Calendar/set", { destroy: [calendar_id] });
 });
 
 await step("states that Stalwart ignores", async () => {

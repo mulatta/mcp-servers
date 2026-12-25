@@ -117,8 +117,12 @@ the blob, no client lists it, and it expires after
    part of its ID and confirms the ID that it was given, so an ID of something
    else can change an email or a mailbox that nobody named. A tool asks which IDs
    are real first. One that is not is `NOT_FOUND`, in the list of failures where
-   the tool has one. A parent mailbox that is gone is `INVALID_REQUEST`, because
-   Stalwart refuses it in the write itself.
+   the tool has one. The IDs of calendars, address books, contacts and scripts
+   have at most 32 bits, so a longer one, such as the ID of an occurrence, is
+   `NOT_FOUND` before a request is sent. A shorter ID does not tell what it belongs
+   to, so the `event_id` of a stored event can pass as a calendar. A parent mailbox
+   that is gone is `INVALID_REQUEST`, because Stalwart refuses it in the write
+   itself.
 1. **Nothing disappears silently.** When a write would drop content or switch
    something off that the caller did not name, the tool refuses or reports it.
    **Not built yet** for the parts of a contact that the tools do not take, such

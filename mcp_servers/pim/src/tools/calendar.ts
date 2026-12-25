@@ -4,6 +4,7 @@ import type { Jmap } from "../jmap/client.ts";
 import { decodeCursor, nextCursor } from "./cursor.ts";
 import { tool } from "./define.ts";
 import type { EventShape } from "./event-properties.ts";
+import { requireShortId } from "./ids.ts";
 import {
   entry,
   expect,
@@ -145,7 +146,10 @@ export const searchEvents = tool({
       { after: input.after },
       { before: input.before },
     ];
-    if (input.calendar_id) conditions.push({ inCalendar: input.calendar_id });
+    if (input.calendar_id) {
+      requireShortId(input.calendar_id);
+      conditions.push({ inCalendar: input.calendar_id });
+    }
     if (input.text) conditions.push({ text: input.text });
     const [query, get] = await jmap.call(
       ["calendars"],

@@ -4,6 +4,7 @@ import type { Jmap } from "../jmap/client.ts";
 import { loadEvent } from "./calendar.ts";
 import { tool } from "./define.ts";
 import type { EventFields } from "./event-properties.ts";
+import { requireShortId } from "./ids.ts";
 import { changesSomething, id } from "./schema.ts";
 import { created, single } from "./set.ts";
 
@@ -63,6 +64,7 @@ export const createEvent = tool({
     return input.time_zone ? noZoneRule : undefined;
   },
   async run(input, { jmap, signal, attempt }) {
+    requireShortId(input.calendar_id);
     const uid = crypto.randomUUID();
     const event: EventFields = {
       "@type": "Event",
@@ -129,6 +131,7 @@ export const updateEvent = tool({
   },
   idempotent: true,
   async run(input, { jmap, signal, attempt }) {
+    if (input.calendar_id !== undefined) requireShortId(input.calendar_id);
     const stored = await loadWritable(jmap, signal, input.event_id);
     const moves = [input.start, input.time_zone, input.all_day];
     if (

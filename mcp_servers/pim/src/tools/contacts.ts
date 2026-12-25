@@ -2,6 +2,7 @@ import { z } from "zod";
 import { SafeError } from "../errors.ts";
 import { decodeCursor, nextCursor } from "./cursor.ts";
 import { tool } from "./define.ts";
+import { requireShortId } from "./ids.ts";
 import {
   entry,
   expect,
@@ -146,8 +147,10 @@ export const searchContacts = tool({
   async run(input, { jmap, signal }) {
     const position = decodeCursor("pim_search_contacts", input);
     const conditions: Record<string, unknown>[] = [];
-    if (input.address_book_id)
+    if (input.address_book_id) {
+      requireShortId(input.address_book_id);
       conditions.push({ inAddressBook: input.address_book_id });
+    }
     for (const key of ["text", "email", "name"] as const)
       if (input[key]) conditions.push({ [key]: input[key] });
     const [query, get] = await jmap.call(
@@ -203,6 +206,7 @@ export const getContact = tool({
     "Read one contact by ID: the summary fields, notes, and the whole JSContact card (RFC 9553) as `card`.",
   input: { contact_id: id },
   async run(input, { jmap, signal }) {
+    requireShortId(input.contact_id);
     const [result] = await jmap.call(
       ["contacts"],
       [["ContactCard/get", { ids: [input.contact_id] }]],

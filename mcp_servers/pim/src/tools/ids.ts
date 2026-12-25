@@ -8,7 +8,7 @@ import { expect } from "./schema.ts";
 const readable = /^[a-z0-379]+$/;
 const below32Bits = /^(a|[b-z0-379][a-z0-379]{0,5}|[bcd][a-z0-379]{6})$/;
 
-/** Refuses an ID that is not one of a mailbox or a thread, such as the ID of an email. */
+/** Refuses an ID that has more than 32 bits, such as the ID of an email or of an occurrence. */
 export function requireShortId(...ids: string[]) {
   if (!ids.every((id) => below32Bits.test(id)))
     throw new SafeError("NOT_FOUND");
