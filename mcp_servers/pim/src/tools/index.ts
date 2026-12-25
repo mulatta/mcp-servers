@@ -1,6 +1,12 @@
 import { getEvent, listCalendars, searchEvents } from "./calendar.ts";
 import { createEvent, deleteEvent, updateEvent } from "./calendar-write.ts";
 import {
+  createAddressBook,
+  createCalendar,
+  updateAddressBook,
+  updateCalendar,
+} from "./collections.ts";
+import {
   addContactsToGroup,
   createContact,
   createContactGroup,
@@ -80,9 +86,13 @@ export const tools: Tool[] = [
   activateSieveScript,
   deleteSieveScript,
   setVacation,
+  createCalendar,
+  updateCalendar,
   createEvent,
   updateEvent,
   deleteEvent,
+  createAddressBook,
+  updateAddressBook,
   createContact,
   updateContact,
   moveContact,

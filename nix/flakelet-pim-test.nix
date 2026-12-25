@@ -396,6 +396,7 @@ in
         output = machine.succeed(
             f"PIM_VM_STALWART=http://127.0.0.1:8080 PIM_VM_USER=${username} PIM_VM_PASS={phone_secret} "
             "PIM_VM_TOKEN_FILE=${tokenFile} PIM_VM_ADDRESS=${address} PIM_VM_FRIEND=${friend} PIM_VM_NOBODY=${nobody} "
+            f"PIM_VM_FRIEND_USER=friend PIM_VM_FRIEND_PASS={friend_secret} "
             "${driver}/bin/pim-mcp-vm-driver 2>&1",
             timeout=600,
         )

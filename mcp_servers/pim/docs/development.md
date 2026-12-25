@@ -63,14 +63,17 @@ allowed by name. It:
    contacts have a postal label, phone URIs, a moment of birth, a lunar birthday
    and translations. It moves an email address from the notes to the emails of a
    contact and searches for it. It stores 110 contacts in two address books
-   each, and tries to move one before Stalwart has indexed them. It gives the ID
-   of an occurrence to each tool that takes the ID of a calendar, an address
-   book, a contact or a script, and checks that nothing changes. It also checks
-   that Stalwart 0.15 does not find a PDF by `hasAttachment`, ignores
-   `ifInState` for events and contacts, looks for a word in one language only,
-   wraps a large `minSize` around, and sorts no contacts without a filter. When
-   an upgrade makes one of these checks fail, the server can use the feature or
-   drop its workaround;
+   each, and tries to move one before Stalwart has indexed them. It puts an
+   event and a contact into a new calendar and a new address book, renames both
+   and reads them over CalDAV and CardDAV. As the second account it shares a
+   calendar and an address book, and checks that the tools leave them alone. It
+   gives the ID of an occurrence to each tool that takes the ID of a calendar,
+   an address book, a contact or a script, and checks that nothing changes. It
+   also checks that Stalwart 0.15 does not find a PDF by `hasAttachment`,
+   ignores `ifInState` for events and contacts, looks for a word in one language
+   only, wraps a large `minSize` around, and sorts no contacts without a filter.
+   When an upgrade makes one of these checks fail, the server can use the
+   feature or drop its workaround;
 1. checks that the second account received the mail;
 1. purges the second account and checks that Stalwart deletes mail that is in
    Trash or Junk, also when it is in the Inbox too;
@@ -115,10 +118,10 @@ that receives the run's mail; both must be allowed to use mail on the server.
    address, and your own login name, which every run refuses.
 1. `npm run live:test` confirms the password belongs to the test account, serves
    pim-mcp on a loopback port with a throwaway token and every tool, and runs
-   the same driver as the VM test, without the step that sends to an address
-   nobody has. The run leaves the second account with two received messages;
-   everything else it creates it deletes. Delete the run's
-   password afterwards.
+   the same driver as the VM test, without the steps that send to an address
+   nobody has and that sign in as the second account. The run leaves the second
+   account with two received messages; everything else it creates it deletes.
+   Delete the run's password afterwards.
 
 The driver turns the vacation reply on and off, activates and deletes a Sieve
 script of its own, and deactivates Sieve filtering on the way, so run it only on

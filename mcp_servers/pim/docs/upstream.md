@@ -56,6 +56,11 @@ application.
 - The session lists `maxExpandedQueryDuration` `P52W1D` for calendars, and
   `pim_search_events` keeps to those 365 days. Stalwart 0.15.5 itself does not
   enforce the limit, see the table below.
+- This server relies on the defaults of `jmap.protocol.get.max-objects` and
+  `jmap.protocol.set.max-objects`, 500 each (source only,
+  `crates/common/src/config/jmap/settings.rs`). Below 100, Stalwart refuses some
+  calls with `INVALID_REQUEST`. A list without IDs, such as the one of calendars
+  or address books, stops at the first limit without saying so.
 
 ## Where Stalwart 0.15 departs from the specifications
 
@@ -328,8 +333,28 @@ Shown by the VM test, except where the source of 0.15.5 is named.
 - Not handled, read in the source only. Moving an event also moves the email
   alarms that are relative to it (`ACTION:EMAIL`), which another client has set, and Stalwart sends them
   at the new time (`crates/services/src/task_manager/alarm.rs`).
+- Stalwart stores the `color` of `Calendar/set` in the calendar's preferences and
+  does not show it over CalDAV. The colour that a phone sets there is a property
+  of its own, which `Calendar/get` does not return.
 - Tasks are calendar entries with `@type` `Task`. `CalendarEvent/query` returns
   them among the events and cannot filter by type.
+
+## Calendars and address books
+
+Shown by the VM test, except where the source is named.
+
+- A calendar or address book that is created over JMAP gets a random address
+  (source, `crates/jmap/src/calendar/set.rs`). A new name leaves the address and
+  the entries as they are.
+- A name has 1 to 255 bytes (the limit: source,
+  `crates/jmap/src/calendar/set.rs`).
+- The address book that Stalwart creates for an account is not stored as the
+  default. `AddressBook/get` reports `isDefault` for it only while it is the only
+  one, so with a second address book none is the default.
+- An ID counts up within one account (source,
+  `crates/store/src/dispatch/store.rs`), so a shared calendar can have the ID of an
+  own one. `accountId` tells them apart, and this server always sends the
+  account's own.
 
 ## Contacts
 

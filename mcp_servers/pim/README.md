@@ -238,9 +238,13 @@ tools under [Read tools](#read-tools) have the effect `read`. The others are:
 | `pim_activate_sieve_script` | `send` | A script can forward mail |
 | `pim_delete_sieve_script` | `destroy` | Never the active script |
 | `pim_set_vacation` | `send` | Stops the active Sieve script |
+| `pim_create_calendar` | `change` | |
+| `pim_update_calendar` | `change` | Name and colour. A phone keeps a colour of its own |
 | `pim_create_event` | `change` | |
 | `pim_update_event` | `change` | |
 | `pim_delete_event` | `destroy` | |
+| `pim_create_address_book` | `change` | |
+| `pim_update_address_book` | `change` | Name only |
 | `pim_create_contact` | `change` | |
 | `pim_update_contact` | `change` | Changes single entries of a field and keeps the others |
 | `pim_move_contact` | `change` | From one address book to another |

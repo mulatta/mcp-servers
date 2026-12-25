@@ -13,7 +13,10 @@ const friend = process.env.PIM_VM_FRIEND!;
 const nobody = process.env.PIM_VM_NOBODY;
 const stalwart = process.env.PIM_VM_STALWART!;
 const user = process.env.PIM_VM_USER!;
-const authorization = `Basic ${Buffer.from(`${user}:${process.env.PIM_VM_PASS}`).toString("base64")}`;
+const basic = (name: string, password: string) =>
+  `Basic ${Buffer.from(`${name}:${password}`).toString("base64")}`;
+const authorization = basic(user, process.env.PIM_VM_PASS!);
+const friendUser = process.env.PIM_VM_FRIEND_USER;
 
 type Result = Record<string, any>;
 class ToolError extends Error {
@@ -121,8 +124,28 @@ async function carddav(name: string, lines?: string[]): Promise<string> {
   if (!response.ok) throw new Error(`HTTP ${response.status} for ${name}.vcf`);
   return (await response.text()).replaceAll("\r\n ", "");
 }
-async function jmap(method: string, args: Result): Promise<Result> {
-  const headers = { authorization, "content-type": "application/json" };
+async function davList(path: string) {
+  const response = await fetch(`${stalwart}${path}`, {
+    method: "PROPFIND",
+    headers: { authorization, depth: "1", "content-type": "application/xml" },
+    body: '<propfind xmlns="DAV:"><prop><displayname/><calendar-color xmlns="http://apple.com/ns/ical/"/></prop></propfind>',
+  });
+  if (response.status !== 207) throw new Error(`HTTP ${response.status}`);
+  return (await response.text())
+    .split(/<\w+:response>/)
+    .slice(1)
+    .map((xml) => ({
+      href: /<\w+:href>([^<]*)</.exec(xml)![1]!,
+      name: /<\w+:displayname>([^<]*)</.exec(xml)?.[1],
+      color: /calendar-color[^>]*>([^<]+)</.exec(xml)?.[1],
+    }));
+}
+async function jmap(
+  method: string,
+  args: Result,
+  as = authorization,
+): Promise<Result> {
+  const headers = { authorization: as, "content-type": "application/json" };
   const session = (await (
     await fetch(`${stalwart}/jmap/session`, { headers })
   ).json()) as Result;
@@ -165,7 +188,7 @@ const roles: Record<string, string> = {};
 
 await step("tools listed", async () => {
   const { tools } = await rpc("tools/list", {});
-  check(tools.length === 45, "every tool allowed");
+  check(tools.length === 49, "every tool allowed");
 });
 
 await step("mailboxes and identities", async () => {
@@ -1416,6 +1439,90 @@ await step("calendar", async () => {
   await refused("NOT_FOUND", "pim_get_event", { event_id });
 });
 
+await step("a new calendar and its new name", async () => {
+  const home = `/dav/cal/${encodeURIComponent(user)}/`;
+  const listed = async (calendar_id: string) =>
+    (await call("pim_list_calendars")).items.find(
+      (item: Result) => item.calendar_id === calendar_id,
+    );
+  const names = [`${marker} new`, `${marker} 새 이름`] as const;
+  const { calendar_id } = await call("pim_create_calendar", {
+    name: names[0],
+    color: "#3366ff",
+  });
+  const made = await listed(calendar_id);
+  check(
+    made?.name === names[0] && made.color === "#3366ff" && !made.is_default,
+    `listed: ${JSON.stringify(made)}`,
+  );
+  const { event_id } = await call("pim_create_event", {
+    calendar_id,
+    title: `${marker} kept`,
+    start: "2030-07-01T09:00:00",
+    time_zone: "Asia/Seoul",
+    duration: "PT1H",
+  });
+  const before = (await davList(home)).find((one) => one.name === names[0]);
+  check(before, "a CalDAV client sees the new calendar");
+  check(before.color === undefined, "CalDAV does not show the JMAP colour");
+  const painted = await fetch(`${stalwart}${before.href}`, {
+    method: "PROPPATCH",
+    headers: { authorization, "content-type": "application/xml" },
+    body: '<propertyupdate xmlns="DAV:"><set><prop><calendar-color xmlns="http://apple.com/ns/ical/">#FF0000FF</calendar-color></prop></set></propertyupdate>',
+  });
+  check(painted.ok, "a phone sets a colour");
+  const phoneColor = async () =>
+    (await davList(home)).find((one) => one.href === before.href)?.color;
+  check((await phoneColor()) === "#FF0000FF", "the phone sees its own colour");
+  check(
+    (await listed(calendar_id)).color === "#3366ff",
+    "the colour of the phone does not reach JMAP",
+  );
+  const entries = async () =>
+    (await davList(before.href))
+      .map((one) => one.href)
+      .filter((href) => href !== before.href);
+  const [entry, ...others] = await entries();
+  check(entry && !others.length, "a CalDAV client sees the event");
+
+  await call("pim_update_calendar", { calendar_id, name: names[1] });
+  const renamed = await listed(calendar_id);
+  check(
+    renamed?.name === names[1] && renamed.color === "#3366ff",
+    `renamed: ${JSON.stringify(renamed)}`,
+  );
+  check(
+    (await davList(home)).find((one) => one.href === before.href)?.name ===
+      names[1],
+    "a CalDAV client sees the new name at the same address",
+  );
+  check((await entries()).join() === entry, "the event stays for CalDAV");
+  const kept = await call("pim_search_events", {
+    after: "2030-06-30T00:00:00Z",
+    before: "2030-07-03T00:00:00Z",
+    calendar_id,
+  });
+  check(
+    kept.items.length === 1 && kept.items[0].title === `${marker} kept`,
+    "the event stays",
+  );
+
+  await call("pim_update_calendar", { calendar_id, color: null });
+  const plain = await listed(calendar_id);
+  check(plain.color === null && plain.name === names[1], "only the colour");
+  check((await phoneColor()) === "#FF0000FF", "the phone keeps its colour");
+  await refused("NOT_FOUND", "pim_update_calendar", {
+    calendar_id: `a${calendar_id}`,
+    name: "x",
+  });
+  const longest = "x".repeat(255);
+  await call("pim_update_calendar", { calendar_id, name: longest });
+  check((await listed(calendar_id)).name === longest, "255 bytes fit");
+  await call("pim_delete_event", { event_id });
+  const { destroyed } = await jmap("Calendar/set", { destroy: [calendar_id] });
+  check(destroyed?.length === 1, "the calendar is empty and gone");
+});
+
 await step("events of other clients", async () => {
   const range = {
     after: "2030-04-01T00:00:00Z",
@@ -2354,6 +2461,59 @@ await step("one contact in two address books", async () => {
   await jmap("AddressBook/set", { destroy: [second] });
 });
 
+await step("a new address book and its new name", async () => {
+  const home = `/dav/card/${encodeURIComponent(user)}/`;
+  const books = async () => (await call("pim_list_address_books")).items;
+  const listed = async (address_book_id: string) =>
+    (await books()).find(
+      (item: Result) => item.address_book_id === address_book_id,
+    );
+  const names = [`${marker} new`, `${marker} 새 이름`] as const;
+  const [only, ...more] = await books();
+  check(only.is_default && !more.length, "one address book, the default");
+  const { address_book_id } = await call("pim_create_address_book", {
+    name: names[0],
+  });
+  check((await listed(address_book_id))?.name === names[0], "listed");
+  check(
+    (await books()).every((item: Result) => !item.is_default),
+    "Stalwart 0.15 names no default beside a second address book",
+  );
+  const contact_id = await person("Kept", address_book_id);
+  const before = (await davList(home)).find((one) => one.name === names[0]);
+  check(before, "a CardDAV client sees the new address book");
+  const entries = async () =>
+    (await davList(before.href))
+      .map((one) => one.href)
+      .filter((href) => href !== before.href);
+  const [entry, ...others] = await entries();
+  check(entry && !others.length, "a CardDAV client sees the contact");
+
+  await call("pim_update_address_book", { address_book_id, name: names[1] });
+  check((await listed(address_book_id))?.name === names[1], "renamed");
+  check(
+    (await davList(home)).find((one) => one.href === before.href)?.name ===
+      names[1],
+    "a CardDAV client sees the new name at the same address",
+  );
+  check((await entries()).join() === entry, "the contact stays for CardDAV");
+  const kept = await call("pim_get_contact", { contact_id });
+  check(
+    kept.name === `${word} Kept` &&
+      kept.address_book_ids.join() === address_book_id,
+    "the contact stays",
+  );
+  await refused("NOT_FOUND", "pim_update_address_book", {
+    address_book_id: `a${address_book_id}`,
+    name: "x",
+  });
+  await call("pim_delete_contact", { contact_id });
+  const { destroyed } = await jmap("AddressBook/set", {
+    destroy: [address_book_id],
+  });
+  check(destroyed?.length === 1, "the address book is empty and gone");
+});
+
 await step("the ID of an occurrence elsewhere", async () => {
   /** The ID of the first occurrence of the event that has the number of `id`. */
   const occurrence = (id: string) => `e${id.padStart(6, "a")}`;
@@ -2422,9 +2582,11 @@ await step("the ID of an occurrence elsewhere", async () => {
   const book = occurrence(address_book_id);
   const contact = occurrence(contact_id);
   for (const [tool, args] of [
+    ["pim_update_calendar", { calendar_id: wrong, name }],
     ["pim_create_event", { calendar_id: wrong, ...event }],
     ["pim_update_event", { calendar_id: wrong, event_id }],
     ["pim_search_events", { calendar_id: wrong, ...range }],
+    ["pim_update_address_book", { address_book_id: book, name }],
     ["pim_create_contact", { address_book_id: book, name }],
     ["pim_search_contacts", { address_book_id: book }],
     ["pim_create_contact_group", { address_book_id: book, name }],
@@ -2499,6 +2661,63 @@ await step("the ID of an occurrence elsewhere", async () => {
     await call("pim_delete_contact", { contact_id: one });
   await jmap("Calendar/set", { destroy: [calendar_id] });
   await jmap("AddressBook/set", { destroy: [other] });
+});
+
+await step("collections that another person shares", async () => {
+  if (!friendUser) return;
+  const theirs = basic(friendUser, process.env.PIM_VM_FRIEND_PASS!);
+  for (const [type, kind, rights] of [
+    ["Calendar", "calendar", { mayReadItems: true, mayWriteAll: true }],
+    ["AddressBook", "address_book", { mayRead: true, mayWrite: true }],
+  ] as const) {
+    const own = await jmap(`${type}/get`, { ids: null, properties: ["id"] });
+    // IDs count up in each account, so one of several is not an own ID too.
+    const names = [1, 2, 3, 4, 5, 6].map((n) => `${marker} shared ${n}`);
+    const shareWith = { [own.accountId]: rights };
+    const { accountId, created } = await jmap(
+      `${type}/set`,
+      {
+        create: Object.fromEntries(
+          names.map((name) => [name, { name, shareWith }]),
+        ),
+      },
+      theirs,
+    );
+    check(created, `${type} shared`);
+    const taken = own.list.map((one: Result) => one.id);
+    const [name, shared] = Object.entries<Result>(created).find(
+      ([, { id }]) => !taken.includes(id),
+    )!;
+    const { updated } = await jmap(`${type}/set`, {
+      accountId,
+      update: { [shared.id]: { sortOrder: 7 } },
+    });
+    check(updated, "the share lets the account change it");
+
+    const { items } = await call(`pim_list_${kind}s`);
+    check(
+      items.every((item: Result) => !item.name.includes("shared")),
+      "not listed",
+    );
+    await refused("NOT_FOUND", `pim_update_${kind}`, {
+      [`${kind}_id`]: shared.id,
+      name: "taken",
+    });
+    for (const as of [authorization, theirs]) {
+      const { list } = await jmap(
+        `${type}/get`,
+        { accountId, ids: [shared.id], properties: ["name"] },
+        as,
+      );
+      check(list[0].name === name, "the shared one keeps its name");
+    }
+    const { destroyed } = await jmap(
+      `${type}/set`,
+      { destroy: names.map((one) => created[one].id) },
+      theirs,
+    );
+    check(destroyed?.length === names.length, "shared ones removed");
+  }
 });
 
 await step("states that Stalwart ignores", async () => {
