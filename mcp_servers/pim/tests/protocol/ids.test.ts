@@ -61,6 +61,8 @@ test.each<[string, Record<string, unknown>]>([
   ["pim_search_events", { ...range, calendar_id: occurrence }],
   ["pim_create_event", { ...event, calendar_id: occurrence }],
   ["pim_update_event", { event_id: "n1", calendar_id: occurrence }],
+  ["pim_list_tasks", { calendar_id: occurrence }],
+  ["pim_create_task", { calendar_id: occurrence, title: "x" }],
   ["pim_update_calendar", { calendar_id: occurrence, name: "x" }],
   ["pim_update_address_book", { address_book_id: occurrence, name: "x" }],
   ["pim_search_contacts", { address_book_id: occurrence }],

@@ -39,6 +39,13 @@ import {
   trashEmails,
   updateMailbox,
 } from "./mail-write.ts";
+import { getTask, listTasks } from "./tasks.ts";
+import {
+  completeTask,
+  createTask,
+  deleteTask,
+  updateTask,
+} from "./task-write.ts";
 import { getEmail, getThread, listIdentities, searchEmails } from "./mail.ts";
 import {
   activateSieveScript,
@@ -61,6 +68,8 @@ export const tools: Tool[] = [
   listCalendars,
   searchEvents,
   getEvent,
+  listTasks,
+  getTask,
   listAddressBooks,
   searchContacts,
   getContact,
@@ -93,6 +102,10 @@ export const tools: Tool[] = [
   createEvent,
   updateEvent,
   deleteEvent,
+  createTask,
+  updateTask,
+  completeTask,
+  deleteTask,
   createAddressBook,
   updateAddressBook,
   createContact,

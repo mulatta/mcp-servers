@@ -501,11 +501,11 @@ describe("calendar", () => {
       replaced_recurrence_rule: recurrenceRule,
     });
   });
+
   const alarm = (...properties: unknown[][]) => ({
     iCalendar: { name: "valarm", properties },
   });
   const text = ["description", {}, "text", "Reminder"];
-
   const screen = (offset: string) => ({
     "@type": "Alert",
     action: "display",

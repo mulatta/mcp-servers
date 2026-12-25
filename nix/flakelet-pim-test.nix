@@ -104,6 +104,8 @@ in
         };
         # The session's API URL must share the origin the server is configured with.
         http.url = "'http://127.0.0.1:8080'";
+        # The driver sends more than the 1000 requests in a minute that Stalwart takes from an account by default.
+        http.rate-limit.account = "10000/1m";
         email.auto-expunge = "1s";
         # Stalwart trains its filter only with 100 samples of each kind by default.
         spam-filter.classifier.samples = {
@@ -111,6 +113,8 @@ in
           min-spam = 1;
         };
         tracing.level."spam.train-sample-added" = "info";
+        # Fewer than the entries that the driver stores, so that reading them takes several requests.
+        jmap.protocol.get.max-objects = 100;
         # Stalwart 0.15.5 asks the directory again only while a cached sign-in is younger than this.
         oauth.expiry.token = "5s";
         store.postgresql = {

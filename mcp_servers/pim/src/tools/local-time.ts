@@ -103,6 +103,16 @@ export function endInstant(start: string, duration: string, zone: Zone) {
   return Number.isNaN(new Date(end).valueOf()) ? null : end;
 }
 
+export function fromFile(value: unknown) {
+  const [, year, month, day, hour, minute, second, utc] =
+    /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)(Z?)$/.exec(String(value)) ?? [];
+  const local = `${year}-${month}-${day}T${hour}:${minute}:${second}`;
+  const date = new Date(`${local}Z`);
+  return !Number.isNaN(date.valueOf()) && date.toISOString().startsWith(local)
+    ? { local, utc: !!utc }
+    : null;
+}
+
 // Stalwart 0.15.5 adds the duration to the local start, and stores or finds nothing when the start or the end is not one instant (groupware/src/calendar/expand.rs).
 export function isStorable(
   start: string,
