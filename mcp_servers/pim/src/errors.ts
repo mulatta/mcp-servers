@@ -37,6 +37,8 @@ const messages = {
     "The contact is not a group card. List the groups with pim_search_contacts and kind group. Nothing was changed.",
   NOT_A_DRAFT:
     "The email is not a draft in the Drafts mailbox. Nothing was changed.",
+  SEND_UNFINISHED:
+    "Another call is sending this draft now, or an earlier one began to and its end is not known, so it may have been sent. It is not sent again. A call that is still running ends within a minute. After that, look for the email in Sent and ask the account's owner. Only when the owner confirms that it was not sent, make a new draft with pim_update_draft and send that. Nothing was changed.",
   NOT_IN_TRASH:
     "Only emails that are solely in Trash or Junk can be destroyed. Trash them first. Nothing was changed.",
   TRASH_REFUSED:
@@ -79,6 +81,8 @@ export function isErrorCode(value: unknown): value is ErrorCode {
 export type Step =
   | "store_draft"
   | "delete_old_draft"
+  | "claim_draft"
+  | "release_draft"
   | "submit"
   | "check_recipients"
   | "file_in_sent"

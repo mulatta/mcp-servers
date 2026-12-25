@@ -128,29 +128,31 @@ IDs are opaque JMAP IDs from earlier results. Search tools take `limit` and
 `cursor`; keep the other inputs unchanged when passing `next_cursor`. A cursor
 is the next position bound to the inputs, not a snapshot.
 
-- Email summaries carry `flags` (`seen`, `flagged`, `answered`, `draft`),
-  `tags` and other `keywords`. `pim_search_emails` filters by `mailbox_id`,
+- Email summaries carry `flags` (`seen`, `flagged`, `answered`, `draft`,
+  `send_unfinished`), `tags` and other `keywords`. `send_unfinished` marks a
+  draft that this server began to send without a confirmed end, stored as the
+  keyword `$pim-sending`. `pim_search_emails` filters by `mailbox_id`,
   `not_in_mailbox_id`, `text`, `from`, `to`, `cc`, `bcc`, `subject`, `body`,
   `after`, `before`, `min_size`, `max_size`, `tag`, `keyword`, `unread` and
   `flagged`. A mailbox that does not exist is `NOT_FOUND`. The result field
   `has_attachment` is not a filter, because Stalwart 0.15 does not find a PDF by
   it.
-- `sort` takes `received`, `sent`, `size`, `from`, `to` or `subject`, and `order`
-  takes `desc`, the default, or `asc`. Equal emails are newest received first.
-  Emails without the sorted value, such as a sent date, come first in `desc` and
-  last in `asc`. `from` and `to` compare all the people in the field, not only the
-  first one.
+- `sort` takes `received`, `sent`, `size`, `from`, `to` or `subject`, and
+  `order` takes `desc`, the default, or `asc`. Equal emails are newest received
+  first. Emails without the sorted value, such as a sent date, come first in
+  `desc` and last in `asc`. `from` and `to` compare all the people in the field,
+  not only the first one.
 - Text filters on emails match whole words, and English words also in another
   form, such as `invoices` for `invoice`. An email address matches only in full.
 - `text`, `subject` and `body` ignore common English words, such as `it`, beside
   another word. `IT audit` therefore finds every audit. Alone, such a word finds
-  only mail that is not in English. `text` also finds mail that has the word in the
-  name or address of a person, in any language.
+  only mail that is not in English. `text` also finds mail that has the word in
+  the name or address of a person, in any language.
 - `text` and `body` see the first 650,000 bytes of a body. A search does not say
   that a word after them was missed.
-- No filter finds the words of a part in brackets at the start of a subject, such
-  as `[Notice]`. `sort` by `subject` leaves that part out too, as it does `Re:`
-  and `Fwd:`.
+- No filter finds the words of a part in brackets at the start of a subject,
+  such as `[Notice]`. `sort` by `subject` leaves that part out too, as it does
+  `Re:` and `Fwd:`.
 - **Tags** are Bulwark webmail labels, stored as the keyword `$label:<id>`. Only
   the ID is shown; tag names and colours live in Bulwark's own settings.
 - `pim_get_email` returns the whole text of the body. An HTML-only body is converted to
@@ -237,7 +239,7 @@ tools under [Read tools](#read-tools) have the effect `read`. The others are:
 | `pim_create_draft` | `change` | |
 | `pim_update_draft` | `change` | Replaces the draft. Refuses one with attachments, HTML or headers that it would lose |
 | `pim_delete_draft` | `destroy` | |
-| `pim_send_draft` | `send` | |
+| `pim_send_draft` | `send` | Refuses a draft whose earlier send has no confirmed end |
 | `pim_send_email` | `send` | |
 | `pim_save_sieve_script` | `change` | Activates nothing and refuses to overwrite the active script |
 | `pim_activate_sieve_script` | `send` | A script can forward mail |
@@ -302,6 +304,14 @@ pass only descriptions and error messages to the model.
   delivered, because another mail server can still refuse the message later.
   When every recipient is refused, the message goes back to Drafts and the call
   fails with `RECIPIENTS_REFUSED`.
+- **A draft is sent once.** `pim_send_draft` first adds the keyword
+  `$pim-sending` to the draft, and only the call that added it submits. When
+  several calls or processes of this server send one draft at the same moment, one
+  sends it and the others change nothing. Submitting removes the keyword, and so
+  does a confirmed refusal. When a call ends without a known outcome, the email is
+  either in Sent, or it stays a draft with the mark and is refused with
+  `SEND_UNFINISHED` until `pim_update_draft` replaces it. Other
+  clients do not know the keyword and can still send the draft.
 - **No invitations.** Over JMAP, Stalwart sends invitations only when a write
   asks for them, and every event write of this server asks it not to. Events
   with participants are left alone, because a change that the participants never
@@ -340,7 +350,7 @@ pass only descriptions and error messages to the model.
   and `html_body_removed` says so.
 - **Checked against the current data.** When mail, the reply or the scripts change
   between the check and the write, `pim_destroy_emails`, `pim_delete_draft`,
-  `pim_update_draft`, `pim_set_vacation`, `pim_save_sieve_script` and
+  `pim_update_draft`, `pim_send_draft`, `pim_set_vacation`, `pim_save_sieve_script` and
   `pim_delete_sieve_script` change nothing and check once more. A second change
   returns `STATE_CHANGED`. New mail counts as a change of the mail. Stalwart 0.15
   offers no such check for events and contacts. The server therefore makes its own
@@ -374,8 +384,11 @@ the call came: `applied` lists the steps that applied, `stopped_at` names the
 step that failed or whose outcome is unknown, `reason` is the code of a known
 failure, and `email_id`,
 `old_email_id`, `submission_id` and `recipients` follow where they exist. The
-steps are `store_draft`, `submit`, `file_in_sent`, `check_recipients`,
-`return_to_drafts` and `delete_old_draft`. After a failed `delete_old_draft`,
+steps are `store_draft`, `claim_draft`, `submit`, `file_in_sent`,
+`check_recipients`, `return_to_drafts`, `release_draft` and `delete_old_draft`.
+`claim_draft` adds the keyword `$pim-sending` and `release_draft` removes it after
+nothing was submitted, so an error that stopped at one of them sent no mail. The
+draft may still have the keyword. After a failed `delete_old_draft`,
 `email_id` is the new draft and `old_email_id` the old one. When `applied` lists
 `submit`, send again only to recipients that `details` lists as refused.
 
@@ -402,6 +415,7 @@ steps are `store_draft`, `submit`, `file_in_sent`, `check_recipients`,
 | `NOT_A_DRAFT` | The email is not a draft in Drafts. Nothing was changed. |
 | `IDENTITY_REQUIRED` | No identity has the From address of the draft. Pass `identity_id`, whose address the mail servers then see and to which bounces go. Nothing was changed. |
 | `DRAFT_CONTENT_REFUSED` | The draft has an attachment, an HTML part, a named group of recipients, several To, Cc or Bcc headers, or a header that the tool would lose. Nothing was changed. |
+| `SEND_UNFINISHED` | Another call is sending the draft, or an earlier send of it has no confirmed end. Look in Sent and ask the owner. `pim_update_draft` makes a new draft that can be sent. Nothing was changed. |
 | `NOT_IN_TRASH` | An email to destroy is not solely in Trash or Junk. Nothing was changed. |
 | `TRASH_REFUSED` | Mail is not filed in Trash or Junk while it stays elsewhere, because Stalwart later deletes it everywhere. Nothing was changed. |
 | `MAILBOX_NOT_EMPTY` | The mailbox holds mail or child mailboxes. Nothing was changed. |

@@ -21,11 +21,15 @@ import { htmlToText, unwrapped } from "./text.ts";
 /** Bulwark stores its tags as the keyword `$label:<id>`. */
 export const tagPrefix = "$label:";
 export const tagId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9/_.-]{0,62}$/);
+export const sendMark = "$pim-sending";
+const sendMarkNote =
+  "flags.send_unfinished marks a draft that pim_send_draft or pim_send_email began to send without a confirmed end, so it may have been sent.";
 const systemFlags = {
   seen: "$seen",
   flagged: "$flagged",
   answered: "$answered",
   draft: "$draft",
+  send_unfinished: sendMark,
 };
 
 const address = z.object({
@@ -87,6 +91,7 @@ export function summarize(value: unknown) {
       flagged: keywords.includes(systemFlags.flagged),
       answered: keywords.includes(systemFlags.answered),
       draft: keywords.includes(systemFlags.draft),
+      send_unfinished: keywords.includes(systemFlags.send_unfinished),
     },
     tags: keywords
       .filter((key) => key.startsWith(tagPrefix))
@@ -192,8 +197,7 @@ const sortOf = ({ sort, order }: SearchInput) => [
 export const searchEmails = tool({
   name: "pim_search_emails",
   effect: "read",
-  description:
-    "Search emails, newest received first. sort takes received, sent, size, from, to or subject, and order takes desc (default) or asc. from and to sort by one text of all the people in that field, each name before its address, so the people after the first one count too; subject sorts without Re: and Fwd:, and without a part in brackets at the start, such as [Notice]. Emails without the sorted value, such as a sent date, come first in desc and last in asc. Equal ones are newest received first. All given filters must match: mailbox_id, not_in_mailbox_id (leaves out all mail in that mailbox, also when it is in another one too), text (anywhere), from, to, cc, bcc, subject, body, after/before (received, ISO 8601), min_size (bytes, that size or larger), max_size (bytes, smaller than that), tag (a Bulwark tag ID), keyword (one of the result field keywords, in the same case), unread, flagged. Text filters match whole words, and an email address only in full. text, subject and body ignore common English words (it, for, the) beside another word, so 'IT audit' finds every audit; alone, such a word finds only mail that is not in English, and with text also mail that has it in a name or address. No filter finds the words of a part in brackets at the start of a subject, such as [Notice]: search by from or date instead and read the subjects. text and body see only the first 650,000 bytes of a body, and do not say when they miss a later word. Returns summaries with flags, tags and other keywords; read one with pim_get_email. Pass next_cursor with the same other inputs for the next page; positions shift if mail arrives meanwhile.",
+  description: `Search emails, newest received first. sort takes received, sent, size, from, to or subject, and order takes desc (default) or asc. from and to sort by one text of all the people in that field, each name before its address, so the people after the first one count too; subject sorts without Re: and Fwd:, and without a part in brackets at the start, such as [Notice]. Emails without the sorted value, such as a sent date, come first in desc and last in asc. Equal ones are newest received first. All given filters must match: mailbox_id, not_in_mailbox_id (leaves out all mail in that mailbox, also when it is in another one too), text (anywhere), from, to, cc, bcc, subject, body, after/before (received, ISO 8601), min_size (bytes, that size or larger), max_size (bytes, smaller than that), tag (a Bulwark tag ID), keyword (one of the result field keywords, in the same case), unread, flagged. Text filters match whole words, and an email address only in full. text, subject and body ignore common English words (it, for, the) beside another word, so 'IT audit' finds every audit; alone, such a word finds only mail that is not in English, and with text also mail that has it in a name or address. No filter finds the words of a part in brackets at the start of a subject, such as [Notice]: search by from or date instead and read the subjects. text and body see only the first 650,000 bytes of a body, and do not say when they miss a later word. Returns summaries with flags, tags and other keywords; read one with pim_get_email. ${sendMarkNote} Pass next_cursor with the same other inputs for the next page; positions shift if mail arrives meanwhile.`,
   input: searchInput,
   async run(input, { jmap, signal }) {
     const position = decodeCursor("pim_search_emails", input);
@@ -310,8 +314,7 @@ const fullEmail = z.object({
 export const getEmail = tool({
   name: "pim_get_email",
   effect: "read",
-  description:
-    "Read one email by ID: summary fields plus cc, bcc, reply-to, message headers, the readable body and attachment metadata (attachment contents are not returned). An HTML-only body is converted to plain text, with the description of a picture in brackets; in a table a tab separates the columns, so two tabs in a row are an empty cell or a cell over two columns. A cell over several rows is only in its first one, and the later rows then miss a column. The body comes whole. include_html adds body.html, the HTML as it is stored, or null when the email has none; it is often many times longer than the text, so ask for it only when you need the formatting or the links. max_body_bytes is for a client that cannot take a long result: it cuts each part of the body there, so a body of several can be longer, and truncated says that one was cut. undecoded says that the mail server could not read the charset or the encoding of a part, so signs such as U+FFFD, or wrong letters, stand in place of the right ones. Do not take them for content. An email whose result would be larger than 16 MiB is refused with RESULT_TOO_LARGE.",
+  description: `Read one email by ID: summary fields plus cc, bcc, reply-to, message headers, the readable body and attachment metadata (attachment contents are not returned). ${sendMarkNote} An HTML-only body is converted to plain text, with the description of a picture in brackets; in a table a tab separates the columns, so two tabs in a row are an empty cell or a cell over two columns. A cell over several rows is only in its first one, and the later rows then miss a column. The body comes whole. include_html adds body.html, the HTML as it is stored, or null when the email has none; it is often many times longer than the text, so ask for it only when you need the formatting or the links. max_body_bytes is for a client that cannot take a long result: it cuts each part of the body there, so a body of several can be longer, and truncated says that one was cut. undecoded says that the mail server could not read the charset or the encoding of a part, so signs such as U+FFFD, or wrong letters, stand in place of the right ones. Do not take them for content. An email whose result would be larger than 16 MiB is refused with RESULT_TOO_LARGE.`,
   input: {
     email_id: id,
     include_html: z.boolean().default(false),
@@ -425,8 +428,7 @@ const threadList = z.object({
 export const getThread = tool({
   name: "pim_get_thread",
   effect: "read",
-  description:
-    "Read a conversation by thread ID: summaries of all its emails, oldest first.",
+  description: `Read a conversation by thread ID: summaries of all its emails, oldest first. ${sendMarkNote}`,
   input: { thread_id: id },
   async run(input, { jmap, signal }) {
     requireShortId(input.thread_id);

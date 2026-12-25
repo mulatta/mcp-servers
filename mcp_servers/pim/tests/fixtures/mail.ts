@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { MethodCall } from "./stalwart.ts";
 
 const boxes = [
@@ -74,11 +75,20 @@ export function mailServer(
     });
 }
 
+type Write = "create" | "update" | "destroy";
+type Patch = Record<string, unknown>;
+
 export class Mail {
   emails: Email[];
-  interfere: (write: "create" | "destroy") => void = () => {};
-  refuse: (write: "create" | "destroy") => Record<string, unknown> | undefined =
-    () => undefined;
+  submitted: string[] = [];
+  deliveryStatus: Record<string, unknown> = {};
+  interfere: (write: Write) => void = () => {};
+  betweenCheckAndWrite: (write: Write) => void = () => {};
+  refuse: (
+    write: Write,
+    args: Record<string, any>,
+  ) => Record<string, unknown> | undefined = () => undefined;
+  replacedAnswers: Answers = {};
   private changes = 1;
 
   constructor(...emails: Email[]) {
@@ -105,35 +115,106 @@ export class Mail {
 
   handle = (requestCalls: MethodCall[]): MethodCall[] => {
     const read = mailServer({}, this);
-    return requestCalls.flatMap((call) =>
-      call[0] === "Email/set"
-        ? [this.set(call[1] as Record<string, any>, call[2])]
-        : read([call]),
-    );
+    const made: Record<string, string> = {};
+    return requestCalls.flatMap((call): MethodCall[] => {
+      const [name, args, id] = call as [string, Record<string, any>, string];
+      const answers = this.replacedAnswers[name]?.(args);
+      if (answers)
+        return answers.map((answer, index) => [
+          index === 0 ? name : "Email/set",
+          answer,
+          id,
+        ]);
+      if (name === "Email/set") return [this.set(args, id, made)];
+      if (name === "EmailSubmission/set") return this.submit(args, id, made);
+      if (name === "EmailSubmission/get")
+        return made.send
+          ? [
+              [
+                name,
+                {
+                  list: [{ deliveryStatus: this.deliveryStatus }],
+                  notFound: [],
+                },
+                id,
+              ],
+            ]
+          : [["error", { type: "invalidResultReference" }, id]];
+      return read([call]);
+    });
   };
 
-  private set(args: Record<string, any>, id: string): MethodCall {
-    this.interfere(args.create ? "create" : "destroy");
+  private submit(
+    args: Record<string, any>,
+    id: string,
+    made: Record<string, string>,
+  ): MethodCall[] {
+    const wanted: string = args.create.send.emailId;
+    const emailId = wanted === "#draft" ? made.draft! : wanted;
+    this.submitted.push(emailId);
+    made.send = `s${this.submitted.length}`;
+    const update = { [emailId]: args.onSuccessUpdateEmail["#send"] };
+    return [
+      ["EmailSubmission/set", { created: { send: { id: made.send } } }, id],
+      this.set({ update }, id, made),
+    ];
+  }
+
+  private patch(id: string, patch: Patch) {
+    const old = this.email(id);
+    const email = structuredClone(old) as Record<string, any>;
+    for (const [pointer, value] of Object.entries(patch)) {
+      const [property, key] = pointer.split("/") as [string, string];
+      email[property] = { ...email[property] };
+      if (value === null) delete email[property][key];
+      else email[property][key] = value;
+    }
+    if (!isDeepStrictEqual(email, old)) this.change(id, email);
+  }
+
+  private set(
+    args: Record<string, any>,
+    id: string,
+    made: Record<string, string>,
+  ): MethodCall {
+    const write = args.create ? "create" : args.update ? "update" : "destroy";
+    this.interfere(write);
     if (args.ifInState !== undefined && args.ifInState !== this.state)
       return ["error", { type: "stateMismatch" }, id];
-    const answer: Record<string, unknown> = { oldState: this.state };
+    const oldState = this.state;
+    this.betweenCheckAndWrite(write);
+    const before = this.state;
+    const answer: Record<string, unknown> = { oldState };
     if (args.create) {
-      const refusal = this.refuse("create");
+      const refusal = this.refuse("create", args);
       const stored = {
         id: `new${String.fromCharCode(97 + this.changes)}`,
+        headers: [],
         ...args.create.draft,
       };
       if (!refusal) {
         this.emails.push(stored);
         this.changes++;
+        made.draft = stored.id;
       }
       Object.assign(
         answer,
         refusal ?? { created: { draft: { id: stored.id } } },
       );
     }
+    if (args.update) {
+      const refusal = this.refuse("update", args);
+      const updates = Object.entries(args.update as Record<string, Patch>);
+      if (!refusal) for (const [id, patch] of updates) this.patch(id, patch);
+      Object.assign(
+        answer,
+        refusal ?? {
+          updated: Object.fromEntries(updates.map(([id]) => [id, null])),
+        },
+      );
+    }
     if (args.destroy) {
-      const refusal = this.refuse("destroy");
+      const refusal = this.refuse("destroy", args);
       const destroyed = this.ids.filter((id) => args.destroy.includes(id));
       const missing = args.destroy.filter((id: string) => !this.email(id));
       if (!refusal) {
@@ -150,6 +231,8 @@ export class Mail {
         },
       );
     }
-    return ["Email/set", { ...answer, newState: this.state }, id];
+    // Stalwart answers with the state it checked when the call itself changed nothing.
+    const newState = this.state === before ? oldState : this.state;
+    return ["Email/set", { ...answer, newState }, id];
   }
 }

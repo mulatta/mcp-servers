@@ -11,6 +11,7 @@ import { argsOf, type Call, type Jmap } from "../jmap/client.ts";
 import { tool, type ToolContext } from "./define.ts";
 import { findEmails, foundEmails } from "./ids.ts";
 import { findRoles, foundRoles, requireRole } from "./mail-write.ts";
+import { sendMark } from "./mail.ts";
 import {
   deliveriesOf,
   nobodyAccepted,
@@ -193,11 +194,15 @@ function identityOf({ identities }: Prepared, { from }: Stored) {
   return found;
 }
 
+const isDraft = (
+  { keywords, mailboxIds }: Pick<Stored, "keywords" | "mailboxIds">,
+  { drafts }: Prepared,
+) => keywords?.$draft === true && mailboxIds?.[drafts] === true;
+
 /** A draft in the Drafts mailbox, or NOT_A_DRAFT. */
 function requireDraft(prepared: Prepared, emailId: string) {
   const email = prepared.email(emailId);
-  if (!email.keywords?.$draft || !email.mailboxIds?.[prepared.drafts])
-    throw new SafeError("NOT_A_DRAFT");
+  if (!isDraft(email, prepared)) throw new SafeError("NOT_A_DRAFT");
   return email;
 }
 
@@ -217,6 +222,11 @@ function requirePlainDraft(prepared: Prepared, emailId: string) {
     throw new SafeError("DRAFT_CONTENT_REFUSED");
   return email;
 }
+
+const withoutMark = ({
+  [sendMark]: _mark,
+  ...keywords
+}: Record<string, boolean> = {}) => keywords;
 
 function draftBody(prepared: Prepared, input: Compose, old?: Stored) {
   const identity = identityFor(prepared, input.identity_id);
@@ -239,7 +249,7 @@ function draftBody(prepared: Prepared, input: Compose, old?: Stored) {
     identity,
     email: {
       mailboxIds: old?.mailboxIds ?? { [prepared.drafts]: true },
-      keywords: old?.keywords ?? { $draft: true, $seen: true },
+      keywords: old ? withoutMark(old.keywords) : { $draft: true, $seen: true },
       from: people(oldSender?.length ? oldSender : [identity]),
       to: people(input.to),
       cc: people(input.cc ?? old?.cc),
@@ -288,7 +298,7 @@ export const createDraft = tool({
 export const updateDraft = tool({
   name: "pim_update_draft",
   effect: "change",
-  description: `Replace a draft's recipients, subject and body. cc and bcc stay when they are left out; pass [] to remove them. The sender, the reply headers, the mailboxes, the flags and the tags stay, unless identity_id or reply_to_email_id changes them. The thread_id can change: always for a draft that is not a reply, and for a reply when its subject changes. A draft with an attachment, more than one part, an HTML part or a header that this tool would lose is refused with DRAFT_CONTENT_REFUSED and stays as it is. Emails cannot be edited in place, so the server stores a new draft and then deletes the old one: use the returned email_id from now on. If the old one is not deleted, the error names the new draft in details.email_id and the old one in details.old_email_id. Only drafts in the Drafts mailbox are accepted. ${replyNote}`,
+  description: `Replace a draft's recipients, subject and body. cc and bcc stay when they are left out; pass [] to remove them. The sender, the reply headers, the mailboxes, the flags and the tags stay, unless identity_id or reply_to_email_id changes them. The thread_id can change: always for a draft that is not a reply, and for a reply when its subject changes. A draft with an attachment, more than one part, an HTML part or a header that this tool would lose is refused with DRAFT_CONTENT_REFUSED and stays as it is. Emails cannot be edited in place, so the server stores a new draft and then deletes the old one: use the returned email_id from now on. If the old one is not deleted, the error names the new draft in details.email_id and the old one in details.old_email_id. Only drafts in the Drafts mailbox are accepted. The new draft can be sent even when the old one was refused with SEND_UNFINISHED, so first make sure that the old one was not sent. ${replyNote}`,
   input: { email_id: id, ...compose },
   check: subjectRule,
   async run(input, { jmap, signal, attempt }) {
@@ -346,7 +356,7 @@ export const updateDraft = tool({
         if (
           !isDeepStrictEqual(now.email(old.id), old) ||
           !isDeepStrictEqual(mailboxIds, old.mailboxIds) ||
-          !isDeepStrictEqual(keywords, old.keywords)
+          !isDeepStrictEqual(keywords, withoutMark(old.keywords))
         )
           throw error;
         await deleteOld(now.state);
@@ -385,6 +395,81 @@ export const deleteDraft = tool({
     }),
 });
 
+const markPath = `keywords/${sendMark}`;
+
+async function claimDraft(
+  context: ToolContext,
+  prepared: Prepared,
+  email_id: string,
+) {
+  const { jmap, signal, attempt } = context;
+  const left: WriteDetails = {
+    applied: [],
+    stopped_at: "claim_draft",
+    email_id,
+  };
+  attempt.details = left;
+  try {
+    const [answer, now] = await jmap.call(
+      ["mail"],
+      [
+        [
+          "Email/set",
+          {
+            ifInState: prepared.state,
+            update: { [email_id]: { [markPath]: true } },
+          },
+        ],
+        [
+          "Email/get",
+          { ids: [email_id], properties: ["mailboxIds", "keywords"] },
+        ],
+      ],
+      signal,
+      { attempt },
+    );
+    single(answer, "updated", email_id);
+    // Stalwart also confirms a mark that another call added after the check of the state.
+    if (newState(answer) === prepared.state)
+      throw new SafeError("SEND_UNFINISHED");
+    const marked = entry(expect(stateList, now).list, email_id);
+    if (marked && isDraft(expect(stored, marked), prepared)) return;
+  } catch (error) {
+    const stopped = stoppedWrite(error, left, attempt.dispatched);
+    // Stalwart refuses a write to an email that another write changes at the same moment.
+    throw stopped.code === "WRITE_REJECTED"
+      ? new SafeError("STATE_CHANGED")
+      : stopped;
+  }
+  await releaseDraft(context, email_id);
+  throw new SafeError("NOT_A_DRAFT");
+}
+
+async function releaseDraft(
+  { jmap, signal, attempt }: ToolContext,
+  email_id: string,
+  applied: Step[] = ["claim_draft"],
+) {
+  const left: WriteDetails = {
+    applied,
+    stopped_at: "release_draft",
+    email_id,
+  };
+  attempt.details = left;
+  attempt.dispatched = false;
+  try {
+    const [answer] = await jmap.call(
+      ["mail"],
+      [["Email/set", { update: { [email_id]: { [markPath]: null } } }]],
+      signal,
+      { attempt },
+    );
+    single(answer, "updated", email_id);
+  } catch (error) {
+    throw stoppedWrite(error, left, attempt.dispatched);
+  }
+}
+
 interface Submission {
   identityId: string;
   addresses: string[];
@@ -392,50 +477,73 @@ interface Submission {
 }
 
 async function submit(
-  { jmap, signal, attempt }: ToolContext,
+  context: ToolContext,
   { drafts, sent }: Prepared,
   { identityId, addresses, email }: Submission,
 ) {
+  const { jmap, signal, attempt } = context;
   const store: Call[] =
     "create" in email
       ? [["Email/set", { create: { draft: email.create } }]]
       : [];
-  const answers = await jmap.answers(
-    ["mail", "submission"],
-    [
-      ...store,
+  const before: Step[] = "create" in email ? ["store_draft"] : [];
+  const marked: Step[] = "create" in email ? ["store_draft"] : ["claim_draft"];
+  const atSubmit = (email_id: string, applied: Step[]): WriteDetails => ({
+    applied,
+    stopped_at: "submit",
+    email_id,
+  });
+  const notSubmitted = async (email_id: string, cause: unknown) => {
+    const { dispatched } = attempt;
+    const stopped = stoppedWrite(cause, atSubmit(email_id, marked), dispatched);
+    if (stopped.code === "WRITE_OUTCOME_UNKNOWN") return stopped;
+    await releaseDraft(context, email_id, marked);
+    return stoppedWrite(cause, atSubmit(email_id, before), dispatched);
+  };
+
+  if ("id" in email) attempt.details = atSubmit(email.id, marked);
+  attempt.dispatched = false;
+  const answers = await jmap
+    .answers(
+      ["mail", "submission"],
       [
-        "EmailSubmission/set",
-        {
-          create: {
-            send: { identityId, emailId: "id" in email ? email.id : "#draft" },
-          },
-          onSuccessUpdateEmail: {
-            "#send": {
-              [`mailboxIds/${drafts}`]: null,
-              [`mailboxIds/${sent}`]: true,
-              "keywords/$draft": null,
+        ...store,
+        [
+          "EmailSubmission/set",
+          {
+            create: {
+              send: {
+                identityId,
+                emailId: "id" in email ? email.id : "#draft",
+              },
+            },
+            onSuccessUpdateEmail: {
+              "#send": {
+                [`mailboxIds/${drafts}`]: null,
+                [`mailboxIds/${sent}`]: true,
+                "keywords/$draft": null,
+                [markPath]: null,
+              },
             },
           },
-        },
+        ],
+        [
+          "EmailSubmission/get",
+          { ids: ["#send"], properties: ["deliveryStatus"] },
+        ],
       ],
-      [
-        "EmailSubmission/get",
-        { ids: ["#send"], properties: ["deliveryStatus"] },
-      ],
-    ],
-    signal,
-    { attempt },
-  );
-  const before: Step[] = "create" in email ? ["store_draft"] : [];
+      signal,
+      { attempt },
+    )
+    .catch(async (error: unknown) => {
+      throw "id" in email ? await notSubmitted(email.id, error) : error;
+    });
   const email_id =
     "id" in email ? email.id : created(argsOf(answers.shift()?.[0]), "draft");
   const [submission, status] = answers;
   const refusedByAll = (recipients: Recipient[]) =>
     new SafeError("RECIPIENTS_REFUSED", {
-      applied: before,
-      stopped_at: "submit",
-      email_id,
+      ...atSubmit(email_id, before),
       recipients,
     });
 
@@ -443,17 +551,14 @@ async function submit(
   try {
     submission_id = created(argsOf(submission?.[0]), "send");
   } catch (error) {
-    if (error instanceof SafeError && error.code === "RECIPIENTS_REFUSED")
-      throw refusedByAll(recipientsOf(addresses, {}));
-    throw stoppedWrite(error, {
-      applied: before,
-      stopped_at: "submit",
-      email_id,
-    });
+    const stopped = await notSubmitted(email_id, error);
+    throw safeError(error).code === "RECIPIENTS_REFUSED"
+      ? refusedByAll(recipientsOf(addresses, {}))
+      : stopped;
   }
   const ids = { email_id, submission_id };
 
-  let applied: Step[] = [...before, "submit"];
+  let applied: Step[] = [...marked, "submit"];
   let filing: SafeError | undefined;
   try {
     single(argsOf(submission?.[1]), "updated", email_id);
@@ -494,6 +599,8 @@ async function submit(
                   [`mailboxIds/${drafts}`]: true,
                   [`mailboxIds/${sent}`]: null,
                   "keywords/$draft": true,
+                  // Filing in Sent removed the mark, so one that is there now belongs to another call.
+                  ...(filing ? { [markPath]: null } : {}),
                 },
               },
             },
@@ -526,27 +633,40 @@ const addressesOf = (
   );
 
 const sendNote =
-  "Sends real mail at once; it cannot be recalled. recipients lists each address as queued or refused. A refusal carries the server's smtp_reply; without one the address was dropped as invalid. Queued is not delivered: another mail server can still refuse the email later. When every recipient is refused, the call fails with RECIPIENTS_REFUSED and the email is in Drafts. Not idempotent. On an error whose details.applied lists submit, send again only to recipients that details lists as refused. On any other WRITE_OUTCOME_UNKNOWN, check Sent before retrying or it may be sent twice: an email there was submitted, though its recipients may have refused it.";
+  "Sends real mail at once; it cannot be recalled. recipients lists each address as queued or refused. A refusal carries the server's smtp_reply; without one the address was dropped as invalid. Queued is not delivered: another mail server can still refuse the email later. When every recipient is refused, the call fails with RECIPIENTS_REFUSED and the email is in Drafts. Not idempotent. On an error whose details.applied lists submit, send again only to recipients that details lists as refused. On any other WRITE_OUTCOME_UNKNOWN the email may have been sent: look in Sent, where an email was submitted though its recipients may have refused it, and ask the account's owner before sending again. When details.stopped_at is claim_draft or release_draft, nothing was submitted.";
 
 export const sendDraft = tool({
   name: "pim_send_draft",
   effect: "send",
-  description: `Send an existing draft from the Drafts mailbox and move it to Sent. A draft with several To, Cc or Bcc headers is refused (DRAFT_CONTENT_REFUSED), because the server reads only the last of each and can show a hidden recipient to the others. The identity defaults to the one with the address in the draft's From. When there is none, the call is refused with IDENTITY_REQUIRED, and identity_id then names the identity whose address the mail servers see and to which bounces go, while From stays as it is. ${sendNote}`,
+  description: `Send an existing draft from the Drafts mailbox and move it to Sent. Several calls at once send a draft one time. A draft whose earlier send has no confirmed end is refused with SEND_UNFINISHED, also after a WRITE_OUTCOME_UNKNOWN; pim_update_draft makes a new draft that can be sent. A draft with several To, Cc or Bcc headers is refused (DRAFT_CONTENT_REFUSED), because the server reads only the last of each and can show a hidden recipient to the others. The identity defaults to the one with the address in the draft's From. When there is none, the call is refused with IDENTITY_REQUIRED, and identity_id then names the identity whose address the mail servers see and to which bounces go, while From stays as it is. ${sendNote}`,
   input: { email_id: id, identity_id: id.optional() },
   async run(input, context) {
-    const { jmap, signal } = context;
-    const prepared = await prepare(jmap, signal, [input.email_id], ["headers"]);
-    const draft = requireDraft(prepared, input.email_id);
-    // Stalwart removes only the last Bcc header before it sends, and shows only the last of each.
-    const people = prepared
-      .headers(input.email_id)
-      .map(({ name }) => name.toLowerCase())
-      .filter((name) => ["to", "cc", "bcc"].includes(name));
-    if (new Set(people).size < people.length)
-      throw new SafeError("DRAFT_CONTENT_REFUSED");
-    const identity = input.identity_id
-      ? identityFor(prepared, input.identity_id)
-      : identityOf(prepared, draft);
+    const { jmap, signal, attempt } = context;
+    const { prepared, draft, identity } = await inReadState(
+      attempt,
+      async () => {
+        const prepared = await prepare(
+          jmap,
+          signal,
+          [input.email_id],
+          ["headers"],
+        );
+        const draft = requireDraft(prepared, input.email_id);
+        if (draft.keywords?.[sendMark]) throw new SafeError("SEND_UNFINISHED");
+        // Stalwart removes only the last Bcc header before it sends, and shows only the last of each.
+        const people = prepared
+          .headers(input.email_id)
+          .map(({ name }) => name.toLowerCase())
+          .filter((name) => ["to", "cc", "bcc"].includes(name));
+        if (new Set(people).size < people.length)
+          throw new SafeError("DRAFT_CONTENT_REFUSED");
+        const identity = input.identity_id
+          ? identityFor(prepared, input.identity_id)
+          : identityOf(prepared, draft);
+        await claimDraft(context, prepared, input.email_id);
+        return { prepared, draft, identity };
+      },
+    );
     return submit(context, prepared, {
       identityId: identity.id,
       addresses: addressesOf(draft),
@@ -572,7 +692,9 @@ export const sendEmail = tool({
     return submit(context, prepared, {
       identityId: identity.id,
       addresses: addressesOf(input),
-      email: { create: email },
+      email: {
+        create: { ...email, keywords: { ...email.keywords, [sendMark]: true } },
+      },
     });
   },
 });

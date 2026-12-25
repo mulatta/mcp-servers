@@ -8,6 +8,7 @@ import {
   type Email,
 } from "../fixtures/mail.ts";
 import type { MethodCall } from "../fixtures/stalwart.ts";
+import type { Logger } from "../../src/observability/logger.ts";
 
 let env: Connected;
 afterEach(() => env.stop());
@@ -553,16 +554,6 @@ const noMailbox = {
   smtpReply: "550 5.1.2 Mailbox does not exist.",
   displayed: "unknown",
 };
-const submitted = (
-  emailId: string,
-  deliveryStatus: Record<string, unknown>,
-): Answers => ({
-  "EmailSubmission/set": () => [
-    { created: { send: { id: "s1" } } },
-    { updated: { [emailId]: null } },
-  ],
-  "EmailSubmission/get": () => [{ list: [{ deliveryStatus }], notFound: [] }],
-});
 const methods = (name: string) => calls().filter(([method]) => method === name);
 
 describe("send", () => {
@@ -571,9 +562,39 @@ describe("send", () => {
     subject: "Hello",
     text_body: "Hi!",
   };
-  const storing: Answers = {
-    "Email/set": () => [{ created: { draft: { id: "d7" } } }],
+  const start = async (
+    options: { timeoutMs?: number; logger?: Logger } = {},
+    ...emails: Email[]
+  ) => {
+    const mail = new Mail(original, draft, copiedDraft, ...emails);
+    mail.deliveryStatus = { "friend@example.test": queued };
+    env = await connected({
+      tools: ["pim_send_draft", "pim_send_email", "pim_update_draft"],
+      ...options,
+    });
+    env.stalwart.jmap = mail.handle;
+    return mail;
   };
+  const sendDraft = (email_id = "d1") =>
+    env.call("pim_send_draft", { email_id });
+  const claimed = {
+    mailboxIds: { drafts: true },
+    keywords: { $draft: true, $seen: true, "$pim-sending": true },
+  };
+  const unclaimed = {
+    mailboxIds: { drafts: true },
+    keywords: { $draft: true, $seen: true },
+  };
+  const inSent = { mailboxIds: { sent: true }, keywords: { $seen: true } };
+  const refusingRelease = (write: string, { update }: Record<string, any>) =>
+    write === "update" &&
+    Object.values(update as Record<string, Record<string, unknown>>).some(
+      (patch) =>
+        patch["keywords/$pim-sending"] === null &&
+        !("mailboxIds/sent" in patch),
+    )
+      ? { notUpdated: { d1: { type: "overQuota" } } }
+      : undefined;
 
   test.each<[string | null, string | undefined]>([
     ["tester@example.test", "i1"],
@@ -582,92 +603,238 @@ describe("send", () => {
     [null, undefined],
   ])(
     "a draft from %s goes out as the identity %s",
-    async (from, identityId) => {
-      env = await connected({ tools: ["pim_send_draft"] });
-      const mail = mailServer(
-        submitted("d1", { "friend@example.test": queued }),
-        {
-          state: "m1",
-          emails: [{ ...draft, from: from && [{ name: null, email: from }] }],
-        },
-      );
+    async (address, identityId) => {
+      const from = address && [{ name: null, email: address }];
+      const mail = await start({}, { ...draft, id: "df", from });
       const list = [
         { id: "i1", name: "Tester", email: "tester@example.test" },
         { id: "i2", name: "Tester at work", email: "Work@example.test" },
       ];
-      env.stalwart.jmap = (sent) =>
-        mail(sent).map((answer) =>
-          answer[0] === "Identity/get"
-            ? [answer[0], { list }, answer[2]]
-            : answer,
-        );
+      mail.replacedAnswers["Identity/get"] = () => [{ list }];
       const sentAs = () =>
         (methods("EmailSubmission/set")[0]?.[1] as any)?.create.send.identityId;
-      const { error } = await env.call("pim_send_draft", { email_id: "d1" });
+      const { error } = await env.call("pim_send_draft", { email_id: "df" });
       expect(error?.code).toBe(identityId ? undefined : "IDENTITY_REQUIRED");
       expect(sentAs()).toBe(identityId);
       if (identityId) return;
-      await env.call("pim_send_draft", { email_id: "d1", identity_id: "i2" });
+      await env.call("pim_send_draft", { email_id: "df", identity_id: "i2" });
       expect(sentAs()).toBe("i2");
     },
   );
 
   test("sends a draft and moves it to Sent", async () => {
-    env = await connected({ tools: ["pim_send_draft"] });
-    env.stalwart.jmap = server(
-      submitted("d1", { "friend@example.test": queued }),
-    );
-    expect(
-      (await env.call("pim_send_draft", { email_id: "d1" })).structured,
-    ).toEqual({
+    const mail = await start();
+    expect((await sendDraft()).structured).toEqual({
       email_id: "d1",
       submission_id: "s1",
       recipients: [{ email: "friend@example.test", status: "queued" }],
     });
-    const submit = methods("EmailSubmission/set")[0]![1];
-    expect(submit.create).toEqual({
+    expect(methods("EmailSubmission/set")[0]![1].create).toEqual({
       send: { identityId: "i1", emailId: "d1" },
     });
-    expect(submit.onSuccessUpdateEmail).toEqual({
-      "#send": {
-        "mailboxIds/drafts": null,
-        "mailboxIds/sent": true,
-        "keywords/$draft": null,
-      },
-    });
+    expect(mail.submitted).toEqual(["d1"]);
+    expect(mail.email("d1")).toEqual({ ...draft, ...inSent });
   });
 
   test("composes and sends in one request", async () => {
-    env = await connected({ tools: ["pim_send_email"] });
-    env.stalwart.jmap = server({
-      ...storing,
-      ...submitted("d7", { "friend@example.test": queued }),
-    });
-    const result = await env.call("pim_send_email", hello);
-    expect(result.structured).toMatchObject({
-      email_id: "d7",
+    const mail = await start();
+    const { structured } = await env.call("pim_send_email", hello);
+    expect(structured).toMatchObject({
+      email_id: expect.stringMatching(/^new/),
       submission_id: "s1",
     });
-    const request = env.stalwart.jmapRequests.at(-1)!.calls;
-    expect(request.map(([name]) => name)).toEqual([
-      "Email/set",
-      "EmailSubmission/set",
-      "EmailSubmission/get",
-    ]);
-    expect(request[1]![1].create).toEqual({
-      send: { identityId: "i1", emailId: "#draft" },
+    expect(
+      env.stalwart.jmapRequests.at(-1)!.calls.map(([name]) => name),
+    ).toEqual(["Email/set", "EmailSubmission/set", "EmailSubmission/get"]);
+    expect(mail.submitted).toEqual([structured?.email_id]);
+    expect(mail.email(structured?.email_id)).toMatchObject(inSent);
+  });
+
+  describe("of one draft by several calls", () => {
+    test("submits it once", async () => {
+      const mail = await start();
+      const results = await Promise.all(
+        Array.from({ length: 8 }, () => sendDraft()),
+      );
+      expect(mail.submitted).toEqual(["d1"]);
+      expect(results.filter(({ isError }) => !isError)).toHaveLength(1);
+      for (const { error } of results)
+        if (error)
+          expect(["SEND_UNFINISHED", "NOT_A_DRAFT"]).toContain(error.code);
+      expect(mail.email("d1")).toMatchObject(inSent);
+    });
+
+    test("is refused while an earlier send is unfinished", async () => {
+      const mail = await start({}, { ...draft, ...claimed, id: "de" });
+      const { error } = await sendDraft("de");
+      expect(error?.code).toBe("SEND_UNFINISHED");
+      expect(error?.message).toContain("pim_update_draft");
+      expect(mail.submitted).toEqual([]);
+      expect(mail.email("de")).toMatchObject(claimed);
+    });
+
+    test("does not take the mark of another call for its own", async () => {
+      const mail = await start();
+      mail.betweenCheckAndWrite = () => mail.change("d1", claimed);
+      expect((await sendDraft()).error?.code).toBe("SEND_UNFINISHED");
+      expect(mail.submitted).toEqual([]);
+      expect(mail.email("d1")).toMatchObject(claimed);
+    });
+
+    test("does not send a draft that was sent just before it was marked", async () => {
+      const mail = await start();
+      let writes = 0;
+      mail.betweenCheckAndWrite = () => {
+        if (writes++ === 0) mail.change("d1", inSent);
+      };
+      expect((await sendDraft()).error?.code).toBe("NOT_A_DRAFT");
+      expect(mail.submitted).toEqual([]);
+      expect(mail.email("d1")).toMatchObject(inSent);
+    });
+
+    test("looks again when Stalwart refuses the mark because of another write", async () => {
+      const mail = await start();
+      let writes = 0;
+      mail.refuse = () => {
+        if (writes++ > 0) return undefined;
+        mail.change("d1", claimed);
+        return { notUpdated: { d1: { type: "forbidden" } } };
+      };
+      expect((await sendDraft()).error?.code).toBe("SEND_UNFINISHED");
+      expect(mail.submitted).toEqual([]);
+    });
+
+    test("leaves the mark that another call set while the refused email was in Sent", async () => {
+      const mail = await start();
+      mail.deliveryStatus = { "friend@example.test": noMailbox };
+      mail.interfere = () => {
+        const { mailboxIds, keywords } = mail.email("d1");
+        if ((mailboxIds as Record<string, boolean>).sent)
+          mail.change("d1", {
+            keywords: { ...(keywords as object), "$pim-sending": true },
+          });
+      };
+      expect((await sendDraft()).error?.code).toBe("RECIPIENTS_REFUSED");
+      expect(mail.email("d1")).toMatchObject(claimed);
+      expect((await sendDraft()).error?.code).toBe("SEND_UNFINISHED");
+    });
+
+    test("sends although new mail arrives", async () => {
+      const mail = await start();
+      let writes = 0;
+      mail.interfere = () => {
+        if (writes++ === 0) mail.arrive();
+      };
+      expect((await sendDraft()).structured?.email_id).toBe("d1");
+      expect(mail.submitted).toEqual(["d1"]);
+    });
+
+    test("can be sent again as a new draft", async () => {
+      const mail = await start(
+        {},
+        { ...webmailDraft, ...claimed, from: draft.from },
+      );
+      const { structured } = await env.call("pim_update_draft", {
+        email_id: "dd",
+        ...hello,
+      });
+      expect(mail.email(structured?.email_id)).toMatchObject(unclaimed);
+      expect(mail.email(structured?.email_id).keywords).toEqual(
+        unclaimed.keywords,
+      );
+      expect((await sendDraft(structured?.email_id)).isError).toBe(false);
     });
   });
 
-  test("names the refused recipients when others are queued", async () => {
-    env = await connected({ tools: ["pim_send_email"] });
-    env.stalwart.jmap = server({
-      ...storing,
-      ...submitted("d7", {
-        "friend@example.test": queued,
-        "nobody@example.test": noMailbox,
-      }),
+  test.each([
+    [
+      "is cut off",
+      () => new Response(null, { status: 503 }),
+      "WRITE_OUTCOME_UNKNOWN",
+    ],
+    ["hangs", () => new Promise<never>(() => {}), "WRITE_OUTCOME_UNKNOWN"],
+  ])(
+    "does not send again after a submission that %s",
+    async (_what, answer, code) => {
+      const mail = await start({ timeoutMs: 500 });
+      env.stalwart.jmap = (requestCalls) =>
+        requestCalls[0]![0] === "EmailSubmission/set"
+          ? answer()
+          : mail.handle(requestCalls);
+      expect((await sendDraft()).error).toMatchObject({
+        code,
+        details: {
+          applied: ["claim_draft"],
+          stopped_at: "submit",
+          email_id: "d1",
+        },
+      });
+      expect(mail.email("d1")).toMatchObject(claimed);
+      expect((await sendDraft()).error?.code).toBe("SEND_UNFINISHED");
+      expect(methods("EmailSubmission/set")).toHaveLength(1);
+    },
+  );
+
+  test("says that nothing was submitted when the mark is unknown", async () => {
+    const mail = await start({ timeoutMs: 500 });
+    env.stalwart.jmap = (requestCalls) =>
+      requestCalls[0]![0] === "Email/set"
+        ? new Response(null, { status: 503 })
+        : mail.handle(requestCalls);
+    expect((await sendDraft()).error).toMatchObject({
+      code: "WRITE_OUTCOME_UNKNOWN",
+      details: { applied: [], stopped_at: "claim_draft", email_id: "d1" },
     });
+    expect(sentMethods()).not.toContain("EmailSubmission/set");
+  });
+
+  test("frees a draft whose submission was turned away", async () => {
+    const mail = await start();
+    env.stalwart.jmap = (requestCalls) =>
+      requestCalls[0]![0] === "EmailSubmission/set"
+        ? new Response(null, { status: 429 })
+        : mail.handle(requestCalls);
+    const { error } = await sendDraft();
+    expect(error?.code).toBe("RATE_LIMITED");
+    expect(error?.details).toBeUndefined();
+    expect(mail.email("d1")).toEqual(draft);
+  });
+
+  test("says that a draft stays marked although nothing was submitted", async () => {
+    const mail = await start({ timeoutMs: 500 });
+    mail.replacedAnswers = {
+      "EmailSubmission/set": () => [
+        { notCreated: { send: { type: "forbiddenToSend" } } },
+      ],
+    };
+    const details = {
+      applied: ["claim_draft"],
+      stopped_at: "release_draft",
+      email_id: "d1",
+    };
+    mail.refuse = refusingRelease;
+    expect((await sendDraft()).error).toMatchObject({
+      code: "PARTLY_APPLIED",
+      details: { ...details, reason: "WRITE_REJECTED" },
+    });
+    mail.change("d1", unclaimed);
+    env.stalwart.jmap = (requestCalls) =>
+      refusingRelease("update", { update: {}, ...requestCalls[0]![1] })
+        ? new Promise(() => {})
+        : mail.handle(requestCalls);
+    expect((await sendDraft()).error).toMatchObject({
+      code: "WRITE_OUTCOME_UNKNOWN",
+      details,
+    });
+    expect(mail.email("d1")).toMatchObject(claimed);
+  });
+
+  test("names the refused recipients when others are queued", async () => {
+    const mail = await start();
+    mail.deliveryStatus = {
+      "friend@example.test": queued,
+      "nobody@example.test": noMailbox,
+    };
     const result = await env.call("pim_send_email", {
       ...hello,
       to: [{ email: "Friend@Example.test" }],
@@ -683,21 +850,16 @@ describe("send", () => {
       },
       { email: "dropped@host.invalid", status: "refused" },
     ]);
-    expect(methods("Email/set")).toHaveLength(1);
+    expect(mail.email(result.structured?.email_id)).toMatchObject(inSent);
   });
 
   test("names the refused cc and bcc recipients of a stored draft", async () => {
-    env = await connected({ tools: ["pim_send_draft"] });
-    env.stalwart.jmap = server(
-      submitted("d3", {
-        "friend@example.test": queued,
-        "nobody@example.test": noMailbox,
-      }),
-    );
-    expect(
-      (await env.call("pim_send_draft", { email_id: "d3" })).structured
-        ?.recipients,
-    ).toEqual([
+    const mail = await start();
+    mail.deliveryStatus = {
+      "friend@example.test": queued,
+      "nobody@example.test": noMailbox,
+    };
+    expect((await sendDraft("d3")).structured?.recipients).toEqual([
       { email: "friend@example.test", status: "queued" },
       {
         email: "nobody@example.test",
@@ -711,57 +873,40 @@ describe("send", () => {
   test("counts a recipient that Stalwart reports in another lower case", async () => {
     const email = "Ο\u2003Σ\uFEFF@example.org";
     const greek = { ...draft, id: "de", to: [{ name: null, email }] };
-    env = await connected({ tools: ["pim_send_draft"] });
-    env.stalwart.jmap = mailServer(
-      submitted("de", { "οσ\uFEFF@example.org": queued }),
-      { state: "m1", emails: [greek] },
-    );
-    expect(
-      (await env.call("pim_send_draft", { email_id: "de" })).structured
-        ?.recipients,
-    ).toEqual([{ email, status: "queued" }]);
+    const mail = await start({}, greek);
+    mail.deliveryStatus = { "οσ\uFEFF@example.org": queued };
+    expect((await sendDraft("de")).structured?.recipients).toEqual([
+      { email, status: "queued" },
+    ]);
   });
 
   test("does not send a draft with two Bcc headers", async () => {
     const twice = { ...draft, id: "de", headers: headers("Bcc") };
-    env = await connected({ tools: ["pim_send_draft"] });
-    env.stalwart.jmap = mailServer(submitted("de", {}), {
-      state: "m1",
-      emails: [twice],
-    });
-    const { error } = await env.call("pim_send_draft", { email_id: "de" });
-    expect(error?.code).toBe("DRAFT_CONTENT_REFUSED");
-    expect(sentMethods()).not.toContain("EmailSubmission/set");
+    const mail = await start({}, twice);
+    expect((await sendDraft("de")).error?.code).toBe("DRAFT_CONTENT_REFUSED");
+    expect(mail.submitted).toEqual([]);
+    expect(mail.email("de")).toEqual(twice);
   });
 
   test.each(["yes", "queued"])(
     "an accepted recipient whose delivery reads %s stays sent",
     async (delivered) => {
-      env = await connected({ tools: ["pim_send_draft"] });
-      env.stalwart.jmap = server({
-        ...submitted("d1", { "friend@example.test": { ...queued, delivered } }),
-        "Email/set": () => [{ updated: { d1: null } }],
-      });
-      expect(
-        (await env.call("pim_send_draft", { email_id: "d1" })).structured,
-      ).toEqual({
+      const mail = await start();
+      mail.deliveryStatus = { "friend@example.test": { ...queued, delivered } };
+      expect((await sendDraft()).structured).toEqual({
         email_id: "d1",
         submission_id: "s1",
         recipients: [{ email: "friend@example.test", status: "queued" }],
       });
-      expect(methods("Email/set")).toHaveLength(0);
+      expect(mail.email("d1")).toMatchObject(inSent);
     },
   );
 
   test("puts the email back in Drafts when every recipient is refused", async () => {
     const { logger, records, flush } = captureLogs();
-    env = await connected({ tools: ["pim_send_draft"], logger });
-    env.stalwart.jmap = server({
-      ...submitted("d1", { "friend@example.test": noMailbox }),
-      "Email/set": () => [{ updated: { d1: null } }],
-    });
-    const { error } = await env.call("pim_send_draft", { email_id: "d1" });
-    expect(error).toMatchObject({
+    const mail = await start({ logger });
+    mail.deliveryStatus = { "friend@example.test": noMailbox };
+    expect((await sendDraft()).error).toMatchObject({
       code: "RECIPIENTS_REFUSED",
       details: {
         applied: [],
@@ -776,16 +921,8 @@ describe("send", () => {
         ],
       },
     });
-    expect(methods("Email/set").map(([, args]) => args.update)).toEqual([
-      {
-        d1: {
-          "mailboxIds/drafts": true,
-          "mailboxIds/sent": null,
-          "keywords/$draft": true,
-        },
-      },
-    ]);
-    expect(methods("EmailSubmission/set")).toHaveLength(1);
+    expect(mail.email("d1")).toEqual(draft);
+    expect(mail.submitted).toEqual(["d1"]);
     await flush();
     expect(records).toContainEqual(
       expect.objectContaining({
@@ -796,174 +933,181 @@ describe("send", () => {
     expect(JSON.stringify(records)).not.toMatch(/example\.test|550 5\.|"d1"/);
   });
 
+  test("frees a draft that everyone refused and that was not filed in Sent", async () => {
+    const mail = await start();
+    mail.deliveryStatus = { "friend@example.test": noMailbox };
+    mail.refuse = (_write, { update }) =>
+      update?.d1["mailboxIds/sent"] === true
+        ? { notUpdated: { d1: { type: "overQuota" } } }
+        : undefined;
+    expect((await sendDraft()).error?.code).toBe("RECIPIENTS_REFUSED");
+    expect(mail.email("d1")).toEqual(draft);
+  });
+
   test("a refused email that stays in Sent is reported with its ID", async () => {
-    env = await connected({ tools: ["pim_send_draft"], timeoutMs: 500 });
-    const refusedByAll = submitted("d1", { "friend@example.test": noMailbox });
+    const mail = await start({ timeoutMs: 500 });
+    mail.deliveryStatus = { "friend@example.test": noMailbox };
+    const returning = ({ update }: Record<string, any>) =>
+      update?.d1["mailboxIds/drafts"] === true;
     const details = {
-      applied: ["submit", "file_in_sent"],
+      applied: ["claim_draft", "submit", "file_in_sent"],
       stopped_at: "return_to_drafts",
       email_id: "d1",
-      submission_id: "s1",
       recipients: [{ email: "friend@example.test", status: "refused" }],
     };
-    env.stalwart.jmap = server({
-      ...refusedByAll,
-      "Email/set": () => [{ notUpdated: { d1: { type: "forbidden" } } }],
-    });
-    expect(
-      (await env.call("pim_send_draft", { email_id: "d1" })).error,
-    ).toMatchObject({
+    mail.refuse = (_write, args) =>
+      returning(args)
+        ? { notUpdated: { d1: { type: "forbidden" } } }
+        : undefined;
+    expect((await sendDraft()).error).toMatchObject({
       code: "PARTLY_APPLIED",
-      details: { ...details, reason: "WRITE_REJECTED" },
+      details: { ...details, submission_id: "s1", reason: "WRITE_REJECTED" },
     });
-    const answering = server(refusedByAll);
+    mail.change("d1", unclaimed);
     env.stalwart.jmap = (requestCalls) =>
-      requestCalls[0]![0] === "Email/set"
+      returning(requestCalls[0]![1])
         ? new Promise(() => {})
-        : answering(requestCalls);
-    expect(
-      (await env.call("pim_send_draft", { email_id: "d1" })).error,
-    ).toMatchObject({ code: "WRITE_OUTCOME_UNKNOWN", details });
+        : mail.handle(requestCalls);
+    expect((await sendDraft()).error).toMatchObject({
+      code: "WRITE_OUTCOME_UNKNOWN",
+      details: { ...details, submission_id: "s2" },
+    });
   });
 
   test("a refused submission leaves the draft and changes nothing else", async () => {
-    env = await connected({ tools: ["pim_send_draft", "pim_send_email"] });
-    env.stalwart.jmap = server({
-      ...storing,
+    const mail = await start();
+    mail.replacedAnswers = {
       "EmailSubmission/set": () => [
         { notCreated: { send: { type: "forbiddenToSend" } } },
       ],
-    });
-    const draftRefused = await env.call("pim_send_draft", { email_id: "d1" });
-    expect(draftRefused.error?.code).toBe("WRITE_REJECTED");
-    expect(draftRefused.error?.details).toBeUndefined();
-    expect((await env.call("pim_send_email", hello)).error).toMatchObject({
+    };
+    const { error } = await sendDraft();
+    expect(error?.code).toBe("WRITE_REJECTED");
+    expect(error?.details).toBeUndefined();
+    expect(mail.email("d1")).toEqual(draft);
+    const composed = await env.call("pim_send_email", hello);
+    expect(composed.error).toMatchObject({
       code: "PARTLY_APPLIED",
       details: {
         applied: ["store_draft"],
         stopped_at: "submit",
         reason: "WRITE_REJECTED",
-        email_id: "d7",
+        email_id: expect.stringMatching(/^new/),
       },
     });
+    expect(
+      mail.email(composed.error?.details?.email_id as string).keywords,
+    ).toEqual(unclaimed.keywords);
   });
 
   test("an email whose addresses are all dropped is refused by everyone", async () => {
-    env = await connected({ tools: ["pim_send_email"] });
-    env.stalwart.jmap = server({
-      ...storing,
+    const mail = await start();
+    mail.replacedAnswers = {
       "EmailSubmission/set": () => [
         { notCreated: { send: { type: "noRecipients" } } },
       ],
-    });
-    expect((await env.call("pim_send_email", hello)).error).toMatchObject({
+    };
+    const { error } = await env.call("pim_send_email", hello);
+    expect(error).toMatchObject({
       code: "RECIPIENTS_REFUSED",
       details: {
         applied: ["store_draft"],
-        email_id: "d7",
+        email_id: expect.stringMatching(/^new/),
         recipients: [{ email: "friend@example.test", status: "refused" }],
       },
     });
-    expect(methods("Email/set")).toHaveLength(1);
+    expect(mail.email(error?.details?.email_id as string).keywords).toEqual(
+      unclaimed.keywords,
+    );
   });
 
   test("a draft that is not stored is the reported cause", async () => {
-    env = await connected({ tools: ["pim_send_email"] });
-    env.stalwart.jmap = server({
-      "Email/set": () => [{ notCreated: { draft: { type: "tooLarge" } } }],
-      "EmailSubmission/set": () => [{}],
-    });
-    const answering = env.stalwart.jmap;
-    env.stalwart.jmap = async (requestCalls, using) =>
-      ((await answering(requestCalls, using)) as MethodCall[]).map((entry) =>
-        entry[0] === "EmailSubmission/set"
-          ? ["error", { type: "invalidResultReference" }, entry[2]]
-          : entry,
+    const mail = await start();
+    mail.refuse = () => ({ notCreated: { draft: { type: "tooLarge" } } });
+    env.stalwart.jmap = (requestCalls) =>
+      requestCalls.flatMap((call): MethodCall[] =>
+        call[0] === "EmailSubmission/set"
+          ? [["error", { type: "invalidResultReference" }, call[2]]]
+          : mail.handle([call]),
       );
     expect((await env.call("pim_send_email", hello)).error?.code).toBe(
       "INVALID_REQUEST",
     );
   });
 
-  test("a lost answer to the submission is unknown", async () => {
-    env = await connected({ tools: ["pim_send_draft", "pim_send_email"] });
-    env.stalwart.jmap = server({
-      ...storing,
-      "EmailSubmission/set": () => [{}],
-    });
-    expect(
-      (await env.call("pim_send_draft", { email_id: "d1" })).error?.code,
-    ).toBe("WRITE_OUTCOME_UNKNOWN");
-    expect((await env.call("pim_send_email", hello)).error).toMatchObject({
+  test("a lost answer to the submission is unknown and is not repeated", async () => {
+    const mail = await start();
+    mail.replacedAnswers = { "EmailSubmission/set": () => [{}] };
+    expect((await sendDraft()).error?.code).toBe("WRITE_OUTCOME_UNKNOWN");
+    const { error } = await env.call("pim_send_email", hello);
+    expect(error).toMatchObject({
       code: "WRITE_OUTCOME_UNKNOWN",
       details: {
         applied: ["store_draft"],
         stopped_at: "submit",
-        email_id: "d7",
+        email_id: expect.stringMatching(/^new/),
       },
     });
+    for (const email_id of ["d1", error?.details?.email_id as string])
+      expect((await sendDraft(email_id)).error?.code).toBe("SEND_UNFINISHED");
+    expect(methods("EmailSubmission/set")).toHaveLength(2);
   });
 
-  test("a submitted email that is not filed in Sent is reported", async () => {
-    env = await connected({ tools: ["pim_send_draft"] });
-    const taken = submitted("d1", { "friend@example.test": queued });
+  test("a submitted email that is not filed in Sent is reported and not sent again", async () => {
+    const mail = await start();
     const details = {
-      applied: ["submit"],
+      applied: ["claim_draft", "submit"],
       stopped_at: "file_in_sent",
       email_id: "d1",
       submission_id: "s1",
       recipients: [{ email: "friend@example.test", status: "queued" }],
     };
-    env.stalwart.jmap = server({
-      ...taken,
-      "EmailSubmission/set": () => [
-        { created: { send: { id: "s1" } } },
-        { notUpdated: { d1: { type: "overQuota" } } },
-      ],
-    });
-    expect(
-      (await env.call("pim_send_draft", { email_id: "d1" })).error,
-    ).toMatchObject({
+    mail.refuse = (_write, { update }) =>
+      update?.d1["mailboxIds/sent"]
+        ? { notUpdated: { d1: { type: "overQuota" } } }
+        : undefined;
+    expect((await sendDraft()).error).toMatchObject({
       code: "PARTLY_APPLIED",
       details: { ...details, reason: "WRITE_REJECTED" },
     });
-    env.stalwart.jmap = server({
-      ...taken,
+    expect((await sendDraft()).error?.code).toBe("SEND_UNFINISHED");
+    mail.change("d1", unclaimed);
+    mail.replacedAnswers = {
       "EmailSubmission/set": () => [{ created: { send: { id: "s1" } } }],
+      "EmailSubmission/get": () => [
+        {
+          list: [{ deliveryStatus: { "friend@example.test": queued } }],
+          notFound: [],
+        },
+      ],
+    };
+    expect((await sendDraft()).error).toMatchObject({
+      code: "WRITE_OUTCOME_UNKNOWN",
+      details,
     });
-    expect(
-      (await env.call("pim_send_draft", { email_id: "d1" })).error,
-    ).toMatchObject({ code: "WRITE_OUTCOME_UNKNOWN", details });
-    expect(methods("EmailSubmission/set")).toHaveLength(2);
-    expect(methods("Email/set")).toHaveLength(0);
+    expect((await sendDraft()).error?.code).toBe("SEND_UNFINISHED");
   });
 
   test("a submission whose recipients cannot be read is unknown", async () => {
-    env = await connected({ tools: ["pim_send_draft"] });
-    env.stalwart.jmap = server({
-      ...submitted("d1", {}),
+    const mail = await start();
+    mail.replacedAnswers = {
       "EmailSubmission/get": () => [{ list: [], notFound: ["s1"] }],
-    });
-    expect(
-      (await env.call("pim_send_draft", { email_id: "d1" })).error,
-    ).toMatchObject({
+    };
+    expect((await sendDraft()).error).toMatchObject({
       code: "WRITE_OUTCOME_UNKNOWN",
       details: {
-        applied: ["submit", "file_in_sent"],
+        applied: ["claim_draft", "submit", "file_in_sent"],
         stopped_at: "check_recipients",
         email_id: "d1",
         submission_id: "s1",
       },
     });
-    expect(methods("Email/set")).toHaveLength(0);
+    expect(mail.email("d1")).toMatchObject(inSent);
   });
 
   test("only drafts are sent", async () => {
-    env = await connected({ tools: ["pim_send_draft"] });
-    env.stalwart.jmap = server({});
-    expect(
-      (await env.call("pim_send_draft", { email_id: "o1" })).error?.code,
-    ).toBe("NOT_A_DRAFT");
+    await start();
+    expect((await sendDraft("o1")).error?.code).toBe("NOT_A_DRAFT");
     expect(sentMethods()).not.toContain("EmailSubmission/set");
   });
 });

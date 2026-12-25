@@ -33,7 +33,13 @@ const summary = (id: string) => ({
   preview: "Preview text",
   has_attachment: false,
   size: 1200,
-  flags: { seen: true, flagged: false, answered: false, draft: false },
+  flags: {
+    seen: true,
+    flagged: false,
+    answered: false,
+    draft: false,
+    send_unfinished: false,
+  },
   tags: ["work"],
   keywords: ["$forwarded"],
 });

@@ -404,7 +404,8 @@ in
         assert "all steps passed" in output
 
     with subtest("sent mail reached the other account"):
-        expected = {"hello", "draft", "partly refused"}
+        once = [f"once {n}" for n in range(1, 6)] + ["replaced"]
+        expected = {"hello", "draft", "partly refused", *once}
         for _ in range(60):
             _, (_, mail) = jmap(
                 "friend", friend_secret,
@@ -414,11 +415,12 @@ in
                     "properties": ["subject"],
                 }],
             )
-            arrived = {email["subject"].split(" ", 1)[-1] for email in mail["list"]}
-            if expected <= arrived:
+            arrived = [email["subject"].split(" ", 1)[-1] for email in mail["list"]]
+            if expected <= set(arrived):
                 break
             machine.sleep(1)
-        assert expected <= arrived, arrived
+        assert expected <= set(arrived), arrived
+        assert all(arrived.count(subject) == 1 for subject in once), arrived
 
     with subtest("Stalwart purges mail in Trash or Junk that is also elsewhere"):
         def friend_mail(method, arguments):

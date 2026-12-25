@@ -132,11 +132,10 @@ the blob, no client lists it, and it expires after
    error that says to call again. New mail changes the state of emails too, so a
    busy account can cause that error. Stalwart 0.15 ignores `ifInState` for
    events, contacts and submissions, so a change made between the check and the
-   write goes unnoticed there. Two clients that send the same draft at the same
-   moment can therefore send it twice. A change of a contact writes back entries
-   that it read, so the server makes its own ones in turn. Stalwart compares the
-   state once, when it starts the write, so a change during the write itself can go
-   unnoticed too.
+   write goes unnoticed there. A change of a contact writes back entries that it
+   read, so the server makes its own ones in turn. Stalwart compares the state once,
+   when it starts the write, so a change during the write itself can go unnoticed
+   too. Sending a draft closes both gaps with a mark, see [Sending](#sending).
 
 ## Rules by area
 
@@ -201,6 +200,21 @@ accepted submission is not a sent mail.
   case of the letters. When there is none, the call is refused and asks for
   `identity_id`. Another identity would show its address to the mail servers and get
   the bounces, and nobody would have chosen that.
+- A draft is sent once. Before `pim_send_draft` submits a draft, it adds the
+  keyword `$pim-sending` in the state that it checked. Only the call whose write
+  added the mark submits, and the submission removes the mark together with
+  `$draft`. `pim_send_email` stores its email with the mark for the same reason.
+- A draft that has the mark is refused with `SEND_UNFINISHED`. Another call is
+  sending it, or an earlier one began to and its end is not known. The draft stays
+  in Drafts, where the person looks for it, and shows `send_unfinished`. The agent
+  looks in Sent and asks the person. `pim_update_draft` then makes a new draft
+  without the mark.
+- The mark goes when Stalwart confirmed that nothing was submitted, and when every
+  recipient was refused. When it cannot be removed, the error says so. After an
+  unknown outcome it stays, so that repeating the call cannot send the draft
+  again.
+- Every process of this server honours the mark. Another client, such as a webmail
+  client, does not know it and can still send the same draft.
 - Stalwart files the message in Sent as part of the submission. Filing it
   afterwards would leave a sent message in Drafts if the server stopped in
   between, and the agent could then send it twice.
@@ -211,7 +225,8 @@ An email cannot be edited in JMAP. Changing a draft stores a new email and
 deletes the old one, and three rules follow.
 
 - The new draft keeps what the caller does not change: the sender, the cc and
-  bcc, the thread headers, the mailboxes, the tags and every other keyword.
+  bcc, the thread headers, the mailboxes, the tags and every other keyword except
+  the mark of an unfinished send.
 - A draft that holds something the tool cannot carry over is refused and stays
   as it is. That is anything besides a single part of plain text, or a header that is not known to
   be safe to lose. Safe are the headers that the tool or every client writes,
