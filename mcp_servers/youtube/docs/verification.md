@@ -23,6 +23,7 @@ only on Bun, before the server moved to Node.js on 2026-12-24.
 | `youtube_list_subscriptions` | five items; all pages; all three bell settings | 2026-12-25 |
 | `youtube_get_playlist_details` | own playlists with each privacy, Watch Later, liked videos, a deleted playlist | 2026-12-25 |
 | `youtube_get_subscription_feed` | three pages; collaborations and upcoming videos | 2026-12-25 |
+| `youtube_get_notifications` | two pages of 20; uploads of videos and Shorts | 2026-12-25 |
 | `youtube_get_channel_videos` | `sort`, `query`; an unknown channel; a channel without uploads | 2026-12-25 |
 | `youtube_create_playlist` | private; unlisted with a description | 2026-11-11 |
 | `youtube_delete_playlist` | gone from the list | 2026-11-11 |
@@ -46,6 +47,8 @@ changes had been applied.
 ## Not checked live
 
 - Writes, and the HTTP transport, on Node.js.
+- Comment, post and live notifications, an empty notification inbox, and whether the
+  inbox matches the bell on the website.
 - Filters on `youtube_get_playlist`. They ran only on Watch Later.
 - Creating a playlist as public in one call.
 - `PLAYLIST_TOO_LONG`, and removing a dislike.
@@ -59,7 +62,7 @@ Protocol tests cover these failure paths with hand-made answers.
 
 ## Reads: 2026-12-25
 
-The smoke check passed for all nine read tools, and so did the eight tests in
+The smoke check passed for the nine read tools of that day, and so did the eight tests in
 `tests/live/reads.test.ts`. Times are one sample each, measured by the client.
 
 | Call | Result | Upstream requests | Time |
@@ -91,6 +94,10 @@ unfiltered items:
 | title without a match | 0 | 0 | 1 | 10.3 s |
 
 The debug logs held none of the query or filter text.
+
+Two notification reads of 20 took 0.7 s and 0.2 s, with one inbox request each. The 40
+links were distinct. The unread count had not changed right after the first read, and was 0 a
+few minutes later. The debug log held no title, message or video ID.
 
 ## Writes on the test account: 2026-11-11
 

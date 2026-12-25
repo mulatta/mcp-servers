@@ -16,6 +16,7 @@ off until you turn on their group.
 | `youtube_get_channel_videos` | A channel's uploads, newest first by default | `channel_id` |
 | `youtube_get_playlist_details` | One playlist's title, description, privacy | `playlist_id` |
 | `youtube_get_subscription_feed` | Newest videos from subscribed channels | None |
+| `youtube_get_notifications` | Notification inbox | None |
 
 List tools also take an optional `limit` (1 to 100, default 50) and `cursor`. A
 playlist ID holds letters, digits, `_` or `-`. A channel ID is `UC` plus 22 such
@@ -72,6 +73,7 @@ list tool.
 | `youtube_get_watch_history` | video fields plus `watched_at`, `group_label` |
 | `youtube_get_channel_videos` | video fields plus `published_text`; `channel_name` is `null` |
 | `youtube_get_subscription_feed` | video fields plus `published_text`, `channel_id`, `is_upcoming` |
+| `youtube_get_notifications` | `title`, `message`, `sent_text`, `is_read`, `video_id`, `url` |
 | `youtube_list_subscriptions` | `channel_id`, `title`, `handle`, `subscriber_count_text`, `notification` |
 
 An unknown value is `null`. The server never guesses one from display text.
@@ -88,6 +90,11 @@ An unknown value is `null`. The server never guesses one from display text.
   several channels.
 - `subscriber_count_text` is the text that YouTube shows.
 - `notification` is the bell setting: `all`, `personalized` or `none`.
+- In a notification, `title` is the channel name for an upload, and `message` says what was
+  uploaded. `sent_text` is YouTube's relative label.
+- The `video_id` of a notification is `null` when it links to something else, such as a
+  post. `url` is the link that YouTube gives, or
+  `null` when it leaves `www.youtube.com`.
 
 `youtube_get_playlist_details` returns `account_id`, `playlist_id`, `title`,
 `description` and `privacy`, without items or a cursor. `description` is `null`
@@ -101,6 +108,11 @@ the server does not understand is an error, never an empty list.
 
 The subscription feed leaves out YouTube's "Most relevant" and Shorts shelves.
 Reading it may clear the "new videos" dot in YouTube.
+
+The notification inbox starts with the few entries that YouTube marks as important. The
+rest follow, newest first. Reading it clears the unread count on the bell in YouTube,
+which can take a few minutes. It does not change `is_read`. An empty inbox
+can fail with `UPSTREAM_CHANGED`, because its layout is not known yet.
 
 ### Pagination
 

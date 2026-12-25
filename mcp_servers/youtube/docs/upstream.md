@@ -131,6 +131,21 @@ channel.
 - The channel ID of a feed video is in the first metadata row. A collaboration opens a
   dialog instead and has no channel ID.
 
+### Notifications
+
+- A browse of `FEnotifications_inbox` is the inbox that the website shows. The older route
+  `notification/get_notification_menu`, which YouTube.js 18.3.0 uses in
+  `getNotifications()`, returns stale lists according to yt-dlp issue #17629. It was not
+  tried here.
+- Both kinds of page are in `onResponseReceivedEndpoints`. The first is an `openPopupAction`
+  with the sections "Important" and "More notifications". Later pages are an
+  `appendContinuationItemsAction`. The continuation is an ordinary browse token.
+- For an upload, `title` is the channel name and `shortMessage` does not name the channel.
+- The links of videos carry a `pp` parameter, which the server removes.
+- Only upload notifications were seen, for videos and Shorts. The fields of comment
+  notifications come from the code of other clients. The answer of an empty inbox is
+  unknown, so it fails with `UPSTREAM_CHANGED`.
+
 ## Write routes
 
 The server builds the request bodies itself. The routes are the paths of the YouTube.js
