@@ -44,27 +44,37 @@ allowed by name. It:
 1. checks that a vacation reply without a text is refused while the account has
    never had one, that mail still arrives, that a new text replaces an HTML body
    that another client wrote, and that Stalwart refuses an old `ifInState`;
-1. runs `tests/vm/driver.ts` over HTTP, which exercises every tool: drafts,
-   sending to the second account and to refused addresses, replies, flags and
-   tags, mailboxes, trash and destroy, Sieve, vacation, calendar and contacts,
-   then removes what it made. With the `phone` password it also acts as another
-   client: it stores calendar entries over CalDAV, which are recurring events,
-   events with participants and a task, and it stores drafts through JMAP, with
-   another sender, an attachment, an HTML part and headers that
-   `pim_update_draft` would lose. It imports mail in English and in Korean and
-   finds the same word in both. It checks which mail a common English word
-   finds, and that Stalwart misses the last word of a very long email and a word
-   in brackets at the start of a subject. It searches imported mail in every
-   order and with every filter. It gives IDs that Stalwart takes for an email or
-   a mailbox that they do not name, and checks that nothing changes. It sorts
-   contacts by both dates. It also checks that Stalwart 0.15 does not find a PDF
-   by `hasAttachment`, ignores `ifInState` for events and contacts, looks for a
-   word in one language only, wraps a large `minSize` around, and sorts no
-   contacts without a filter. When an upgrade makes one of these checks fail,
-   the server can use the feature or drop its workaround;
+1. runs `tests/vm/driver.ts` over HTTP, which exercises every tool except the
+   two that report spam: drafts, sending to the second account and to refused
+   addresses, replies, flags and tags, mailboxes, trash and destroy, Sieve,
+   vacation, calendar and contacts, then removes what it made. With the `phone`
+   password it also acts as another client: it stores calendar entries over
+   CalDAV, which are recurring events, events with participants and a task, and
+   it stores drafts through JMAP, with another sender, an attachment, an HTML
+   part and headers that `pim_update_draft` would lose. It imports mail in
+   English and in Korean and finds the same word in both. It checks which mail a
+   common English word finds, and that Stalwart misses the last word of a very
+   long email and a word in brackets at the start of a subject. It searches
+   imported mail in every order and with every filter. It gives IDs that
+   Stalwart takes for an email or a mailbox that they do not name, and checks
+   that nothing changes. It sorts contacts by both dates. It also checks that
+   Stalwart 0.15 does not find a PDF by `hasAttachment`, ignores `ifInState` for
+   events and contacts, looks for a word in one language only, wraps a large
+   `minSize` around, and sorts no contacts without a filter. When an upgrade
+   makes one of these checks fail, the server can use the feature or drop its
+   workaround;
 1. checks that the second account received the mail;
 1. purges the second account and checks that Stalwart deletes mail that is in
    Trash or Junk, also when it is in the Inbox too;
+1. reports mail as spam and as not spam, moves mail into and out of Junk, and
+   reads in Stalwart's log what each call taught the spam filter. It then trains
+   the filter and checks that only the last report of an email counts, and that
+   Stalwart skips a report made after a training on the same day. When an upgrade
+   makes the last check fail, correct
+   [upstream.md](upstream.md#spam-filter) and the README. At the end it deletes the
+   mail, starts the purge of stored messages and checks that Stalwart keeps those
+   that taught the filter, for 180 days. This step is not part
+   of the driver, because a live run would teach the filter of the real server;
 1. checks that the journal holds no password, token, address or test subject;
 1. restarts Stalwart and checks that the server stays signed in;
 1. has the person delete the `pim` password and checks that the next call is

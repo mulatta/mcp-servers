@@ -1,7 +1,7 @@
 // Drives a running pim-mcp over HTTP against a real Stalwart: in the NixOS
 // VM test, and on a test account of a live server (tests/live/run.ts).
-// It exercises every tool, read and write, removes what it made, and
-// prints step names and codes only.
+// It exercises every tool, read and write, except the two that teach the
+// spam filter, removes what it made, and prints step names and codes only.
 import { setTimeout as sleep } from "node:timers/promises";
 import { readFileSync } from "node:fs";
 
@@ -150,7 +150,7 @@ const roles: Record<string, string> = {};
 
 await step("tools listed", async () => {
   const { tools } = await rpc("tools/list", {});
-  check(tools.length === 39, "every tool allowed");
+  check(tools.length === 41, "every tool allowed");
 });
 
 await step("mailboxes and identities", async () => {

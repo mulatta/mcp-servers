@@ -1,5 +1,24 @@
 # Verification record
 
+## 2026-12-25: VM test of spam reports
+
+`nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes against
+Stalwart 0.15.5, with every tool allowed by name. A step of its own reads in
+Stalwart's log what each call taught the spam filter:
+
+- a report of spam, and one of no spam, teach once, and repeating them teaches
+  nothing;
+- moving an email into Junk, out of it, and from it to Trash;
+- a training uses only the last of the reports that an email had that day, and
+  skips a report made after a training on the same day, which is a fault of
+  Stalwart;
+- after the deletion and a purge, the database still holds the emails that taught
+  the filter, with an expiry 180 days after the lesson, and not the one that did
+  not.
+
+Not shown: that the trained filter then judges similar mail better. That is
+Stalwart's part, and the VM has too little mail to tell.
+
 ## 2026-12-25: VM test of words, sort orders and filters
 
 `nix build .#checks.x86_64-linux.vm-flakelet-pim` on x86_64-linux passes against

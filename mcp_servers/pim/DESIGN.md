@@ -93,8 +93,8 @@ the blob, no client lists it, and it expires after
 
 | Area | Read | Write |
 | --- | --- | --- |
-| Mail | Search, one email, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, trash, permanent deletion, drafts, sending |
-| Mail, **not built yet** | Attachment contents | HTML bodies, attachments, reply to all, forwarding, reporting spam and taking a report back |
+| Mail | Search, one email, a thread, mailboxes, identities | Flags, tags, filing, mailboxes, reporting spam and taking a report back, trash, permanent deletion, drafts, sending |
+| Mail, **not built yet** | Attachment contents | HTML bodies, attachments, reply to all, forwarding |
 | Calendar | Calendars, events in a time range, one event | Create, change and delete events without participants |
 | Calendar, **not built yet** | Reminders | Recurring events, reminders, creating and renaming a calendar |
 | Contacts | Address books, search, one card | Create, change and delete a card |
@@ -274,9 +274,23 @@ Stalwart has no JMAP interface for tasks. A task is a calendar entry of type
 ### Spam
 
 Moving an email into Junk teaches Stalwart that it is spam. Moving it out, to
-anywhere but Trash, teaches the opposite. Reporting spam and taking a report
-back are therefore tools of their own with the effect `change`, and the
-descriptions of the move tools say that they teach Stalwart. **Not built yet.**
+anywhere but Trash, teaches the opposite. The keywords `$junk` and `$notjunk`
+teach the same, and other clients read them to show an email as spam.
+
+- Reporting spam and taking a report back are tools of their own with the effect
+  `change`. Each moves the email and sets both keywords in one change, so the
+  mailbox and the mark never disagree.
+- A report moves the email out of every other mailbox, because Stalwart later
+  deletes mail in Junk wherever else it is.
+- Taking a report back puts the email into the Inbox. The server does not know
+  where it was before. The email leaves only Junk and Trash and stays in its other
+  mailboxes, so a wrong call on mail that was never reported loses no filing.
+- The tools that move mail leave the keywords as they are. Their descriptions say
+  what they teach.
+- Stalwart keeps a copy of each email that taught the filter, for 180 days by
+  default, also after the email was deleted for good. No JMAP call prevents or
+  ends this. The tools that teach say so, and so does the one that deletes for
+  good.
 
 ## Out of scope
 
