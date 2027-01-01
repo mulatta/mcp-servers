@@ -31,6 +31,21 @@ const refusals = [
     "UPSTREAM_BLOCKED",
   ],
   [
+    "feedback_required",
+    json({ status: "fail", message: "feedback_required" }, 400),
+    "UPSTREAM_BLOCKED",
+  ],
+  [
+    "a redirect to a suspended account",
+    { status: 302, location: "/accounts/suspended/?next=/" },
+    "UPSTREAM_BLOCKED",
+  ],
+  [
+    "a redirect to an identity check",
+    { status: 302, location: "/auth_platform/?apc=fixture" },
+    "UPSTREAM_BLOCKED",
+  ],
+  [
     "a redirect to a checkpoint",
     { status: 302, location: "/checkpoint/fixture/" },
     "UPSTREAM_BLOCKED",

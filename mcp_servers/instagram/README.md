@@ -222,7 +222,7 @@ A failure returns `isError: true` and a text block with the JSON `{ "code", "mes
 | `COLLECTION_NAME_MISMATCH` | The collection to delete has another name. Nothing was sent. Check the ID. |
 | `WRITE_OUTCOME_UNKNOWN` | The write may have been applied. List the collections before you repeat it, because a second create makes a second collection. |
 | `RATE_LIMITED` | Instagram asked for a pause. Wait before the next call. |
-| `UPSTREAM_BLOCKED` | Instagram asks for a check of the account. Stop, and complete it in the browser. |
+| `UPSTREAM_BLOCKED` | Instagram restricted the account or asks for a check. Stop, and look at Instagram in the browser. |
 | `UPSTREAM_CHANGED` | Instagram answered in a form that this server does not know, or refused a write without a reason. |
 | `UPSTREAM_UNAVAILABLE` | Instagram or the network failed. |
 | `TIMEOUT` | A read took longer than 30 seconds, or a write waited too long for its turn. Nothing was sent for that write. |

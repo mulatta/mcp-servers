@@ -14,7 +14,7 @@ const messages = {
     "The write may have been applied. List the collections before trying again, because repeating a create makes a second collection.",
   RATE_LIMITED: "Instagram rate limited this request. Try again later.",
   UPSTREAM_BLOCKED:
-    "Instagram asks the account owner for a check. Stop, and complete it in the browser.",
+    "Instagram restricted this account or asks its owner for a check. Stop, and look at Instagram in the browser.",
   UPSTREAM_CHANGED: "Instagram returned an unsupported response.",
   UPSTREAM_UNAVAILABLE: "Instagram is currently unavailable.",
   TIMEOUT: "Request timed out.",

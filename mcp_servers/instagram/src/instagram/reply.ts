@@ -21,14 +21,20 @@ const verdict = z.object({
 
 function redirected(location: string): Reply {
   const path = URL.parse(location, "https://www.instagram.com")?.pathname ?? "";
-  return /^\/(challenge|checkpoint)(\/|$)/.test(path)
+  return /^\/(challenge|checkpoint|accounts\/suspended|auth_platform)(\/|$)/.test(
+    path,
+  )
     ? { kind: "challenge" }
     : { kind: "login" };
 }
 
 function refused(status: number, message: unknown): Reply {
   const client_error = status >= 400;
-  if (message === "challenge_required" || message === "checkpoint_required")
+  if (
+    message === "challenge_required" ||
+    message === "checkpoint_required" ||
+    message === "feedback_required"
+  )
     return { kind: "challenge" };
   if (typeof message === "string" && /wait a few minutes/i.test(message))
     return { kind: "rate_limited", client_error };
