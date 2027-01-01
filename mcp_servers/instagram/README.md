@@ -82,6 +82,13 @@ To share one server between clients, set `INSTAGRAM_TRANSPORT=http`, `INSTAGRAM_
 sends the header `Authorization: Bearer <token>`. The server speaks plain HTTP, so keep it on
 loopback and put a TLS proxy in front.
 
+### Server with flakelet
+
+The flake exports `flakelets.instagram` for hosts that run
+[flakelet](https://github.com/Mic92/flakelet). It runs the HTTP server as a hardened systemd
+service on `127.0.0.1:8767`. `tokenFile` is required. `cdpUrl`, `listenAddress`, `port`,
+`allowedHosts` and `logLevel` are optional. The browser is not part of it.
+
 ### Configuration
 
 | Variable | Default | Meaning |

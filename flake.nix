@@ -60,6 +60,7 @@
       # server updates from this flake independently of the host system.
       flakelets.youtube = import ./nix/flakelet-youtube.nix;
       flakelets.pim = import ./nix/flakelet-pim.nix;
+      flakelets.instagram = import ./nix/flakelet-instagram.nix;
 
       checks = eachSystem (
         system:
@@ -83,6 +84,20 @@
               settings = {
                 inherit (flakeletTest) tokenFile;
                 allowedHosts = [ flakeletTest.host ];
+              };
+            };
+            # Test-only credential; the VM serves no real account.
+            instagramTest = {
+              tokenFile = "/etc/instagram-mcp-token";
+              token = "flakelet-vm-test-token-instagram-0123456789abcdef";
+              host = "instagram-mcp.example";
+            };
+            instagramArtifact = flakelet.lib.buildArtifact pkgsFor.${system} {
+              name = "instagram-mcp";
+              module = self.flakelets.instagram;
+              settings = {
+                inherit (instagramTest) tokenFile;
+                allowedHosts = [ instagramTest.host ];
               };
             };
             # Test-only credential; the VM's Stalwart holds no real account.
@@ -169,6 +184,16 @@
                 // {
                   artifact = pimArtifact;
                   inherit (packages.${system}.pim) driver;
+                  flakeletModule = flakelet.nixosModules.flakelet;
+                }
+              )
+            );
+            flakelet-instagram = instagramArtifact;
+            vm-flakelet-instagram = pkgsFor.${system}.testers.runNixOSTest (
+              import ./nix/flakelet-instagram-test.nix (
+                instagramTest
+                // {
+                  artifact = instagramArtifact;
                   flakeletModule = flakelet.nixosModules.flakelet;
                 }
               )
