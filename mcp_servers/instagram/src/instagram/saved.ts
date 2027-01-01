@@ -14,7 +14,7 @@ const savedPost = z
     code: z.string().regex(/^[A-Za-z0-9_-]+$/),
     media_type: z.literal([1, 2, 8]),
     product_type: z.string().nullish(),
-    taken_at: z.int(),
+    taken_at: z.int().min(0).max(253_402_300_799),
     caption: z.object({ text: z.string() }).nullable(),
     user: z.object({ username: z.string(), full_name: z.string() }),
     saved_collection_ids: z.array(collectionId),
@@ -33,9 +33,23 @@ const savedPost = z
     };
   });
 
+const readable = z.object({ media: savedPost });
+
 const page = {
   status: z.literal("ok"),
-  items: z.array(z.object({ media: savedPost })),
+  items: z
+    .array(z.unknown())
+    .transform((items) => {
+      const posts = items.flatMap((item) => {
+        const parsed = readable.safeParse(item);
+        return parsed.success ? [parsed.data.media] : [];
+      });
+      return { posts, unreadable_count: items.length - posts.length };
+    })
+    .refine(
+      ({ posts, unreadable_count }) =>
+        posts.length > 0 || unreadable_count === 0,
+    ),
 };
 
 export const savedPage = z.discriminatedUnion("more_available", [

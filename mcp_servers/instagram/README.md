@@ -122,7 +122,7 @@ Takes no arguments. It returns `account_id`, `items` and `has_more`. Each item h
 | `cursor` | `next_cursor` of the previous call, with the same other arguments |
 
 `collection_id` and `uncategorized` cannot be combined. The result has `account_id`, `items`,
-`next_cursor` and `has_more`. Each item has these fields:
+`unreadable_count`, `next_cursor` and `has_more`. Each item has these fields:
 
 | Field | Meaning |
 | --- | --- |
@@ -136,6 +136,10 @@ Takes no arguments. It returns `account_id`, `items` and `has_more`. Each item h
 
 Instagram chooses the page size. Each call reads one page. `uncategorized` drops the sorted posts
 from that page, so `items` can be empty while `has_more` is `true`. Go on with `next_cursor`.
+
+`unreadable_count` is the number of posts on the page that the server left out because Instagram
+described them in a form it does not know. With `uncategorized` it also counts posts that may be in
+a collection. If no post on a page is readable, the call fails with `UPSTREAM_CHANGED`.
 
 The server does not store cursors, so a cursor still works after a restart.
 

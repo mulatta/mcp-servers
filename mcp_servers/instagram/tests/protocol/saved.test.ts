@@ -29,8 +29,42 @@ test("a saved post carries the fields an agent sorts by", async () => {
         collection_ids: ["17000000000000001", "17000000000000002"],
       },
     ],
+    unreadable_count: 0,
     next_cursor: null,
     has_more: false,
+  });
+});
+
+for (const [label, change] of [
+  ["an unknown kind", { media_type: 99 }],
+  ["no author", { user: undefined }],
+  ["an impossible time", { taken_at: 1e15 }],
+] as const)
+  test(`a post with ${label} is counted and the rest is read`, async () => {
+    const f = await connect();
+    f.instagram.saved = [
+      [post("1"), post("2", change), post("3")],
+      [post("4")],
+    ];
+    const first = await f.listSaved();
+    expect(first.items.map((item) => item.media_id)).toEqual(["1", "3"]);
+    expect(first.unreadable_count).toBe(1);
+    const second = await f.listSaved({ cursor: first.next_cursor });
+    expect(second.items.map((item) => item.media_id)).toEqual(["4"]);
+    expect(second.unreadable_count).toBe(0);
+  });
+
+test("unreadable posts are counted among the uncategorized too", async () => {
+  const f = await connect();
+  f.instagram.saved = [
+    [
+      post("1", { saved_collection_ids: ["17000000000000001"] }),
+      post("2", { media_type: 99 }),
+    ],
+  ];
+  expect(await f.listSaved({ uncategorized: true })).toMatchObject({
+    items: [],
+    unreadable_count: 1,
   });
 });
 

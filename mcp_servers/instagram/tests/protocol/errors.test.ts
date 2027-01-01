@@ -102,9 +102,9 @@ test("a challenge on the home page is UPSTREAM_BLOCKED", async () => {
   expect(f.instagram.homeRequests).toHaveLength(1);
 });
 
-test("a post that lost a field is UPSTREAM_CHANGED, not a silent gap", async () => {
+test("a page with no readable post is UPSTREAM_CHANGED", async () => {
   const f = await connect();
-  f.instagram.saved = [[post("1"), post("2", { user: null })]];
+  f.instagram.saved = [[post("1", { media_type: 99 })], [post("2")]];
   expect(await f.errorCode("instagram_list_saved")).toBe("UPSTREAM_CHANGED");
 });
 

@@ -27,7 +27,11 @@ export const collectionsResult = z.strictObject({
 });
 export type CollectionsResult = z.output<typeof collectionsResult>;
 
-const savedFields = { account_id: accountId, items: z.array(savedPost) };
+const savedFields = {
+  account_id: accountId,
+  items: z.array(savedPost),
+  unreadable_count: z.int().nonnegative(),
+};
 export const savedResult = z.discriminatedUnion("has_more", [
   z.strictObject({
     ...savedFields,

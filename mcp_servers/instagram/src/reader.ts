@@ -38,13 +38,14 @@ export function createReader(
       const maxId = cursor === undefined ? null : decodeCursor(cursor, scope);
       return sessions.run(signal, async ({ accountId, value }, refreshed) => {
         const page = await value.saved(scope, maxId, signal, refreshed);
-        const posts = page.items.map(({ media }) => media);
+        const { posts, unreadable_count } = page.items;
         const result = {
           account_id: accountId,
           items:
             scope.kind === "uncategorized"
               ? posts.filter((post) => post.collection_ids.length === 0)
               : posts,
+          unreadable_count,
         };
         return page.more_available
           ? {
