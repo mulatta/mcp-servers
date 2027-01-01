@@ -98,6 +98,7 @@
               settings = {
                 inherit (instagramTest) tokenFile;
                 allowedHosts = [ instagramTest.host ];
+                writes = [ "collection" ];
               };
             };
             # Test-only credential; the VM's Stalwart holds no real account.

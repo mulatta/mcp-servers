@@ -89,7 +89,8 @@ loopback and put a TLS proxy in front.
 The flake exports `flakelets.instagram` for hosts that run
 [flakelet](https://github.com/Mic92/flakelet). It runs the HTTP server as a hardened systemd
 service on `127.0.0.1:8767`. `tokenFile` is required. `cdpUrl`, `listenAddress`, `port`,
-`allowedHosts` and `logLevel` are optional. The browser is not part of it.
+`allowedHosts`, `logLevel` and `writes` are optional. `writes` is a list of
+[write groups](#writes). The browser is not part of it.
 
 ### Writes
 
