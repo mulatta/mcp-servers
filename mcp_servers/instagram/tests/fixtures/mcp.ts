@@ -107,6 +107,7 @@ export async function connect(
       collectionsResult.parse(await succeed("instagram_list_collections")),
     listSaved: async (args?: Record<string, unknown>) =>
       savedResult.parse(await succeed("instagram_list_saved", args)),
+    succeed,
     writePosts: async (name: string, args: Record<string, unknown>) =>
       postsResult.parse(await succeed(name, args)),
     async errorCode(name: string, args?: Record<string, unknown>) {

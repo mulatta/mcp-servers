@@ -45,6 +45,12 @@ const firstCollections = z.strictObject({
 const onePost = z.strictObject({
   input: z.strictObject({ media_id: mediaId }),
 });
+const oneCollection = z.strictObject({
+  input: z.strictObject({ collection_id: collectionId }),
+});
+const onePostOfCollection = z.strictObject({
+  input: z.strictObject({ collection_id: collectionId, media_id: mediaId }),
+});
 const identified = z.object({
   id: z.union([z.string().min(1), z.number()]),
 });
@@ -102,6 +108,73 @@ export const operations = {
     variables: onePost,
     response: z.object({
       data: z.object({ xig_media_unsave: z.object({ media: identified }) }),
+    }),
+  },
+  createCollection: {
+    kind: "mutation",
+    name: "PolarisAPICreateCollectionMutation",
+    doc_id: "27305499509043563",
+    variables: z.strictObject({
+      input: z.strictObject({ name: z.string(), added_media_ids: z.tuple([]) }),
+    }),
+    response: z
+      .object({
+        data: z.object({
+          xig_media_collection_create: z.object({
+            collection: z.object({ id: collectionId }),
+          }),
+        }),
+      })
+      .transform(({ data }) => data.xig_media_collection_create.collection.id),
+  },
+  renameCollection: {
+    kind: "mutation",
+    name: "PolarisAPIEditCollectionMutation",
+    doc_id: "27163435549949671",
+    variables: z.strictObject({
+      input: z.strictObject({ collection_id: collectionId, name: z.string() }),
+    }),
+    response: z
+      .object({
+        data: z.object({
+          xig_media_collection_edit: z.object({
+            collection: z.object({ name: z.string() }),
+          }),
+        }),
+      })
+      .transform(({ data }) => data.xig_media_collection_edit.collection.name),
+  },
+  addToCollection: {
+    kind: "mutation",
+    name: "PolarisAPIEditCollectionAddMediaMutation",
+    doc_id: "27261476466806134",
+    variables: onePostOfCollection,
+    response: z.object({
+      data: z.object({
+        xig_media_collection_add_media: z.object({ collection: identified }),
+      }),
+    }),
+  },
+  removeFromCollection: {
+    kind: "mutation",
+    name: "PolarisAPIEditCollectionRemoveMediaMutation",
+    doc_id: "27067931769494869",
+    variables: onePostOfCollection,
+    response: z.object({
+      data: z.object({
+        xig_media_collection_remove_media: z.object({ collection: identified }),
+      }),
+    }),
+  },
+  deleteCollection: {
+    kind: "mutation",
+    name: "PolarisAPIDeleteCollectionMutation",
+    doc_id: "27488645427493280",
+    variables: oneCollection,
+    response: z.object({
+      data: z.object({
+        xig_media_collection_delete: z.object({ did_delete: z.literal(true) }),
+      }),
     }),
   },
 } satisfies Record<

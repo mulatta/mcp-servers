@@ -26,10 +26,20 @@ test("write tools stay hidden until their group is enabled", async () => {
     "instagram_save_posts",
     "instagram_unsave_posts",
   ]);
+  expect(await names(await connect({ writes: ["collection"] }))).toEqual([
+    "instagram_add_to_collection",
+    "instagram_create_collection",
+    "instagram_delete_collection",
+    ...reads,
+    "instagram_remove_from_collection",
+    "instagram_rename_collection",
+  ]);
 });
 
 test("annotations tell which writes destroy something", async () => {
-  const tools = await toolsOf(await connect({ writes: ["save"] }));
+  const tools = await toolsOf(
+    await connect({ writes: ["save", "collection"] }),
+  );
   const destructive = Object.fromEntries(
     tools
       .filter(({ annotations }) => !annotations?.readOnlyHint)
@@ -38,6 +48,11 @@ test("annotations tell which writes destroy something", async () => {
   expect(destructive).toEqual({
     instagram_save_posts: false,
     instagram_unsave_posts: true,
+    instagram_create_collection: false,
+    instagram_rename_collection: false,
+    instagram_add_to_collection: false,
+    instagram_remove_from_collection: true,
+    instagram_delete_collection: true,
   });
 });
 

@@ -8,6 +8,10 @@ const messages = {
     "Cursor does not match this request. Repeat every argument of the call that returned it, or start without a cursor.",
   COLLECTION_UNAVAILABLE:
     "Collection does not exist or is unavailable to this account. List the collections for current IDs.",
+  COLLECTION_NAME_MISMATCH:
+    "The collection has another name, so nothing was sent. List the collections and check the ID.",
+  WRITE_OUTCOME_UNKNOWN:
+    "The write may have been applied. List the collections before trying again, because repeating a create makes a second collection.",
   RATE_LIMITED: "Instagram rate limited this request. Try again later.",
   UPSTREAM_BLOCKED:
     "Instagram asks the account owner for a check. Stop, and complete it in the browser.",

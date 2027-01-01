@@ -7,13 +7,23 @@ for (const [value, groups] of [
   ["", []],
   ["save", ["save"]],
   ["save, save", ["save"]],
-  ["all", ["save"]],
+  ["collection, save", ["collection", "save"]],
+  ["all", ["collection", "save"]],
 ] as const)
   test(`INSTAGRAM_WRITES=${JSON.stringify(value)} enables ${JSON.stringify(groups)}`, () => {
     expect([...readWrites({ INSTAGRAM_WRITES: value })].sort()).toEqual(groups);
   });
 
-for (const value of ["saves", "Save", "save,", ",", " ", "all,save", "none"])
+for (const value of [
+  "saves",
+  "Save",
+  "save,",
+  ",",
+  " ",
+  "all,save",
+  "collections",
+  "none",
+])
   test(`INSTAGRAM_WRITES=${JSON.stringify(value)} is refused`, () => {
     expect(() => readWrites({ INSTAGRAM_WRITES: value })).toThrow(ConfigError);
   });
@@ -31,7 +41,7 @@ test("an unknown write group exits before serving", async () => {
 
 for (const [env, writes] of [
   [{}, []],
-  [{ INSTAGRAM_WRITES: "save" }, ["save"]],
+  [{ INSTAGRAM_WRITES: "collection" }, ["collection"]],
 ] as const)
   test(`server.start reports the write groups of ${JSON.stringify(env)}`, async () => {
     const server = spawnServer(env);

@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { isErrorCode, type ErrorCode } from "./errors.ts";
-import { accountId, collectionId, mediaId } from "./instagram/ids.ts";
+import {
+  accountId,
+  collectionId,
+  mediaId,
+  type CollectionId,
+} from "./instagram/ids.ts";
 
 export const collection = z.strictObject({
   collection_id: collectionId,
@@ -59,3 +64,13 @@ export const postsResult = z.strictObject({
   stopped_by: z.custom<ErrorCode>(isErrorCode).nullable(),
 });
 export type PostsResult = z.output<typeof postsResult>;
+
+export type CollectionPostsResult = PostsResult & {
+  collection_id: CollectionId;
+};
+
+export type CollectionResult = {
+  account_id: string;
+  collection_id: CollectionId;
+  name: string;
+};

@@ -80,7 +80,7 @@ export function readTransport(
   };
 }
 
-export const writeGroups = ["save"] as const;
+export const writeGroups = ["save", "collection"] as const;
 export type WriteGroup = (typeof writeGroups)[number];
 
 export function readWrites(

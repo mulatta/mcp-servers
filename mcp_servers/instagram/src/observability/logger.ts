@@ -90,7 +90,7 @@ const eventSchema = z.union([
   z.object({
     ...request,
     outcome: z.literal("ok"),
-    returned_count: count,
+    returned_count: count.optional(),
     stopped_by: code.optional(),
   }),
   z.object({
