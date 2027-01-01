@@ -23,4 +23,8 @@ in
   pim = pkgs.mkShellNoCC {
     packages = [ pkgs.nodejs ];
   };
+
+  instagram = pkgs.mkShellNoCC {
+    packages = [ pkgs.nodejs ];
+  };
 }

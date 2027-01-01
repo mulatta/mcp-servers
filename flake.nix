@@ -41,6 +41,7 @@
         {
           youtube = pkgs.callPackage ./nix/youtube.nix { };
           pim = pkgs.callPackage ./nix/pim.nix { };
+          instagram = pkgs.callPackage ./nix/instagram.nix { };
         }
       );
 
