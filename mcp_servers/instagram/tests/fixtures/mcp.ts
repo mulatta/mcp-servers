@@ -2,10 +2,16 @@ import { onTestFinished } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { z } from "zod";
-import type { LogLevel } from "../../src/config.ts";
+import type { LogLevel, WriteGroup } from "../../src/config.ts";
 import { createReader } from "../../src/reader.ts";
-import { collectionsResult, savedResult } from "../../src/results.ts";
+import {
+  collectionsResult,
+  postsResult,
+  savedResult,
+} from "../../src/results.ts";
 import { createServer } from "../../src/server.ts";
+import { createSessions } from "../../src/sessions.ts";
+import { createWriter, type WriteTiming } from "../../src/writer.ts";
 import { cookie, fakeBrowser } from "./cdp.ts";
 import { captureDiagnostics } from "./diagnostic-capture.ts";
 import { fakeInstagram, type Account } from "./instagram.ts";
@@ -40,15 +46,31 @@ export async function connect(
     browser?: Parameters<typeof fakeBrowser>[0];
     timeoutMs?: number;
     level?: LogLevel;
+    writes?: WriteGroup[];
+    timing?: Partial<WriteTiming>;
   } = {},
 ) {
   const browser = await fakeBrowser(options.browser);
   const instagram = await fakeInstagram();
   const diagnostics = captureDiagnostics(options.level);
-  const reader = createReader({ cdpUrl: browser.url, origin: instagram.url });
+  const sessions = createSessions({
+    cdpUrl: browser.url,
+    origin: instagram.url,
+  });
+  const reader = createReader(sessions);
+  const writes = {
+    groups: new Set(options.writes),
+    writer: createWriter(sessions, {
+      spacingMs: 0,
+      sendMs: 5_000,
+      windowMs: 5_000,
+      ...options.timing,
+    }),
+  };
   const server = createServer(reader, {
     logger: diagnostics.logger,
     timeoutMs: options.timeoutMs,
+    writes,
   });
   const client = new Client({ name: "fixture", version: "1" });
   const [left, right] = InMemoryTransport.createLinkedPair();
@@ -77,6 +99,7 @@ export async function connect(
     instagram,
     diagnostics,
     reader,
+    writes,
     client,
     signIn,
     call,
@@ -84,6 +107,9 @@ export async function connect(
       collectionsResult.parse(await succeed("instagram_list_collections")),
     listSaved: async (args?: Record<string, unknown>) =>
       savedResult.parse(await succeed("instagram_list_saved", args)),
+    succeed,
+    writePosts: async (name: string, args: Record<string, unknown>) =>
+      postsResult.parse(await succeed(name, args)),
     async errorCode(name: string, args?: Record<string, unknown>) {
       const result = await call(name, args);
       if (!result.isError) throw new Error("The call succeeded.");

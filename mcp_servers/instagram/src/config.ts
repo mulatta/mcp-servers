@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { SafeError } from "./errors.ts";
 
 export type LogLevel = "error" | "warn" | "info" | "debug";
@@ -36,7 +37,8 @@ export function readCdpUrl(
   }
 }
 
-export type ConfigCode = "INVALID_TRANSPORT" | "INVALID_HTTP_CONFIG";
+export type ConfigCode =
+  "INVALID_TRANSPORT" | "INVALID_HTTP_CONFIG" | "INVALID_WRITES";
 
 export class ConfigError extends Error {
   readonly code: ConfigCode;
@@ -76,4 +78,20 @@ export function readTransport(
       .split(",")
       .map((host) => host.trim()),
   };
+}
+
+export const writeGroups = ["save", "collection"] as const;
+export type WriteGroup = (typeof writeGroups)[number];
+
+export function readWrites(
+  env: Record<string, string | undefined> = process.env,
+): ReadonlySet<WriteGroup> {
+  const value = env.INSTAGRAM_WRITES ?? "";
+  if (value === "") return new Set();
+  if (value === "all") return new Set(writeGroups);
+  const groups = z
+    .array(z.enum(writeGroups))
+    .safeParse(value.split(",").map((token) => token.trim()));
+  if (!groups.success) throw new ConfigError("INVALID_WRITES");
+  return new Set(groups.data);
 }

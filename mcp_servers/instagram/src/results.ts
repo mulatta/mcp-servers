@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { accountId, collectionId, mediaId } from "./instagram/ids.ts";
+import { isErrorCode, type ErrorCode } from "./errors.ts";
+import {
+  accountId,
+  collectionId,
+  mediaId,
+  type CollectionId,
+} from "./instagram/ids.ts";
 
 export const collection = z.strictObject({
   collection_id: collectionId,
@@ -45,3 +51,26 @@ export const savedResult = z.discriminatedUnion("has_more", [
   }),
 ]);
 export type SavedResult = z.output<typeof savedResult>;
+
+const postOutcome = z.strictObject({
+  media_id: mediaId,
+  outcome: z.enum(["done", "refused", "unknown", "not_sent"]),
+});
+export type PostOutcome = z.output<typeof postOutcome>;
+
+export const postsResult = z.strictObject({
+  account_id: accountId,
+  items: z.array(postOutcome),
+  stopped_by: z.custom<ErrorCode>(isErrorCode).nullable(),
+});
+export type PostsResult = z.output<typeof postsResult>;
+
+export type CollectionPostsResult = PostsResult & {
+  collection_id: CollectionId;
+};
+
+export type CollectionResult = {
+  account_id: string;
+  collection_id: CollectionId;
+  name: string;
+};

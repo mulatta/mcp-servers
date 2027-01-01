@@ -19,7 +19,7 @@ type Flight<T> = {
   trace: RefreshTrace | undefined;
 };
 
-export class SessionProvider<T> {
+export class SessionProvider<Repeatable, T extends Repeatable> {
   private snapshot: Snapshot<T> | undefined;
   private pinned: string | undefined;
   private changed = false;
@@ -37,7 +37,7 @@ export class SessionProvider<T> {
     if (this.changed) throw new SafeError("ACCOUNT_CHANGED");
   }
 
-  private async get(signal: AbortSignal): Promise<Snapshot<T>> {
+  async get(signal: AbortSignal): Promise<Snapshot<T>> {
     return stage("auth.wait", () => this.acquire(signal));
   }
 
@@ -113,9 +113,13 @@ export class SessionProvider<T> {
     });
   }
 
+  drop(snapshot: Snapshot<T>) {
+    if (this.snapshot === snapshot) this.snapshot = undefined;
+  }
+
   async run<R>(
     signal: AbortSignal,
-    read: (snapshot: Snapshot<T>, refreshed: boolean) => Promise<R>,
+    read: (snapshot: Snapshot<Repeatable>, refreshed: boolean) => Promise<R>,
   ): Promise<R> {
     const snapshot = await this.get(signal);
     let result: R;
@@ -124,7 +128,7 @@ export class SessionProvider<T> {
     } catch (error) {
       if (!(error instanceof SafeError) || error.code !== "AUTH_REQUIRED")
         throw error;
-      if (this.snapshot === snapshot) this.snapshot = undefined;
+      this.drop(snapshot);
       result = await read(await this.get(signal), true);
     }
     this.assertAccountUnchanged();

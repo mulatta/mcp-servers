@@ -15,13 +15,21 @@ export type Answer = {
   body: string;
 };
 
+// Node's fetch resends a string body after a 421, but cannot resend a stream.
+const unrepeatable = (body: string, headers: Outgoing["headers"]) => ({
+  body: new Blob([body]).stream(),
+  duplex: "half",
+  headers: { ...headers, "Content-Length": String(Buffer.byteLength(body)) },
+});
+
 export async function send(
   origin: URL,
-  { path, ...init }: Outgoing,
+  { path, body, ...init }: Outgoing,
   signal: AbortSignal,
 ): Promise<Answer> {
   const response = await fetch(new URL(path, origin), {
     ...init,
+    ...(body !== undefined && unrepeatable(body, init.headers)),
     signal,
     redirect: "manual",
   });

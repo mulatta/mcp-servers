@@ -47,8 +47,9 @@ in
     machine.succeed("systemctl is-active instagram-mcp.service")
 
     tools = machine.succeed("""${curl (rpc "tools/list" { })}""")
-    for name in ["instagram_list_collections", "instagram_list_saved"]:
+    for name in ["instagram_list_collections", "instagram_list_saved", "instagram_delete_collection"]:
         assert name in tools, tools
+    assert "instagram_unsave_posts" not in tools, tools
 
     # No browser in the VM: the read must fail closed with a safe code.
     result = machine.succeed("""${

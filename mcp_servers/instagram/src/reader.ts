@@ -1,13 +1,10 @@
-import { acquireSession } from "./auth/cdp.ts";
-import { SessionProvider } from "./auth/session.ts";
-import { readCdpUrl } from "./config.ts";
-import { InstagramClient } from "./instagram/client.ts";
 import {
   decodeCursor,
   encodeCursor,
   type SavedScope,
 } from "./instagram/ids.ts";
 import type { CollectionsResult, SavedResult } from "./results.ts";
+import type { Sessions } from "./sessions.ts";
 
 export type Reader = {
   collections(signal: AbortSignal): Promise<CollectionsResult>;
@@ -17,17 +14,7 @@ export type Reader = {
   ): Promise<SavedResult>;
 };
 
-export function createReader(
-  options: { cdpUrl?: URL; origin?: URL } = {},
-): Reader {
-  const origin = options.origin ?? new URL("https://www.instagram.com");
-  const sessions = new SessionProvider(async (signal) =>
-    InstagramClient.connect(
-      await acquireSession(options.cdpUrl ?? readCdpUrl(), signal),
-      origin,
-      signal,
-    ),
-  );
+export function createReader(sessions: Sessions): Reader {
   return {
     collections: (signal) =>
       sessions.run(signal, async ({ accountId, value }) => ({

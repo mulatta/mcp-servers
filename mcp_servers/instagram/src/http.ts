@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ConfigError } from "./config.ts";
 import type { Reader } from "./reader.ts";
-import { createServer } from "./server.ts";
+import { createServer, type Writes } from "./server.ts";
 import type { Logger } from "./observability/logger.ts";
 import { serve } from "./serve.ts";
 
@@ -16,6 +16,7 @@ interface HttpOptions {
   token: string;
   allowedHosts: string[];
   logger?: Logger | undefined;
+  writes?: Writes | undefined;
 }
 
 export function validToken(token: string) {
@@ -69,7 +70,10 @@ export async function startHttp(reader: Reader, options: HttpOptions) {
     const transport = new WebStandardStreamableHTTPServerTransport({
       enableJsonResponse: true,
     });
-    const mcp = createServer(reader, { logger: options.logger });
+    const mcp = createServer(reader, {
+      logger: options.logger,
+      writes: options.writes,
+    });
     await mcp.connect(transport);
     // The SDK transport ignores request.signal; closing the server aborts its handlers.
     const disconnect = () => void mcp.close();

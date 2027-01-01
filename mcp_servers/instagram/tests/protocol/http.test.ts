@@ -7,8 +7,8 @@ import { connect } from "../fixtures/mcp.ts";
 
 const token = "fixture-http-token-0123456789abcdef";
 
-async function serve() {
-  const f = await connect();
+async function serve(options?: Parameters<typeof connect>[0]) {
+  const f = await connect(options);
   f.instagram.saved = [[post("1")]];
   const http = await startHttp(f.reader, {
     hostname: "127.0.0.1",
@@ -16,11 +16,16 @@ async function serve() {
     token,
     allowedHosts: ["127.0.0.1"],
     logger: f.diagnostics.logger,
+    writes: f.writes,
   });
   onTestFinished(() => http.stop());
   const send = (
     headers: Record<string, string>,
-    { method = "POST", path = "/mcp" } = {},
+    {
+      method = "POST",
+      path = "/mcp",
+      params = { name: "instagram_list_saved", arguments: {} },
+    }: { method?: string; path?: string; params?: object } = {},
   ) =>
     new Promise<{ status: number | undefined; body: string }>(
       (resolve, reject) => {
@@ -49,7 +54,7 @@ async function serve() {
               jsonrpc: "2.0",
               id: 1,
               method: "tools/call",
-              params: { name: "instagram_list_saved", arguments: {} },
+              params,
             }),
           );
       },
@@ -65,6 +70,22 @@ test("a client with the token reads saved posts", async () => {
   expect(status).toBe(200);
   expect(JSON.parse(body).result.structuredContent).toMatchObject({
     items: [{ media_id: "1" }],
+  });
+});
+
+test("HTTP clients write only in an enabled group", async () => {
+  const params = {
+    name: "instagram_save_posts",
+    arguments: { media_ids: ["1"] },
+  };
+  const closed = await serve();
+  const refused = await closed.send({ authorization }, { params });
+  expect(JSON.parse(refused.body).result.isError).toBe(true);
+  expect(closed.instagram.writes).toHaveLength(0);
+  const open = await serve({ writes: ["save"] });
+  const { body } = await open.send({ authorization }, { params });
+  expect(JSON.parse(body).result.structuredContent).toMatchObject({
+    items: [{ media_id: "1", outcome: "done" }],
   });
 });
 

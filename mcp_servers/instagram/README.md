@@ -1,12 +1,14 @@
 # Instagram MCP
 
-An MCP server that reads the saved posts of your own Instagram account. An assistant can use it
-to:
+An MCP server for the saved posts of your own Instagram account. An assistant can use it to:
 
 - list your collections
 - read all saved posts, one collection, or only the posts that are in no collection
+- save and unsave posts
+- create, rename, fill, empty and delete collections
 
-It only reads. It cannot save, unsave or sort anything.
+It only reads until you enable writes with [`INSTAGRAM_WRITES`](#writes). The writes have not been
+checked against live Instagram yet. They have run only against the fake Instagram of the tests.
 
 ## How it works
 
@@ -87,13 +89,26 @@ loopback and put a TLS proxy in front.
 The flake exports `flakelets.instagram` for hosts that run
 [flakelet](https://github.com/Mic92/flakelet). It runs the HTTP server as a hardened systemd
 service on `127.0.0.1:8767`. `tokenFile` is required. `cdpUrl`, `listenAddress`, `port`,
-`allowedHosts` and `logLevel` are optional. The browser is not part of it.
+`allowedHosts`, `logLevel` and `writes` are optional. `writes` is a list of
+[write groups](#writes). The browser is not part of it.
+
+### Writes
+
+Set `INSTAGRAM_WRITES` to enable groups of [write tools](#write-tools). Without it, clients do not
+see these tools.
+
+| Value | Tools |
+| --- | --- |
+| `save` | Save and unsave posts |
+| `collection` | Create, rename and delete collections, and add or remove their posts |
+| `save,collection` or `all` | Both |
 
 ### Configuration
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `INSTAGRAM_CDP_URL` | `http://127.0.0.1:9222` | CDP endpoint of the signed-in browser |
+| `INSTAGRAM_WRITES` | empty, read-only | Comma-separated [write groups](#writes), or `all` alone |
 | `INSTAGRAM_LOG_LEVEL` | `info` | `error`, `warn`, `info` or `debug` |
 | `INSTAGRAM_TRANSPORT` | `stdio` | `stdio` or `http` |
 | `INSTAGRAM_HTTP_PORT` | required for HTTP | TCP port |
@@ -143,6 +158,56 @@ a collection. If no post on a page is readable, the call fails with `UPSTREAM_CH
 
 The server does not store cursors, so a cursor still works after a restart.
 
+## Write tools
+
+| Tool | Group | Arguments |
+| --- | --- | --- |
+| `instagram_save_posts` | `save` | `media_ids` |
+| `instagram_unsave_posts` | `save` | `media_ids` |
+| `instagram_create_collection` | `collection` | `name` |
+| `instagram_rename_collection` | `collection` | `collection_id`, `name` |
+| `instagram_add_to_collection` | `collection` | `collection_id`, `media_ids` |
+| `instagram_remove_from_collection` | `collection` | `collection_id`, `media_ids` |
+| `instagram_delete_collection` | `collection` | `collection_id`, `name` |
+
+`media_ids` holds 1 to 10 different post IDs from read results. `name` has 1 to 100 characters, and
+the server drops spaces around it.
+
+The server sends each request once and never repeats it. Write calls from all clients wait for each
+other, with a pause of one second between two requests.
+
+Nothing undoes an unsave or a deleted collection. You can save a post again, but its place in the
+list may change. Two effects are not known yet:
+
+- whether adding an unsaved post to a collection also saves it
+- whether the posts of a deleted collection stay saved
+
+### Writes to several posts
+
+The server sends one request for each post, in the given order. The call stops at the first post that
+is not done, and it still succeeds as a tool call. The result has `account_id`, `items`,
+`stopped_by` and, for a collection, `collection_id`. Each item has a `media_id` and an `outcome`:
+
+| Outcome | Meaning |
+| --- | --- |
+| `done` | Instagram confirmed the write |
+| `refused` | Instagram did not apply the write |
+| `unknown` | The write may have been applied. Read the list again before you repeat it. |
+| `not_sent` | The server sent nothing for this post |
+
+`stopped_by` is the code of the [error](#errors) that stopped the call, or `null`. It is `TIMEOUT` if
+Instagram did not answer one request in 10 seconds, or if posts remained 20 seconds after the call
+began.
+
+### Writes to one collection
+
+Create, rename and delete return `account_id`, `collection_id` and `name`, or an [error](#errors).
+Instagram allows two collections with the same name, so list the collections before you create one.
+
+`instagram_delete_collection` reads the collections first. It deletes only a collection that has this
+`collection_id` and exactly this `name`. It finds only the collections that
+`instagram_list_collections` returns.
+
 ## Errors
 
 A failure returns `isError: true` and a text block with the JSON `{ "code", "message" }`.
@@ -154,14 +219,16 @@ A failure returns `isError: true` and a text block with the JSON `{ "code", "mes
 | `ACCOUNT_CHANGED` | The browser now holds another account. Confirm it and restart the server. |
 | `CURSOR_INVALID` | The cursor is malformed or belongs to other arguments. Start without a cursor. |
 | `COLLECTION_UNAVAILABLE` | The collection does not exist. List the collections again. |
+| `COLLECTION_NAME_MISMATCH` | The collection to delete has another name. Nothing was sent. Check the ID. |
+| `WRITE_OUTCOME_UNKNOWN` | The write may have been applied. List the collections before you repeat it, because a second create makes a second collection. |
 | `RATE_LIMITED` | Instagram asked for a pause. Wait before the next call. |
-| `UPSTREAM_BLOCKED` | Instagram asks for a check of the account. Stop, and complete it in the browser. |
-| `UPSTREAM_CHANGED` | Instagram answered in a form that this server does not know. |
+| `UPSTREAM_BLOCKED` | Instagram restricted the account or asks for a check. Stop, and look at Instagram in the browser. |
+| `UPSTREAM_CHANGED` | Instagram answered in a form that this server does not know, or refused a write without a reason. |
 | `UPSTREAM_UNAVAILABLE` | Instagram or the network failed. |
-| `TIMEOUT` | The call took longer than 30 seconds. |
+| `TIMEOUT` | A read took longer than 30 seconds, or a write waited too long for its turn. Nothing was sent for that write. |
 
-If Instagram drops the session, the server reads the cookies again and repeats the call once.
-It repeats nothing after any other error.
+If Instagram drops the session during a read, the server reads the cookies again and repeats the
+read once. It repeats no write, and nothing after any other error.
 
 ## Security
 
@@ -173,7 +240,8 @@ It repeats nothing after any other error.
   dumps.
 - The server works for one account until it restarts.
 - Strangers write captions and names. The tool descriptions tell the assistant to treat them as
-  data, but a model can still follow an instruction in a caption.
+  data, but a model can still follow an instruction in a caption. With writes enabled, such an
+  instruction can change your saved posts. Enable only the groups that you need.
 - Logs go to stderr, one JSON object per line. They hold tool names, error codes, counts and
   durations. They never hold cookies, tokens, captions, names, IDs or cursors.
 

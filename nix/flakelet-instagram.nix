@@ -31,6 +31,16 @@
       default = "http://127.0.0.1:9222";
       description = "Chrome DevTools Protocol endpoint of the signed-in browser.";
     };
+    writes = {
+      type = types.listOf (
+        types.enum "writeGroup" [
+          "save"
+          "collection"
+        ]
+      );
+      default = [ ];
+      description = "Write tool groups to expose; empty keeps the server read-only.";
+    };
     logLevel = {
       type = types.enum "logLevel" [
         "error"
@@ -73,6 +83,7 @@
           INSTAGRAM_HTTP_TOKEN_FILE = "%d/token";
           INSTAGRAM_CDP_URL = options.cdpUrl;
           INSTAGRAM_LOG_LEVEL = options.logLevel;
+          INSTAGRAM_WRITES = lib.concatStringsSep "," options.writes;
         };
         serviceConfig = {
           ExecStart = lib.getExe package;
