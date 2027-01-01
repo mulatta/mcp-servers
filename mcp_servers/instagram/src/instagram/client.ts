@@ -1,13 +1,29 @@
 import { z } from "zod";
 import type { BrowserSession } from "../auth/cdp.ts";
-import { SafeError } from "../errors.ts";
+import { SafeError, safeError, type ErrorCode } from "../errors.ts";
 import { stage } from "../observability/trace.ts";
 import type { Collection } from "../results.ts";
 import type { SavedScope } from "./ids.ts";
 import { send, type Outgoing } from "./network.ts";
-import { operations, type Operation } from "./operations.ts";
-import { readReply, unexpected, type Reply } from "./reply.ts";
+import {
+  operations,
+  type Mutation,
+  type Operation,
+  type Query,
+} from "./operations.ts";
+import {
+  provesRefusal,
+  readFailure,
+  readReply,
+  unexpected,
+  type Reply,
+} from "./reply.ts";
 import { savedPage, type SavedPage } from "./saved.ts";
+
+export type WriteOutcome<T> =
+  | { kind: "done"; value: T }
+  | { kind: "refused"; code: ErrorCode }
+  | { kind: "unknown"; code: ErrorCode };
 
 const collectionPages = 10;
 const acceptLanguage = "en-US,en;q=0.9";
@@ -20,8 +36,8 @@ async function exchange(
   let answer;
   try {
     answer = await send(origin, outgoing, signal);
-  } catch {
-    return { kind: "unavailable" };
+  } catch (error) {
+    return readFailure(error);
   }
   return readReply(answer);
 }
@@ -130,32 +146,60 @@ export class InstagramClient {
     });
   }
 
-  private async query<V extends z.ZodType, R extends z.ZodType>(
-    operation: Operation<V, R>,
+  async query<V extends z.ZodType, R extends z.ZodType>(
+    operation: Query<V, R>,
     variables: z.input<V>,
     signal: AbortSignal,
   ): Promise<z.output<R>> {
-    return stage("upstream.request", async () => {
-      const reply = await exchange(
-        this.origin,
-        {
-          method: "POST",
-          path: "/api/graphql",
-          headers: {
-            ...this.headers(),
-            Origin: "https://www.instagram.com",
-            "Content-Type": "application/x-www-form-urlencoded",
-          },
-          body: new URLSearchParams({
-            doc_id: operation.doc_id,
-            variables: JSON.stringify(operation.variables.parse(variables)),
-            fb_dtsg: this.token,
-          }).toString(),
+    return stage("upstream.request", async () =>
+      parse(operation.response, await this.post(operation, variables, signal)),
+    );
+  }
+
+  async mutate<V extends z.ZodType, R extends z.ZodType>(
+    operation: Mutation<V, R>,
+    variables: z.output<V>,
+    signal: AbortSignal,
+  ): Promise<WriteOutcome<z.output<R>>> {
+    let refused = false;
+    try {
+      const value = await stage("upstream.request", async () => {
+        const reply = await this.post(operation, variables, signal);
+        refused = provesRefusal(reply);
+        return parse(operation.response, reply);
+      });
+      return { kind: "done", value };
+    } catch (error) {
+      return {
+        kind: refused ? "refused" : "unknown",
+        code: safeError(error).code,
+      };
+    }
+  }
+
+  private post(
+    operation: Operation<"query" | "mutation", z.ZodType, z.ZodType>,
+    variables: unknown,
+    signal: AbortSignal,
+  ): Promise<Reply> {
+    return exchange(
+      this.origin,
+      {
+        method: "POST",
+        path: "/api/graphql",
+        headers: {
+          ...this.headers(),
+          Origin: "https://www.instagram.com",
+          "Content-Type": "application/x-www-form-urlencoded",
         },
-        signal,
-      );
-      return parse(operation.response, reply);
-    });
+        body: new URLSearchParams({
+          doc_id: operation.doc_id,
+          variables: JSON.stringify(operation.variables.parse(variables)),
+          fb_dtsg: this.token,
+        }).toString(),
+      },
+      signal,
+    );
   }
 
   private headers() {

@@ -188,7 +188,9 @@ export function recordAuthCache(value: "hit" | "miss" | "shared") {
   }
 }
 
-export async function withRequest<R extends { items: unknown[] }>(
+export async function withRequest<
+  R extends { items: unknown[]; stopped_by?: ErrorCode | null },
+>(
   logger: Logger | undefined,
   tool: ToolName,
   operation: () => Promise<R>,
@@ -211,6 +213,7 @@ export async function withRequest<R extends { items: unknown[] }>(
         ...base(),
         outcome: "ok",
         returned_count: result.items.length,
+        stopped_by: result.stopped_by ?? undefined,
       });
       return result;
     } catch (error) {

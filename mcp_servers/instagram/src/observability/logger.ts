@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Writable } from "node:stream";
 import { BoundedWriter } from "./writer.ts";
-import type { LogLevel } from "../config.ts";
+import { writeGroups, type LogLevel } from "../config.ts";
 import { isErrorCode, type ErrorCode } from "../errors.ts";
 import { toolNames } from "../tools.ts";
 
@@ -47,7 +47,10 @@ const request = {
   auth_cache: authCache.optional(),
 };
 const eventSchema = z.union([
-  z.object({ event: z.literal("server.start") }),
+  z.object({
+    event: z.literal("server.start"),
+    writes: z.array(z.enum(writeGroups)),
+  }),
   z.object({
     event: z.literal("server.stop"),
     reason: z.enum(["SIGINT", "SIGTERM", "transport_closed"]),
@@ -62,6 +65,7 @@ const eventSchema = z.union([
       "INVALID_LOG_LEVEL",
       "INVALID_TRANSPORT",
       "INVALID_HTTP_CONFIG",
+      "INVALID_WRITES",
     ]),
   }),
   z.object({
@@ -87,6 +91,7 @@ const eventSchema = z.union([
     ...request,
     outcome: z.literal("ok"),
     returned_count: count,
+    stopped_by: code.optional(),
   }),
   z.object({
     ...request,
@@ -104,12 +109,14 @@ export type StageReference = {
 function severity(data: {
   event: string;
   outcome?: string | undefined;
+  stopped_by?: ErrorCode | undefined;
 }): LogLevel {
   return data.event === "server.fatal" || data.event === "config.invalid"
     ? "error"
     : data.event === "logs.dropped" ||
         data.event === "http.rejected" ||
-        (data.event === "request.end" && data.outcome !== "ok")
+        (data.event === "request.end" &&
+          (data.outcome !== "ok" || data.stopped_by !== undefined))
       ? "warn"
       : data.event === "stage.start" || data.event === "stage.end"
         ? "debug"

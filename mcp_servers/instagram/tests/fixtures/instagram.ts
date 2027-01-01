@@ -12,7 +12,7 @@ export type Account = {
   csrf: string;
   token: string;
 };
-type Canned = {
+export type Canned = {
   status?: number;
   type?: string;
   location?: string;
@@ -26,6 +26,10 @@ type Collection = {
 
 const firstPage = "27584326974521636";
 const nextPage = "27959320833754327";
+const confirmations: Record<string, unknown> = {
+  "27326721586982367": { xig_media_save: { media: { id: "fixture-media" } } },
+  "27203919972607144": { xig_media_unsave: { media: { id: 5550009 } } },
+};
 
 export const html: Canned = {
   type: "text/html; charset=utf-8",
@@ -88,7 +92,7 @@ export async function fakeInstagram() {
   let saved: string[][] = [[]];
   let collections: Collection[][] = [[]];
   const contents = new Map<string, string[][]>();
-  const answers: (Canned | undefined)[] = [];
+  const answers: (Canned | "hang" | "drop" | undefined)[] = [];
   let everyAnswer: Canned | "hang" | "drop" | undefined;
   let home: Canned | undefined;
   const homeRequests: IncomingHttpHeaders[] = [];
@@ -98,6 +102,7 @@ export async function fakeInstagram() {
     query: Record<string, string>;
     headers: IncomingHttpHeaders;
     form: Record<string, string>;
+    at: number;
   }[] = [];
 
   const signedIn = (request: IncomingMessage) => {
@@ -152,6 +157,8 @@ export async function fakeInstagram() {
     form: Record<string, string>,
   ): Canned {
     if (!signedIn(request) || form.fb_dtsg !== account?.token) return html;
+    const confirmation = confirmations[form.doc_id ?? ""];
+    if (confirmation) return json({ data: confirmation });
     const { after, ...variables } = JSON.parse(form.variables ?? "{}");
     const index =
       form.doc_id === firstPage && after === undefined
@@ -190,6 +197,7 @@ export async function fakeInstagram() {
       query,
       headers: request.headers,
       form,
+      at: performance.now(),
     });
     const answer = answers.shift() ?? everyAnswer;
     if (answer === "hang") return;
@@ -209,6 +217,15 @@ export async function fakeInstagram() {
     dataRequests,
     answers,
     contents,
+    get writes() {
+      return dataRequests
+        .filter(({ form }) => Object.hasOwn(confirmations, form.doc_id ?? ""))
+        .map(({ form, at }) => ({
+          doc_id: form.doc_id,
+          variables: JSON.parse(form.variables ?? ""),
+          at,
+        }));
+    },
     set account(value: Account | undefined) {
       account = value;
     },

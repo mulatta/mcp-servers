@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Collection } from "../results.ts";
-import { collectionId } from "./ids.ts";
+import { collectionId, mediaId } from "./ids.ts";
 
 const collectionsPage = z
   .object({
@@ -42,24 +42,69 @@ const firstCollections = z.strictObject({
   first: z.literal(50),
 });
 
-export type Operation<V extends z.ZodType, R extends z.ZodType> = {
+const onePost = z.strictObject({
+  input: z.strictObject({ media_id: mediaId }),
+});
+const identified = z.object({
+  id: z.union([z.string().min(1), z.number()]),
+});
+
+export type Operation<
+  K extends "query" | "mutation",
+  V extends z.ZodType,
+  R extends z.ZodType,
+> = {
+  kind: K;
   name: string;
   doc_id: string;
   variables: V;
   response: R;
 };
+export type Query<V extends z.ZodType, R extends z.ZodType> = Operation<
+  "query",
+  V,
+  R
+>;
+export type Mutation<V extends z.ZodType, R extends z.ZodType> = Operation<
+  "mutation",
+  V,
+  R
+>;
 
 export const operations = {
   collections: {
+    kind: "query",
     name: "PolarisProfileSavedTabContentQuery",
     doc_id: "27584326974521636",
     variables: firstCollections,
     response: collectionsPage,
   },
   moreCollections: {
+    kind: "query",
     name: "PolarisProfileSavedTabContentQuery_connection",
     doc_id: "27959320833754327",
     variables: firstCollections.extend({ after: z.string().min(1) }),
     response: collectionsPage,
   },
-} satisfies Record<string, Operation<z.ZodType, z.ZodType>>;
+  savePost: {
+    kind: "mutation",
+    name: "PolarisAPISavePostMutation",
+    doc_id: "27326721586982367",
+    variables: onePost,
+    response: z.object({
+      data: z.object({ xig_media_save: z.object({ media: identified }) }),
+    }),
+  },
+  unsavePost: {
+    kind: "mutation",
+    name: "PolarisAPIUnsavePostMutation",
+    doc_id: "27203919972607144",
+    variables: onePost,
+    response: z.object({
+      data: z.object({ xig_media_unsave: z.object({ media: identified }) }),
+    }),
+  },
+} satisfies Record<
+  string,
+  Operation<"query" | "mutation", z.ZodType, z.ZodType>
+>;

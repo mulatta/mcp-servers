@@ -1,12 +1,16 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createServer } from "./server.ts";
 import { createReader } from "./reader.ts";
+import { createSessions } from "./sessions.ts";
+import { createWriter } from "./writer.ts";
 import { readFile } from "node:fs/promises";
 import {
   ConfigError,
   readLogLevel,
   readTransport,
+  readWrites,
   type TransportConfig,
+  type WriteGroup,
 } from "./config.ts";
 import { startHttp, validToken } from "./http.ts";
 import { Logger } from "./observability/logger.ts";
@@ -54,14 +58,20 @@ async function start() {
     };
     let transport: TransportConfig;
     let token = "";
+    let groups: ReadonlySet<WriteGroup>;
     try {
       transport = readTransport();
+      groups = readWrites();
       if (transport.kind === "http")
         token = await readToken(transport.tokenFile);
     } catch (error) {
       return refuse(error);
     }
-    const reader = createReader();
+    const sessions = createSessions();
+    const reader = createReader(sessions);
+    const writes = { groups, writer: createWriter(sessions) };
+    const started = () =>
+      diagnostics.emit({ event: "server.start", writes: [...groups] });
     let closing = false;
     let close = async () => {};
     const stop = async (reason: "SIGINT" | "SIGTERM" | "transport_closed") => {
@@ -85,12 +95,13 @@ async function start() {
         ...transport,
         token,
         logger: diagnostics,
+        writes,
       }).catch(refuse);
       close = () => http.stop();
-      diagnostics.emit({ event: "server.start" });
+      started();
       return;
     }
-    const server = createServer(reader, { logger: diagnostics });
+    const server = createServer(reader, { logger: diagnostics, writes });
     close = () => server.close();
     server.server.onclose = () => {
       void stop("transport_closed");
@@ -100,7 +111,7 @@ async function start() {
       void stop("transport_closed");
     });
     await server.connect(new StdioServerTransport());
-    diagnostics.emit({ event: "server.start" });
+    started();
   } catch {
     fatal();
   }

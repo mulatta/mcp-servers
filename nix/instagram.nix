@@ -55,7 +55,7 @@ buildNpmPackage {
   '';
 
   meta = {
-    description = "Read-only MCP server for the saved posts of a personal Instagram account";
+    description = "MCP server for the saved posts of a personal Instagram account";
     mainProgram = "instagram-mcp";
     inherit (nodejs.meta) platforms;
   };
